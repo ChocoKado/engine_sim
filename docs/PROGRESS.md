@@ -227,4 +227,11 @@
 
 - **換檔性格差異化、彈射起步／偏時點火與即時馬力圖**：`lib/transmission.ts` 與 `public/engine-sound-processor.js` 區分傳統手排（離合收放）、電控快排 QS、雙離合 DCT（閃電接合＋點火延遲排氣噗聲）、單離合序列 ASG（LFA 重頓挫）與賽車無縫序列；新增「彈射起步 LC」鎖定最佳起步轉速（渦輪車觸發 Anti-Lag 原地滿壓噴火），起步自動實測 `0–100 km/h`、`0–200 km/h` 與 `0–400 m`；新增 `components/LiveDynoChart.tsx` 即時顯示馬力／扭力曲線與動態轉速光點。
 - **二行程核心與六款經典神車擴充（陸上共 133 款）**：實作 `360°` 二行程運動學、無凸輪汽門 3D 結構、3D 膨脹室大肚管、Power-band 扭力湧現與金屬管壁敲擊／高頻共鳴，新增 **NSR250R SE ’94**、**TZR250R SP ’91**、**Aprilia RS 250 ’98**；同步擴充勒芒四轉子冠軍 **Mazda 787B ’91**、魯式雙螺旋增壓 **Dodge Challenger SRT Hellcat**（含 V 谷增壓器 3D 與正排量四葉轉子高頻貓叫聲）及 **Porsche Carrera GT** V10，更新 `MODEL_CATALOG.csv` 與 `SPEED_AUDIT.csv`。
-- **PASS（本機自動化）**：全套單元測試（`1,065 / 1,065`）、`npm run typecheck` 及 `npm run build` 全數通過。**PENDING（真機）**：iOS Safari／Android Chrome 實機手感與聽感待驗；下一里程碑為 **M28 排氣管幾何脈衝響應（IR）與空間視角音場**。
+- **PASS（本機自動化）**：全套單元測試（`1,065 / 1,065`）、`npm run typecheck` 及 `npm run build` 全數通過。
+
+## 2026-11-29｜M28 物理吹洩／吸氣波、立體聲空間 IR、3D 實車動態、場邊都卜勒追焦與直線 PK
+
+- **極致聲學真實感升級**：`public/engine-sound-processor.js` 新增曲軸角度積分守恆之有限寬度排氣吹洩波、獨立進氣行程集氣箱共鳴（`175–265 Hz`）與喇叭口吸氣脈衝、隨輪速與負載攀升之直齒變速箱齒輪嘯叫（F1／耐力賽序列箱與仿賽齒輪），以及 Ducati `916`、`Panigale V4 R`、`V2 SP`、`RC30` 空檔／切離合時的乾式離合器鏗鏘聲；`lib/acoustic-ir.ts` 與 `hooks/useEngineAudio.ts` 串接雙聲道立體聲與 `ConvolverNode` 空間殘響（支援「開放道路／隧道炸街／馬力機房」切換），並隨 3D 鏡頭車頭／車尾方位動態調整進排氣音場比例。
+- **3D 整車透視、碟盤燒紅與賽道追焦 Fly-by**：新增 `components/VehicleChassis.ts` 依仿賽機車、F1（區分近代 Halo 與經典開放座艙）、利曼原型車、中後置超跑與前置跑車程序化建立整車骨架與車殼，可切換「透視實車（X-Ray）／實心車殼／純引擎」，同步呈現真實輪速旋轉、加減速前叉下潛／後蹲、重煞碟盤摩擦燒紅、流動賽道路面與二行程／起步煙霧；`lib/flyby.ts` 實作場邊追焦鏡頭與 `343 m/s` 音速傳播延遲都卜勒變調及呼嘯風切聲。
+- **超轉換檔序列燈與 `0–400 m` 直線 PK**：新增 `components/ShiftLightBar.tsx` 12 段漸進綠／紅／藍爆閃換檔燈（含 LC 彈射待命提示），以及 `lib/drag-race.ts`＋`components/DragRacePanel.tsx` 以同一 120 Hz 物理引擎模擬庫內任選對手的 `0–400 m` 直線加速對決。
+- **PASS（本機自動化）**：全套單元測試（`1,069 / 1,069`）、`npm run typecheck` 及 `npm run build` 全數通過。**PENDING（真機）**：iOS Safari／Android Chrome 實機手感與聽感待驗；下一里程碑為 **M29 進階前後煞車配比與輪胎抓地滑移**。

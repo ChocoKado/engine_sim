@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import type { TuningProfile } from "../data/tuning";
 import type { AudioStatus } from "../hooks/useEngineAudio";
+import { ACOUSTIC_ENVIRONMENTS } from "../lib/acoustic-ir";
+import type { AcousticEnvironment } from "../lib/acoustic-ir";
 import type { SimulationInput } from "../lib/simulation";
 
 type Pedal = "brake" | "throttle";
@@ -23,6 +25,8 @@ interface RidingControlsProps {
   tuning: TuningProfile;
   onTuningChange: (tuning: TuningProfile) => void;
   availableTunings: readonly TuningProfile[];
+  acousticEnvironment?: AcousticEnvironment;
+  onAcousticEnvironmentChange?: (env: AcousticEnvironment) => void;
   canToggleRotaryPort?: boolean;
   rotaryPortEnabled?: boolean;
   onToggleRotaryPort?: () => void;
@@ -296,6 +300,7 @@ const audioLabels: Record<AudioStatus, string> = {
 export function RidingControls({
   title, powerOn, pitControls, engineFailed, shiftMode, onToggleEngine, onReset, audioStatus, onToggleAudio,
   volume, onVolumeChange, tuning, onTuningChange, availableTunings,
+  acousticEnvironment = "open", onAcousticEnvironmentChange,
   canToggleRotaryPort = false, rotaryPortEnabled = false, onToggleRotaryPort,
   canToggleTurboFlutter = false, turboFlutterEnabled = false, onToggleTurboFlutter,
   launchControlEnabled = false, launchRpm, onToggleLaunchControl,
@@ -384,6 +389,23 @@ export function RidingControls({
           </select>
         </div>
       </div>
+      {onAcousticEnvironmentChange && (
+        <div className="acoustic-env-controls" role="group" aria-label="聲學空間環境">
+          <span className="acoustic-env-label">聲學空間</span>
+          {ACOUSTIC_ENVIRONMENTS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className="mode-button"
+              title={preset.description}
+              aria-pressed={acousticEnvironment === preset.id}
+              onClick={() => onAcousticEnvironmentChange(preset.id)}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="mod-effect-toggles" role="group" aria-label="電控與改裝聲浪特效（可複選）">
         <span className="mod-effect-label">電控／改裝</span>
         {onToggleLaunchControl && (

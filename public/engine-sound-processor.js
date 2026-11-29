@@ -504,6 +504,60 @@ class ElectricMotorSound {
   }
 }
 
+class GearboxWhine {
+  constructor(gain) {
+    this.gain = clamp(gain, 0, 0.24);
+    this.speed = 0;
+    this.load = 0;
+    this.phase = 0;
+    this.smoothing = smoothingFactor(0.020);
+  }
+
+  render(vehicleSpeed, gear, load, shiftCut) {
+    if (this.gain <= 0 || gear <= 0 || (vehicleSpeed <= 0.2 && this.speed < 0.05)) {
+      this.speed *= 0.995;
+      return 0;
+    }
+    this.speed += this.smoothing * (vehicleSpeed - this.speed);
+    const torqueEngagement = (0.22 + 0.78 * load) * (1 - 0.72 * shiftCut);
+    this.load += this.smoothing * (torqueEngagement - this.load);
+    // Straight-cut dog-ring / race sequential tooth-meshing frequencies climb with shaft speed & gear.
+    const gearFactor = 0.78 + 0.08 * Math.min(gear, 8);
+    const meshHz = clamp((88 + this.speed * 15.8) * gearFactor, 70, sampleRate * 0.18);
+    this.phase = (this.phase + meshHz / sampleRate) % 1;
+    const angle = this.phase * REVOLUTION_RAD;
+    const speedEnvelope = clamp((this.speed - 1.5) / 38, 0, 1);
+    const tone = 0.72 * Math.sin(angle) + 0.28 * Math.sin(2 * angle) + 0.09 * Math.sin(3 * angle);
+    return this.gain * speedEnvelope * this.load * tone;
+  }
+}
+
+class DryClutchRattle {
+  constructor() {
+    this.ringA = new DampedResonator(2680, 2.4);
+    this.ringB = new DampedResonator(4180, 1.7);
+    this.basket = new DampedResonator(1420, 3.1);
+    this.level = 0;
+    this.smoothing = smoothingFactor(0.025);
+    this.seed = 0x51f3a91d;
+  }
+
+  render(rpm, gear, shiftCut, throttle) {
+    // Open dry-clutch plates float & chatter in Neutral or while disengaged, clamping quiet under drive load.
+    const freePlates = gear === 0 ? clamp(1 - 1.6 * throttle, 0.28, 1) : clamp((shiftCut - 0.32) / 0.5, 0, 0.85);
+    const rpmWindow = rpm > 450 ? clamp(1.18 - rpm / 6800, 0.15, 1) : 0;
+    const target = freePlates * rpmWindow;
+    this.level += this.smoothing * (target - this.level);
+    if (this.level < 0.002) return 0;
+    this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
+    const r = this.seed / 4294967296;
+    const strikeRate = clamp((rpm / 60) * 0.72, 10, 68) / sampleRate;
+    const hit = r < strikeRate ? (0.50 + 0.50 * ((this.seed >>> 8) & 255) / 255) : 0;
+    const clatter = 0.48 * this.basket.render(hit) + 0.62 * this.ringA.render(hit) + 0.42 * this.ringB.render(hit);
+    return 0.26 * this.level * clatter;
+  }
+}
+
 class EngineSoundProcessor extends AudioWorkletProcessor {
   constructor({ processorOptions }) {
     super();
@@ -512,6 +566,7 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       firingAnglesRad, exhaustBanks, exhaustFrequencyHz, pulseDecayMs,
       exhaustOpeningRad = 0, exhaustReflectionMs, exhaustBody, brightnessStartRpm = 8000, brightnessMaxRpm,
       supercharger, turbocharger, twoStroke, transmissionType = "quickshifter", rotaryIdleRpm, electricStarter,
+      gearWhineGain = 0, dryClutch = false,
     } = processorOptions;
     const exhaustOffset = Number.isFinite(exhaustOpeningRad) ? exhaustOpeningRad : 0;
     this.exhaustOffset = exhaustOffset;
@@ -520,6 +575,17 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
     events.sort((a, b) => a.angle - b.angle);
     this.exhaustPulseAnglesRad = events.map(({ angle }) => angle);
     this.exhaustBanks = exhaustBanks ? events.map(({ bank }) => bank) : null;
+    this.twoStroke = twoStroke && Number.isFinite(twoStroke.powerbandStartRpm) ? twoStroke : null;
+    const intakeOffsetRad = ((this.twoStroke ? 185 : 432) * Math.PI) / 180;
+    this.intakePulseAnglesRad = firingAnglesRad.map((angle) => wrapAngle(angle + intakeOffsetRad)).sort((a, b) => a - b);
+    this.nextIntakeIndex = 0;
+    this.radiansToIntake = 0;
+    this.blowdownSpanRad = this.twoStroke ? 0.42 : 0.56;
+    this.blowdownPhaseRad = -1;
+    this.blowdownAmp = 0;
+    this.blowdownBank = 0;
+    this.intakeSpanRad = 0.68;
+    this.intakePhaseRad = -1;
     this.exhaust = new DampedResonator(exhaustFrequencyHz, pulseDecayMs * 0.93);
     this.otherBank = this.exhaustBanks ? new DampedResonator(exhaustFrequencyHz * 0.88, pulseDecayMs * 1.05) : null;
     this.exhaustOvertone = new DampedResonator(exhaustFrequencyHz * 2.55, pulseDecayMs * 0.42);
@@ -533,13 +599,14 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       this.port.postMessage?.({ type: "afterfire", strength, durationMs });
     });
     this.turbo = turbocharger ? new TurboSound(turbocharger) : null;
+    this.gearboxWhine = gearWhineGain > 0 ? new GearboxWhine(gearWhineGain) : null;
+    this.dryClutch = dryClutch === true ? new DryClutchRattle() : null;
     this.transmissionType = transmissionType;
     this.dctBarkBody = transmissionType === "dct" ? new ExhaustBodyMode(clamp(exhaustFrequencyHz * 1.35, 130, 290), 8.5) : null;
     this.asgClack = transmissionType === "asg" ? new DampedResonator(1380, 2.2) : null;
     this.wasShiftBark = false;
     this.dctBarkEnv = 0;
     this.dctBarkDecay = 1 - smoothingFactor(0.0085);
-    this.twoStroke = twoStroke && Number.isFinite(twoStroke.powerbandStartRpm) ? twoStroke : null;
     this.chamberRingA = this.twoStroke ? new DampedResonator(1060, 5.4) : null;
     this.chamberRingB = this.twoStroke ? new DampedResonator(2140, 3.3) : null;
     this.chamberCone = this.twoStroke ? new ExhaustBodyMode(585, 6.0) : null;
@@ -568,14 +635,30 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
     this.groundReflectionSmoothing = frequencyFactor(920);
     this.reflectedPressure = 0;
     this.groundReflection = 0;
-    // Velocity-stack quarter-wave induction formant (~2.1–3.1 kHz) + finite blowdown shaping + gear/valvetrain sheen.
+    // Velocity-stack quarter-wave induction formant (~2.1–3.1 kHz) + airbox Helmholtz cavity (~210 Hz) + gear/valvetrain sheen.
     this.intakeTrumpet = new DampedResonator(clamp(1920 + exhaustFrequencyHz * 3.4, 2050, 3150), 2.35);
+    this.airboxBody = new ExhaustBodyMode(clamp(165 + exhaustFrequencyHz * 0.32, 175, 265), 6.2);
     this.blowdownRise = 1 - smoothingFactor(0.00016);
     this.blowdownFall = 1 - smoothingFactor(0.00048);
     this.blowdownAttack = 0;
     this.blowdownEnvelope = 0;
     this.mechPhase = 0;
     this.cycleJitter = 1;
+    this.tofBuffer = new Float32Array(Math.ceil(sampleRate * 0.62) + 8);
+    this.tofWriteIndex = 0;
+    this.flybyDelaySamples = sampleRate * 0.02;
+    this.flybyDelaySmoothing = smoothingFactor(0.018);
+    this.flybyGain = 1;
+    this.flybyAirLp = 0;
+    this.whooshLp = 0;
+    this.whooshHp = 0;
+    this.whooshLpRate = frequencyFactor(1450);
+    this.whooshHpRate = frequencyFactor(260);
+    this.cameraFrontRear = 0;
+    this.stereoPan = 0;
+    this.spatialSmoothing = smoothingFactor(0.028);
+    this.sideSmoothing = frequencyFactor(4200);
+    this.sideFiltered = 0;
     this.brightnessStartRpm = Number.isFinite(brightnessStartRpm) ? Math.max(0, brightnessStartRpm) : 8000;
     this.brightnessRangeRpm = Number.isFinite(brightnessMaxRpm) && brightnessMaxRpm > this.brightnessStartRpm
       ? brightnessMaxRpm - this.brightnessStartRpm : 5000;
@@ -675,6 +758,15 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
         vtecEngagement: Number.isFinite(data.vtecEngagement) ? clamp(data.vtecEngagement, 0, 1) : 0,
         limiterCut: data.limiterCut === true,
         launchActive: data.launchActive === true,
+        vehicleSpeed: Number.isFinite(data.vehicleSpeed) ? clamp(data.vehicleSpeed, 0, 200) : 0,
+        gear: Number.isInteger(data.gear) ? data.gear : -1,
+        cameraFrontRear: Number.isFinite(data.cameraFrontRear) ? clamp(data.cameraFrontRear, -1, 1) : 0,
+        stereoPan: Number.isFinite(data.stereoPan) ? clamp(data.stereoPan, -1, 1) : 0,
+        flybyActive: data.flybyActive === true,
+        flybyDelaySeconds: Number.isFinite(data.flybyDelaySeconds) ? clamp(data.flybyDelaySeconds, 0.005, 0.56) : 0.015,
+        flybyGain: Number.isFinite(data.flybyGain) ? clamp(data.flybyGain, 0, 1.35) : 1,
+        flybyAirBrightness: Number.isFinite(data.flybyAirBrightness) ? clamp(data.flybyAirBrightness, 0.2, 1) : 1,
+        passWhoosh: Number.isFinite(data.passWhoosh) ? clamp(data.passWhoosh, 0, 1) : 0,
       });
       if (queue.length > 32) this.previousTelemetry = queue.shift();
     };
@@ -699,6 +791,10 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
     this.nextFiringIndex = firingIndex < 0 ? 0 : firingIndex;
     this.radiansToFire = this.exhaustPulseAnglesRad[this.nextFiringIndex] - angle;
     if (firingIndex < 0) this.radiansToFire += ENGINE_CYCLE_RAD;
+    const intakeIndex = this.intakePulseAnglesRad.findIndex((pulseAngle) => pulseAngle >= angle);
+    this.nextIntakeIndex = intakeIndex < 0 ? 0 : intakeIndex;
+    this.radiansToIntake = this.intakePulseAnglesRad[this.nextIntakeIndex] - angle;
+    if (intakeIndex < 0) this.radiansToIntake += ENGINE_CYCLE_RAD;
   }
 
   advanceCrank(increment) {
@@ -716,10 +812,22 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
     return true;
   }
 
+  advanceIntake(increment) {
+    if (increment <= 0) return false;
+    this.radiansToIntake -= increment;
+    if (this.radiansToIntake > 0) return false;
+    const openedAt = this.intakePulseAnglesRad[this.nextIntakeIndex];
+    this.nextIntakeIndex = (this.nextIntakeIndex + 1) % this.intakePulseAnglesRad.length;
+    const next = this.intakePulseAnglesRad[this.nextIntakeIndex];
+    this.radiansToIntake += this.nextIntakeIndex === 0 ? next + ENGINE_CYCLE_RAD - openedAt : next - openedAt;
+    return true;
+  }
+
   process(_inputs, outputs) {
     const channels = outputs[0];
     const output = channels?.[0];
     if (!output) return true;
+    const rightChannel = channels.length > 1 ? channels[1] : null;
 
     const voicing = this.voicing;
     const voicingRate = 1 - Math.exp(-output.length / (sampleRate * 0.045));
@@ -752,6 +860,15 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
     const turboRelease = running ? telemetry.turboRelease : 0;
     const turboBoost = running ? telemetry.turboBoostBar : 0;
     const camTarget = running ? telemetry.vtecEngagement : 0;
+    const vehicleSpeed = fresh ? telemetry.vehicleSpeed : 0;
+    const gear = fresh ? telemetry.gear : -1;
+    const targetFrontRear = fresh ? telemetry.cameraFrontRear : 0;
+    const targetPan = fresh ? telemetry.stereoPan : 0;
+    const flybyActive = fresh && telemetry.flybyActive === true;
+    const targetFlybyDelay = flybyActive ? telemetry.flybyDelaySeconds * sampleRate : sampleRate * 0.015;
+    const targetFlybyGain = flybyActive ? telemetry.flybyGain : 1;
+    const flybyAirRate = flybyActive ? frequencyFactor(850 + 5400 * telemetry.flybyAirBrightness) : 1;
+    const passWhoosh = flybyActive ? telemetry.passWhoosh : 0;
     if (running) {
       this.afterfire.update(telemetry, voicing.harmonics, output.length / sampleRate);
       if (this.startedByCranking) this.catchCharge = this.electricStarter ? 1.2 : 0.98;
@@ -797,6 +914,11 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       if (!auxiliarySound) return true;
     }
 
+    // Snap time-of-flight buffer silently when looping around the far end of the fly-by straight.
+    if (flybyActive && Math.abs(targetFlybyDelay - this.flybyDelaySamples) > sampleRate * 0.22 && targetFlybyGain < 0.08) {
+      this.flybyDelaySamples = targetFlybyDelay;
+    }
+
     for (let index = 0; index < output.length; index += 1) {
       this.phaseCorrection += this.phaseSmoothing * (correctionTarget - this.phaseCorrection);
       const instantaneousVelocity = Math.max(0, velocityTarget + index * velocityIncrement + this.phaseCorrection);
@@ -817,12 +939,16 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       const gateSmoothing = gateTarget >= this.gate ? this.gateAttack : this.gateRelease;
       this.gate += gateSmoothing * (gateTarget - this.gate);
       this.catchCharge *= this.catchDecay;
+      this.cameraFrontRear += this.spatialSmoothing * (targetFrontRear - this.cameraFrontRear);
+      this.stereoPan += this.spatialSmoothing * (targetPan - this.stereoPan);
 
       const rpm = this.angularVelocity * RADIANS_PER_SECOND_TO_RPM;
       const pumpingLevel = clamp((rpm - 1200) / 6500, 0, 1);
       const upperRange = clamp((rpm - this.brightnessStartRpm) / this.brightnessRangeRpm, 0, 1);
       const brightness = upperRange * upperRange * (3 - 2 * upperRange);
-      const exhaustPulse = this.advanceCrank(this.angularVelocity / sampleRate);
+      const crankStep = this.angularVelocity / sampleRate;
+      const exhaustPulse = this.advanceCrank(crankStep);
+      const intakePulse = this.advanceIntake(crankStep);
       let limiterPulseScale = 1;
       if (exhaustPulse && limiterCut) {
         this.limiterSkip = (this.limiterSkip + 1) % 4;
@@ -870,15 +996,50 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       const staccatoEnvelope = 1 - rotaryIdle * (1 - this.rotaryStaccatoGate);
       const pulseScale = (1 + rotaryIdle * rotaryAccent) * this.cycleJitter;
       const pressure = (pumping + charge) * pulseScale;
+      const otherBankPulse = this.exhaustBanks && pressure
+        && this.exhaustBanks[this.nextFiringIndex === 0 ? this.exhaustBanks.length - 1 : this.nextFiringIndex - 1] === 1;
+
+      // Crank-angle-resolved finite blowdown + piston scavenging wave (conserves energy across RPM while removing digital clickiness).
+      if (pressure > 0) {
+        this.blowdownPhaseRad = 0.0001;
+        this.blowdownAmp = pressure;
+        this.blowdownBank = otherBankPulse ? 1 : 0;
+      }
+      let crankBlowdown = 0;
+      if (this.blowdownPhaseRad >= 0 && this.blowdownPhaseRad < this.blowdownSpanRad) {
+        const u = this.blowdownPhaseRad / this.blowdownSpanRad;
+        const shape = Math.sin(Math.PI * u) * (1 - 0.36 * u);
+        crankBlowdown = this.blowdownAmp * shape * (crankStep / this.blowdownSpanRad) * 0.34 * (1 - 0.56 * brightness);
+        this.blowdownPhaseRad += crankStep;
+      } else {
+        this.blowdownPhaseRad = -1;
+      }
+
+      if (intakePulse && running) {
+        this.intakePhaseRad = 0.0001;
+      }
+      let intakeSuctionWave = 0;
+      if (this.intakePhaseRad >= 0 && this.intakePhaseRad < this.intakeSpanRad) {
+        const u = this.intakePhaseRad / this.intakeSpanRad;
+        intakeSuctionWave = Math.sin(Math.PI * u) ** 1.35 * (crankStep / this.intakeSpanRad);
+        this.intakePhaseRad += crankStep;
+      } else {
+        this.intakePhaseRad = -1;
+      }
+
       // Finite-width blowdown wave softens digital Dirac buzz while keeping high-RPM harmonic clarity.
       this.blowdownAttack = (this.blowdownAttack + pressure * 0.28) * this.blowdownRise;
       this.blowdownEnvelope = (this.blowdownEnvelope + pressure * 0.28) * this.blowdownFall;
-      const finitePulse = 0.90 * pressure + 0.10 * (1 - 0.65 * brightness) * Math.max(0, this.blowdownEnvelope - this.blowdownAttack);
+      const finitePulse = 0.84 * pressure + crankBlowdown + 0.09 * (1 - 0.65 * brightness) * Math.max(0, this.blowdownEnvelope - this.blowdownAttack);
       const brapPulse = Math.max(0, rotaryAccent) * pressure * rotaryIdle;
       const idleBody = (this.rotaryIdleBody?.render(brapPulse) ?? 0) + 0.34 * (this.rotaryBark?.render(brapPulse) ?? 0);
-      const otherBankPulse = this.exhaustBanks && pressure
-        && this.exhaustBanks[this.nextFiringIndex === 0 ? this.exhaustBanks.length - 1 : this.nextFiringIndex - 1] === 1;
-      const body = this.exhaust.render(otherBankPulse ? 0 : finitePulse) + (this.otherBank?.render(otherBankPulse ? finitePulse : 0) ?? 0);
+      const bankAInput = (otherBankPulse ? 0 : 0.84 * pressure) + (this.blowdownBank === 0 ? crankBlowdown : 0)
+        + (otherBankPulse ? 0 : 0.09 * (1 - 0.65 * brightness) * Math.max(0, this.blowdownEnvelope - this.blowdownAttack));
+      const bankBInput = (otherBankPulse ? 0.84 * pressure : 0) + (this.blowdownBank === 1 ? crankBlowdown : 0)
+        + (otherBankPulse ? 0.09 * (1 - 0.65 * brightness) * Math.max(0, this.blowdownEnvelope - this.blowdownAttack) : 0);
+      const bankASample = this.exhaust.render(this.otherBank ? bankAInput : finitePulse);
+      const bankBSample = this.otherBank ? this.otherBank.render(bankBInput) : 0;
+      const body = bankASample + bankBSample;
       const deeperBody = this.tripleCollector ? this.tripleCollector.render(finitePulse) * (0.22 + 0.28 * this.load) : 0;
       const highCam = this.camEngagement * this.throttle;
       const blipAccent = revMatching ? 0.24 : 0;
@@ -909,15 +1070,19 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       const blowdown = (this.pressureTail - this.pressureFront)
         * (0.09 + 0.08 * brightness + turbulence * (0.49 + 0.45 * brightness + 0.15 * highCam) * voicing.turbulence);
 
-      // Velocity-stack airbox induction howl: opens with throttle & high-RPM airflow velocity (and sharpens on downshift blip).
+      // Independent intake-stroke suction + velocity-stack airbox honk & high-RPM trumpet howl.
       const inductionOpen = this.throttle * this.throttle * (0.14 + 0.86 * brightness + blipAccent) * (1 - 0.55 * this.shiftCut);
-      const induction = this.intakeTrumpet.render(pressure * inductionOpen + 0.04 * inductionOpen * turbulence * voicing.turbulence)
-        * (0.26 + 0.12 * highCam + 0.14 * blipAccent);
+      const suctionDrive = (0.58 * pressure + 0.52 * intakeSuctionWave * (0.25 + 0.75 * this.throttle)) * inductionOpen;
+      const airboxHonk = this.airboxBody.render(intakeSuctionWave * this.throttle * this.throttle * (0.30 + 0.45 * this.load)) * 0.18;
+      const induction = this.intakeTrumpet.render(suctionDrive + 0.04 * inductionOpen * turbulence * voicing.turbulence)
+        * (0.26 + 0.12 * highCam + 0.14 * blipAccent) + airboxHonk;
 
-      // Subtle high-RPM valvetrain & straight-cut primary/gearbox mechanical sheen.
+      // High-RPM valvetrain, straight-cut gearbox mesh whine, and Ducati open dry-clutch rattle.
       this.mechPhase = (this.mechPhase + (this.angularVelocity / REVOLUTION_RAD) / sampleRate) % 1;
       const mechAngle = this.mechPhase * REVOLUTION_RAD;
       const mechanicalWhir = brightness * (0.0042 + 0.003 * this.load) * Math.sin(11 * mechAngle);
+      const gearWhine = running && this.gearboxWhine ? this.gearboxWhine.render(vehicleSpeed, gear, this.load, this.shiftCut) : 0;
+      const dryClutchRattle = running && gear >= 0 && this.dryClutch ? this.dryClutch.render(rpm, gear, this.shiftCut, this.throttle) : 0;
 
       // Gearbox-specific shift cut character: DCT retard bark, ASG actuator slam, QS crisp cut, or soft manual lift.
       const rawCut = clamp((this.shiftCut - 0.18) / 0.72, 0, 1);
@@ -938,9 +1103,12 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
         shiftTransient += 0.52 * this.dctBarkBody.render(this.dctBarkEnv * (0.65 + 0.55 * noise));
       }
 
+      const frontGain = this.cameraFrontRear >= 0 ? 1 + 0.48 * this.cameraFrontRear : 1 + 0.34 * this.cameraFrontRear;
+      const rearGain = this.cameraFrontRear <= 0 ? 1 - 0.28 * this.cameraFrontRear : 1 - 0.22 * this.cameraFrontRear;
+
       const exhaustBody = (body + deeperBody) * (1 - 0.06 * cutTone) * voicing.body;
       const exhaustHarmonics = (overtone + edge + expansionChamber) * (1 - 0.32 * cutTone) * voicing.harmonics;
-      const exhaust = ((exhaustBody + exhaustHarmonics) * 0.87 + blowdown * (1 - 0.25 * cutTone)) * staccatoEnvelope;
+      const exhaust = ((exhaustBody + exhaustHarmonics) * 0.87 + blowdown * (1 - 0.25 * cutTone)) * staccatoEnvelope * rearGain;
       const delayLen = this.exhaustDelay.length;
       const primaryTap = this.exhaustDelay[(this.exhaustDelayIndex + delayLen - this.tapPrimaryOffset) % delayLen];
       const tailTap = this.exhaustDelay[(this.exhaustDelayIndex + delayLen - this.tapTailOffset) % delayLen];
@@ -958,12 +1126,13 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       const whine = scOut ? scOut.whine : 0;
       const scChirp = scOut ? scOut.chirp : 0;
       const afterfireOut = this.afterfire.render(noise);
-      const afterfire = afterfireOut.sample;
+      const afterfire = afterfireOut.sample * rearGain;
       const afterfireDuck = afterfireOut.duck;
-      const release = this.turbo?.render(turboRelease, noise, turbulence, voicing.turboFlutter) ?? 0;
-      const spool = this.turbo?.renderSpool(turboBoost, rpm, noise) ?? 0;
+      const release = (this.turbo?.render(turboRelease, noise, turbulence, voicing.turboFlutter) ?? 0) * frontGain;
+      const spool = (this.turbo?.renderSpool(turboBoost, rpm, noise) ?? 0) * frontGain;
       const pipeReflections = (0.11 * this.reflectedPressure + 0.025 * this.groundReflection) * voicing.reflection * staccatoEnvelope;
-      const mix = 0.96 * exhaust + induction + mechanicalWhir - pipeReflections + whine + spool + 0.92 * idleBody;
+      const frontMechanical = (induction + mechanicalWhir + whine + gearWhine + dryClutchRattle) * frontGain;
+      const mix = 0.96 * exhaust + frontMechanical - pipeReflections + spool + 0.92 * idleBody * rearGain;
       this.dcMean += this.dcSmoothing * (mix - this.dcMean);
       this.filteredOutput += this.outputSmoothing * (mix - this.dcMean - this.filteredOutput);
       let normalized = this.filteredOutput / (1 + Math.abs(this.filteredOutput));
@@ -980,7 +1149,7 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       }
       if (afterfireDuck > 0) normalized *= 1 - 0.78 * afterfireDuck;
       // Keep afterfire detonation, turbo blow-off/flutter, and supercharger surge chirp out of exhaust saturation.
-      const transient = afterfire + release + scChirp + shiftTransient;
+      const transient = afterfire + release + scChirp * frontGain + shiftTransient * rearGain;
       if (transient !== 0) {
         const direction = transient < 0 ? -1 : 1;
         const headroom = 0.985 - direction * normalized;
@@ -999,10 +1168,46 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
         const starterSound = starter?.render(starterLevel, this.angularVelocity, compression, noise) ?? 0;
         sample = clamp(sample + (starterSound + motorSound) * (1 - Math.abs(sample)), -1, 1);
       }
-      output[index] = MAX_OUTPUT * sample;
+
+      // Acoustic time-of-flight delay line for Trackside Fly-by mode (yields exact c / (c - v_r) Doppler shift).
+      const tofLen = this.tofBuffer.length;
+      this.tofBuffer[this.tofWriteIndex] = sample;
+      if (flybyActive) {
+        this.flybyDelaySamples += this.flybyDelaySmoothing * (targetFlybyDelay - this.flybyDelaySamples);
+        this.flybyGain += this.spatialSmoothing * (targetFlybyGain - this.flybyGain);
+        const readPos = this.tofWriteIndex - clamp(this.flybyDelaySamples, 1, tofLen - 3);
+        const wrappedPos = readPos < 0 ? readPos + tofLen : readPos;
+        const idx0 = wrappedPos | 0;
+        const frac = wrappedPos - idx0;
+        const idx1 = idx0 + 1 === tofLen ? 0 : idx0 + 1;
+        const delayed = this.tofBuffer[idx0] + frac * (this.tofBuffer[idx1] - this.tofBuffer[idx0]);
+        this.flybyAirLp += flybyAirRate * (delayed - this.flybyAirLp);
+        this.whooshLp += this.whooshLpRate * (noise - this.whooshLp);
+        this.whooshHp += this.whooshHpRate * (this.whooshLp - this.whooshHp);
+        const aeroWhoosh = (this.whooshLp - this.whooshHp) * passWhoosh * 0.26;
+        sample = clamp(this.flybyAirLp * this.flybyGain + aeroWhoosh, -0.99, 0.99);
+      } else {
+        this.flybyDelaySamples = sampleRate * 0.015;
+        this.flybyGain = 1;
+      }
+      this.tofWriteIndex += 1;
+      if (this.tofWriteIndex === tofLen) this.tofWriteIndex = 0;
+
+      if (rightChannel) {
+        const bankDiff = this.otherBank ? (bankASample - bankBSample) * 0.16 : 0;
+        const reflDiff = (this.reflectedPressure - this.groundReflection) * 0.035 * voicing.reflection;
+        this.sideFiltered += this.sideSmoothing * ((bankDiff + reflDiff) * this.gate - this.sideFiltered);
+        const panAngle = (clamp(this.stereoPan, -1, 1) + 1) * (Math.PI * 0.25);
+        const leftGain = Math.cos(panAngle) * 1.4142;
+        const rightGain = Math.sin(panAngle) * 1.4142;
+        output[index] = MAX_OUTPUT * clamp(sample * leftGain * 0.72 + this.sideFiltered, -0.995, 0.995);
+        rightChannel[index] = MAX_OUTPUT * clamp(sample * rightGain * 0.72 - this.sideFiltered, -0.995, 0.995);
+      } else {
+        output[index] = MAX_OUTPUT * sample;
+      }
     }
 
-    for (let index = 1; index < channels.length; index += 1) channels[index].set(output);
+    for (let index = 2; index < channels.length; index += 1) channels[index].set(output);
     return true;
   }
 }

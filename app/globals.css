@@ -596,6 +596,160 @@ button { font: inherit; }
 .dyno-torque-swatch { background: #64e6bc; }
 .dyno-svg { display: block; width: 100%; height: auto; max-height: 9.5rem; }
 
+.shift-light-bar {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-block: .25rem .45rem;
+  padding: .28rem .45rem;
+  border: 1px solid var(--line);
+  border-radius: .42rem;
+  background: rgba(14, 18, 22, 0.72);
+}
+.shift-light-leds {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: .26rem;
+  flex: 1;
+}
+.shift-led {
+  height: .48rem;
+  border-radius: .18rem;
+  background: rgba(130, 145, 158, 0.16);
+  border: 1px solid rgba(160, 180, 195, 0.14);
+  transition: background-color 60ms linear, box-shadow 60ms linear;
+}
+.shift-led[data-zone="green"][data-lit] {
+  background: #28d96c;
+  border-color: #6df29e;
+  box-shadow: 0 0 .45rem rgba(40, 217, 108, 0.65);
+}
+.shift-led[data-zone="red"][data-lit] {
+  background: #ff4738;
+  border-color: #ff8c7a;
+  box-shadow: 0 0 .48rem rgba(255, 71, 56, 0.72);
+}
+.shift-led[data-zone="blue"][data-lit] {
+  background: #4eb8ff;
+  border-color: #a6dcff;
+  box-shadow: 0 0 .55rem rgba(78, 184, 255, 0.85);
+}
+@keyframes shift-strobe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.28; }
+}
+.shift-light-bar[data-shift-now] .shift-led {
+  background: #57c2ff;
+  border-color: #d6f0ff;
+  box-shadow: 0 0 .62rem rgba(87, 194, 255, 0.92);
+  animation: shift-strobe 115ms steps(2, end) infinite;
+}
+.shift-light-bar[data-launch] .shift-led[data-lit] {
+  background: #f5b335;
+  border-color: #ffe08a;
+  box-shadow: 0 0 .5rem rgba(245, 179, 53, 0.75);
+}
+@media (prefers-reduced-motion: reduce) {
+  .shift-light-bar[data-shift-now] .shift-led { animation: none; }
+}
+.shift-light-tag {
+  font: 700 .7rem/1 var(--mono);
+  letter-spacing: .04em;
+  color: #8fd8ff;
+  white-space: nowrap;
+}
+.shift-light-bar[data-launch] .shift-light-tag { color: #ffd166; }
+
+.view-pill-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+}
+
+.acoustic-env-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+  margin-top: .55rem;
+}
+.acoustic-env-label {
+  color: var(--muted);
+  font-size: .8125rem;
+  margin-right: .15rem;
+}
+
+.drag-race-panel {
+  margin-block: .5rem;
+  padding: .6rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: rgba(18, 23, 28, 0.68);
+  display: grid;
+  gap: .5rem;
+}
+.drag-race-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .4rem .75rem;
+}
+.drag-race-sub {
+  display: block;
+  color: var(--muted);
+  font-size: .75rem;
+}
+.drag-opponent-Pickers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+}
+.drag-opponent-Pickers select {
+  min-height: 2.2rem;
+  padding: .2rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: .38rem;
+  background: var(--surface);
+  color: var(--text);
+  font-size: .85rem;
+}
+.drag-lanes { display: grid; gap: .42rem; }
+.drag-lane { display: grid; gap: .18rem; }
+.drag-lane-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: .5rem;
+  font-size: .78rem;
+  color: var(--muted);
+}
+.drag-lane-meta strong { color: var(--text); }
+.drag-track {
+  position: relative;
+  height: .55rem;
+  border-radius: 999px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0, transparent calc(25% - 1px), rgba(255,255,255,0.13) calc(25% - 1px), rgba(255,255,255,0.13) 25%),
+    rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+.drag-marker {
+  display: block;
+  height: 100%;
+  width: var(--progress, 0%);
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2b8eff, #5ce6b8);
+  transition: width 60ms linear;
+}
+.drag-lane[data-player="opponent"] .drag-marker {
+  background: linear-gradient(90deg, #d96b27, #f2b84b);
+}
+.drag-status-bar { font-size: .8rem; }
+.drag-verdict[data-win="true"] { color: #5ce6a0; }
+.drag-verdict[data-win="false"] { color: #ff9c6e; }
+.drag-hint { color: var(--muted); font-size: .76rem; }
+
 .tuning-select-wrap { position: relative; }
 
 .tuning-select-wrap::after {

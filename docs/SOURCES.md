@@ -446,6 +446,12 @@ GR Supra 車型基準採較柔和的卸壓聲。選「進氣・渦輪顫振」�
   - **Dodge Challenger SRT Hellcat（2016 美規・6MT）**：6,166 cc 6.2 HEMI V8（`103.9 × 90.9 mm`）搭配 IHI 2.4L 魯式／雙螺旋機械增壓（正排量四葉轉子高頻嘯叫），707 hp／6,000 RPM、650 lb-ft／4,000 RPM，TR-6060 六速手排 `2.97..0.50`、終傳 `3.90`。[Dodge Factory Spec](https://s3.amazonaws.com/chryslermedia.iconicweb.com/mediasite/specs/2016_DG_Challenger_SP.pdf)
   - **Porsche Carrera GT（2004 歐規 Type 980・6MT）**：5,733 cc M80/01 68° 自然進氣 V10（`98.0 × 76.0 mm`），612 PS／8,000 RPM、590 Nm／5,750 RPM，DIN 車重 1,380 kg，六速手排 `3.20..0.75`、終傳 `4.44`，原廠極速 330 km/h。[Porsche Newsroom](https://newsroom.porsche.com/en/2020/history/porsche-carrera-gt-20-years-anniversary-paris-22455.html)
 
+## M28 曲軸角度氣流波、雙聲道空間 IR、3D 實車動態與場邊都卜勒追焦（2026-11-29）
+
+- **曲軸角度排氣吹洩波、獨立進氣吸氣波與機械細節音**：`public/engine-sound-processor.js` 新增隨曲軸轉角積分守恆之有限寬度排氣門吹洩波（Choked Blowdown）、進氣行程峰值流速觸發之集氣箱亥姆霍茲共鳴（約 `175–265 Hz`）與喇叭口吸氣聲、隨輪速與負載攀升之直齒變速箱齒輪嘯叫（F1／耐力賽序列箱與仿賽主減速齒），以及 Ducati `916`、`Panigale V4 R`、`V2 SP`、`RC30` 等車款於空檔／離合切開時的乾式離合器浮動片鏗鏘聲（D 級物理聲學合成近似）。
+- **雙聲道空間殘響（Convolution IR）與賽道追焦都卜勒效應**：`lib/acoustic-ir.ts` 程序化生成「開放道路／隧道炸街／馬力機房」立體聲脈衝響應，由 Web Audio `ConvolverNode` 摺積輸出，不使用任何外部無授權 IR 音檔；`lib/flyby.ts` 採用標準空氣音速 $c = 343\text{ m/s}$ 計算傳播延遲 $\tau(t) = r(t)/c$ 與都卜勒頻率比 $c / (c - v_r)$，由 AudioWorklet 分數延遲線同步變調排氣、增壓與回火聲。
+- **程序化 3D 整車透視、碟盤熱輻射與直線 PK**：`components/VehicleChassis.ts` 依仿賽機車、F1（2018+ 配 Halo，經典車為開放座艙）、利曼原型車、中後置超跑與前置跑車程序化建立示意車殼、車架、懸吊與輪組，支援「透視實車／實心車殼／純引擎」切換；輪速、加減速俯仰、煞車碟盤熱輻射及 `lib/drag-race.ts` 之 `0–400 m` 對手 PK 均讀取同一 120 Hz 物理核心。
+
 ## 4. 開發者引用習慣
 
 每新增或修改一筆真實規格，請保存來源 URL、核對日、年式/地區/型號、原始值、單位、證據等級（A/B/C/D），以及對應的設定檔/測試；找不到資料就填 `unknown` 而不是猜。

@@ -3,10 +3,12 @@
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
+import { DragRacePanel } from "../components/DragRacePanel";
 import { EngineView } from "../components/EngineView";
 import { LiveDynoChart } from "../components/LiveDynoChart";
 import { RecordingComparison } from "../components/RecordingComparison";
 import { RidingControls, ShiftModeControls } from "../components/RidingControls";
+import { ShiftLightBar } from "../components/ShiftLightBar";
 import { cars } from "../data/cars";
 import { enduranceCars } from "../data/endurance-cars";
 import { formulaOneCars } from "../data/formula-one";
@@ -16,6 +18,7 @@ import { vehicles } from "../data/vehicles";
 import type { Vehicle } from "../data/vehicles";
 import { useEngineAudio } from "../hooks/useEngineAudio";
 import { useSimulation } from "../hooks/useSimulation";
+import type { AcousticEnvironment } from "../lib/acoustic-ir";
 import { PIT_ENTRY_LENGTH_M, PIT_EXIT_LENGTH_M, PIT_SPEED_LIMIT_KMH, rpmFromRadiansPerSecond, targetLaunchRpm } from "../lib/simulation";
 import { resolveTransmissionType, TRANSMISSION_LABELS } from "../lib/transmission";
 
@@ -66,7 +69,9 @@ function Tachometer({ rpm, referenceRpm, isCar }: { rpm: number; referenceRpm: n
 function DrivingConsole({ vehicle }: { vehicle: Vehicle }) {
   const [showEngine, setShowEngine] = useState(false);
   const [showDyno, setShowDyno] = useState(false);
+  const [showDragPk, setShowDragPk] = useState(false);
   const [tuning, setTuning] = useState<TuningProfile>(tuningProfiles[0]);
+  const [acousticEnv, setAcousticEnv] = useState<AcousticEnvironment>("open");
   const [turboFlutterEnabled, setTurboFlutterEnabled] = useState(false);
   const [rotaryPortEnabled, setRotaryPortEnabled] = useState(false);
   const [launchControlEnabled, setLaunchControlEnabled] = useState(false);
@@ -90,8 +95,8 @@ function DrivingConsole({ vehicle }: { vehicle: Vehicle }) {
   }), [canToggleRotaryPort, canToggleTurboFlutter, rotaryPortEnabled, tuning, turboFlutterEnabled]);
 
   const {
-    audioStatus, sendAudioState, toggleAudio, startIgnitionAudio, volume, changeVolume, readExhaustFlame,
-  } = useEngineAudio(vehicle, effectiveTuning, showEngine);
+    audioStatus, sendAudioState, updateSpatialAudio, toggleAudio, startIgnitionAudio, volume, changeVolume, readExhaustFlame,
+  } = useEngineAudio(vehicle, effectiveTuning, showEngine, acousticEnv);
   const {
     snapshot, readState, pedalReset, setPedal, shift, setShiftMode, setRoadSpeedLimitDisabled,
     toggleEngine, requestPitReturn, resetSimulation,
@@ -136,20 +141,40 @@ function DrivingConsole({ vehicle }: { vehicle: Vehicle }) {
     <div className="console-layout" onContextMenu={(event) => event.preventDefault()}>
       <section className="panel dashboard" aria-labelledby="dashboard-title">
         <div className="dashboard-heading">
-          <h2 id="dashboard-title">{showEngine ? "引擎內構" : "儀表"}</h2>
+          <h2 id="dashboard-title">{showEngine ? "3D 實車與內構" : "儀表"}</h2>
           <div className="dashboard-actions">
             <ShiftModeControls mode={shiftMode} onModeChange={setShiftMode} />
             {!showEngine && (
-              <button type="button" className="mode-button" aria-pressed={showDyno} onClick={() => setShowDyno((prev) => !prev)}>
-                馬力圖
-              </button>
+              <>
+                <button type="button" className="mode-button" aria-pressed={showDyno} onClick={() => setShowDyno((prev) => !prev)}>
+                  馬力圖
+                </button>
+                <button type="button" className="mode-button" aria-pressed={showDragPk} onClick={() => setShowDragPk((prev) => !prev)}>
+                  直線 PK
+                </button>
+              </>
             )}
             <button type="button" className="mode-button engine-view-toggle" onClick={toggleEngineView}>
-              {showEngine ? "返回儀表" : "3D 內構"}
+              {showEngine ? "返回儀表" : "3D 實車"}
             </button>
           </div>
         </div>
-        {showEngine ? <EngineView vehicle={vehicle} snapshot={snapshot} readState={readState} readExhaustFlame={readExhaustFlame} /> : (
+        <ShiftLightBar
+          rpm={currentRpm}
+          referenceRpm={vehicle.physics.referenceRpm}
+          limiterCut={snapshot.limiterCut}
+          launchActive={launchActive}
+          engineOn={snapshot.engineOn}
+        />
+        {showEngine ? (
+          <EngineView
+            vehicle={vehicle}
+            snapshot={snapshot}
+            readState={readState}
+            readExhaustFlame={readExhaustFlame}
+            onSpatialAudio={updateSpatialAudio}
+          />
+        ) : (
           <>
             <div className="readouts">
               <Tachometer rpm={currentRpm} referenceRpm={vehicle.physics.referenceRpm}
@@ -172,6 +197,7 @@ function DrivingConsole({ vehicle }: { vehicle: Vehicle }) {
               ))}
             </ol>
             {showDyno && <LiveDynoChart vehicle={vehicle} snapshot={snapshot} />}
+            {showDragPk && <DragRacePanel vehicle={vehicle} perfTimer={perfTimer} currentSpeedKmh={speedKmh} />}
             <dl className="drive-readout">
               <div><dt>變速箱</dt><dd>{TRANSMISSION_LABELS[txType]}</dd></div>
               {vehicle.twoStroke && (
@@ -285,6 +311,8 @@ function DrivingConsole({ vehicle }: { vehicle: Vehicle }) {
         tuning={tuning}
         onTuningChange={setTuning}
         availableTunings={tuningProfiles}
+        acousticEnvironment={acousticEnv}
+        onAcousticEnvironmentChange={setAcousticEnv}
         canToggleRotaryPort={canToggleRotaryPort}
         rotaryPortEnabled={rotaryPortEnabled}
         onToggleRotaryPort={() => setRotaryPortEnabled((prev) => !prev)}

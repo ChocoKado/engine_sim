@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Vehicle } from "../data/vehicles";
 import type { TuningProfile } from "../data/tuning";
+import { generateEnvironmentIrSamples, getAcousticEnvironmentPreset } from "../lib/acoustic-ir";
+import type { AcousticEnvironment } from "../lib/acoustic-ir";
+import { computeFlybyTelemetry } from "../lib/flyby";
 import type { SimulationState } from "../lib/simulation";
 import { rpmFromRadiansPerSecond } from "../lib/simulation";
 import { VALVE_EVENTS } from "../lib/kinematics";
@@ -10,6 +13,48 @@ import { getOverallRatio, resolveTransmissionType } from "../lib/transmission";
 
 export type AudioStatus = "muted" | "starting" | "enabled" | "paused" | "unavailable";
 
+export interface SpatialAudioFrame {
+  cameraFrontRear: number;
+  stereoPan: number;
+  flybyActive: boolean;
+  flybyPositionM: number;
+}
+
+const DEFAULT_SPATIAL_FRAME: SpatialAudioFrame = {
+  cameraFrontRear: 0,
+  stereoPan: 0,
+  flybyActive: false,
+  flybyPositionM: -5.5,
+};
+
+const DRY_CLUTCH_IDS = new Set([
+  "ducati-916",
+  "ducati-panigale-v4-r",
+  "ducati-panigale-v4-lamborghini",
+  "ducati-panigale-v4-marquez",
+  "ducati-panigale-v2-sp",
+  "honda-vfr750r-rc30",
+]);
+
+const TRACK_GEARBOX_CAR_IDS = new Set([
+  "porsche-911-gt3",
+  "porsche-911-gt3-rs",
+  "porsche-carrera-gt",
+  "lexus-lfa",
+  "nissan-skyline-gt-r-r34",
+  "nissan-gt-r",
+]);
+
+export function hasDryClutch(vehicle: Vehicle): boolean {
+  return DRY_CLUTCH_IDS.has(vehicle.id);
+}
+
+export function gearWhineGainFor(vehicle: Vehicle): number {
+  if (vehicle.kind === "formula1" || vehicle.kind === "endurance") return 0.125;
+  if (vehicle.kind === "car") return TRACK_GEARBOX_CAR_IDS.has(vehicle.id) ? 0.042 : 0.011;
+  return /race|gytr|rr-r|rc30|h2r/i.test(vehicle.id) ? 0.046 : 0.026;
+}
+
 const DEFAULT_VOLUME = 88;
 const VOLUME_STORAGE_KEY = "engine_sim.audioVolume";
 
@@ -17,6 +62,11 @@ interface AudioGraph {
   context: AudioContext;
   gain: GainNode;
   synthGain: GainNode;
+  dryGain: GainNode;
+  wetGain: GainNode;
+  convolver: ConvolverNode;
+  irBuffers: Map<AcousticEnvironment, AudioBuffer>;
+  activeEnvironment: AcousticEnvironment;
   moduleReady: Promise<void>;
   moduleLoaded: boolean;
   recordingsByVehicle: Map<string, RecordedEngineMixer>;
@@ -31,6 +81,27 @@ function fade({ context, gain }: AudioGraph, target: number) {
   gain.gain.setTargetAtTime(target, now, 0.035);
 }
 
+function applyEnvironmentBus(audio: AudioGraph, environment: AcousticEnvironment) {
+  const preset = getAcousticEnvironmentPreset(environment);
+  let buffer = audio.irBuffers.get(environment);
+  if (!buffer) {
+    const [left, right] = generateEnvironmentIrSamples(environment, audio.context.sampleRate);
+    buffer = audio.context.createBuffer(2, left.length, audio.context.sampleRate);
+    buffer.getChannelData(0).set(left);
+    buffer.getChannelData(1).set(right);
+    audio.irBuffers.set(environment, buffer);
+  }
+  if (audio.activeEnvironment !== environment || audio.convolver.buffer !== buffer) {
+    audio.convolver.buffer = buffer;
+    audio.activeEnvironment = environment;
+  }
+  const now = audio.context.currentTime;
+  audio.dryGain.gain.cancelScheduledValues(now);
+  audio.wetGain.gain.cancelScheduledValues(now);
+  audio.dryGain.gain.setTargetAtTime(preset.dryGain, now, 0.03);
+  audio.wetGain.gain.setTargetAtTime(preset.wetGain, now, 0.03);
+}
+
 function buildProcessorOptions(vehicle: Vehicle) {
   return {
     ...vehicle.audio,
@@ -42,10 +113,17 @@ function buildProcessorOptions(vehicle: Vehicle) {
     transmissionType: resolveTransmissionType(vehicle),
     rotaryIdleRpm: vehicle.geometry.rotary ? vehicle.physics.idleRpm : undefined,
     electricStarter: Boolean(vehicle.physics.electricDrive),
+    gearWhineGain: gearWhineGainFor(vehicle),
+    dryClutch: hasDryClutch(vehicle),
   };
 }
 
-export function useEngineAudio(vehicle: Vehicle, tuning: TuningProfile, showExhaust: boolean) {
+export function useEngineAudio(
+  vehicle: Vehicle,
+  tuning: TuningProfile,
+  showExhaust: boolean,
+  acousticEnvironment: AcousticEnvironment = "open",
+) {
   const [audioStatus, setAudioStatus] = useState<AudioStatus>("muted");
   const [volume, setVolume] = useState(DEFAULT_VOLUME);
   const [recordedKind, setRecordedKind] = useState<RecordingKind | null>(null);
@@ -65,6 +143,12 @@ export function useEngineAudio(vehicle: Vehicle, tuning: TuningProfile, showExha
   }>({ charge: 0, wasOpen: false, wasPoweredCut: false, lastTimestampMs: 0, pendingCount: 0, nextPopInMs: 0, burstStrength: 0 });
   const showExhaustRef = useRef(showExhaust);
   const latestVoicing = useRef(tuning.voicing);
+  const acousticEnvRef = useRef<AcousticEnvironment>(acousticEnvironment);
+  const spatialFrame = useRef<SpatialAudioFrame>({ ...DEFAULT_SPATIAL_FRAME });
+
+  const updateSpatialAudio = useCallback((frame: SpatialAudioFrame) => {
+    spatialFrame.current = frame;
+  }, []);
 
   const triggerFlame = useCallback((strength: number, rawDurationMs?: number) => {
     const durationMs = Number.isFinite(rawDurationMs) ? Math.min(280, Math.max(155, 3.8 * (rawDurationMs as number))) : 210;
@@ -117,7 +201,7 @@ export function useEngineAudio(vehicle: Vehicle, tuning: TuningProfile, showExha
     const node = new AudioWorkletNode(audio.context, "engine-sound", {
       numberOfInputs: 0,
       numberOfOutputs: 1,
-      outputChannelCount: [1],
+      outputChannelCount: [2],
       processorOptions: buildProcessorOptions(nextVehicle),
     });
     node.connect(audio.synthGain);
@@ -158,7 +242,16 @@ export function useEngineAudio(vehicle: Vehicle, tuning: TuningProfile, showExha
 
   useEffect(() => {
     showExhaustRef.current = showExhaust;
+    if (!showExhaust) spatialFrame.current = { ...DEFAULT_SPATIAL_FRAME };
   }, [showExhaust]);
+
+  useEffect(() => {
+    acousticEnvRef.current = acousticEnvironment;
+    const audio = graph.current;
+    if (audio && (audio.context.state as string) !== "closed") {
+      applyEnvironmentBus(audio, acousticEnvironment);
+    }
+  }, [acousticEnvironment]);
 
   const applyVolume = useCallback((nextVolume: number) => {
     if (!Number.isFinite(nextVolume)) return;
@@ -281,6 +374,9 @@ export function useEngineAudio(vehicle: Vehicle, tuning: TuningProfile, showExha
     if (mixer) reportRecording(mixer.update(state, requested.current && preferRecording.current));
     else reportRecording(null);
 
+    const spatial = showExhaustRef.current ? spatialFrame.current : DEFAULT_SPATIAL_FRAME;
+    const flyby = spatial.flybyActive ? computeFlybyTelemetry(spatial.flybyPositionM, state.vehicleSpeed) : null;
+
     audio.node.port.postMessage({
       type: "state",
       angleRad: state.crankAngleRad,
@@ -300,6 +396,15 @@ export function useEngineAudio(vehicle: Vehicle, tuning: TuningProfile, showExha
       shiftCut: state.shiftCut,
       upshifting: state.shift !== null && state.shift.fromGear > 0 && state.shift.targetGear > state.shift.fromGear,
       load: ratio ? Math.min(1, Math.abs(state.drivetrainTorqueNm) / (ratio * peakTorqueNm)) : 0,
+      vehicleSpeed: state.vehicleSpeed,
+      gear: state.gear,
+      cameraFrontRear: flyby ? flyby.frontRearAspect : spatial.cameraFrontRear,
+      stereoPan: flyby ? flyby.stereoPan : spatial.stereoPan,
+      flybyActive: Boolean(flyby),
+      flybyDelaySeconds: flyby?.propagationDelaySeconds ?? 0.015,
+      flybyGain: flyby?.distanceGain ?? 1,
+      flybyAirBrightness: flyby?.airBrightness ?? 1,
+      passWhoosh: flyby?.passWhoosh ?? 0,
       engineOn: state.engineOn,
       contextTime: timestampMs / 1000 + audio.clockOffsetSeconds,
     });
@@ -379,17 +484,31 @@ export function useEngineAudio(vehicle: Vehicle, tuning: TuningProfile, showExha
     gain.gain.value = 0;
     gain.connect(context.destination);
     const synthGain = context.createGain();
-    synthGain.connect(gain);
+    const dryGain = context.createGain();
+    const wetGain = context.createGain();
+    const convolver = context.createConvolver();
+    convolver.normalize = false;
+    synthGain.connect(dryGain);
+    dryGain.connect(gain);
+    synthGain.connect(convolver);
+    convolver.connect(wetGain);
+    wetGain.connect(gain);
     const created: AudioGraph = {
       context,
       gain,
       synthGain,
+      dryGain,
+      wetGain,
+      convolver,
+      irBuffers: new Map(),
+      activeEnvironment: acousticEnvRef.current,
       moduleLoaded: false,
       recordingsByVehicle: new Map(),
       moduleReady: context.audioWorklet.addModule("/engine-sound-processor.js").then(() => {
         created.moduleLoaded = true;
       }),
     };
+    applyEnvironmentBus(created, acousticEnvRef.current);
     // Import can initialize a suspended context before the user enables playback.
     void created.moduleReady.catch(() => {});
     graph.current = created;
@@ -470,7 +589,7 @@ export function useEngineAudio(vehicle: Vehicle, tuning: TuningProfile, showExha
   }
 
   return {
-    audioStatus, volume, changeVolume, sendAudioState, toggleAudio, startIgnitionAudio,
+    audioStatus, volume, changeVolume, sendAudioState, updateSpatialAudio, toggleAudio, startIgnitionAudio,
     readExhaustFlame, recordedKind, selectRecording, loadRecording, removeRecording,
   };
 }
