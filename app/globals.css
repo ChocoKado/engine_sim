@@ -750,6 +750,64 @@ button { font: inherit; }
 .drag-verdict[data-win="false"] { color: #ff9c6e; }
 .drag-hint { color: var(--muted); font-size: .76rem; }
 
+.track-hotlap-panel {
+  margin-block: .5rem;
+  padding: .6rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: rgba(16, 22, 29, 0.72);
+  display: grid;
+  gap: .5rem;
+}
+.track-hotlap-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .4rem .75rem;
+}
+.track-hotlap-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+}
+.track-hotlap-controls select {
+  min-height: 2.2rem;
+  padding: .2rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: .38rem;
+  background: var(--surface);
+  color: var(--text);
+  font-size: .85rem;
+}
+.hotlap-active-btn {
+  border-color: #ff6b57 !important;
+  color: #ffd5cd !important;
+}
+.track-hotlap-body {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: .75rem;
+}
+.track-minimap {
+  width: 5.5rem;
+  height: 5.5rem;
+  border-radius: .42rem;
+  background: rgba(10, 14, 18, 0.65);
+  border: 1px solid rgba(160, 185, 205, 0.16);
+}
+.track-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .35rem .65rem;
+  margin: 0;
+  font-size: .78rem;
+}
+.track-telemetry-grid dt { color: var(--muted); font-size: .72rem; }
+.track-telemetry-grid dd { margin: 0; color: var(--text); font-family: var(--mono); font-weight: 600; }
+
 .tuning-select-wrap { position: relative; }
 
 .tuning-select-wrap::after {

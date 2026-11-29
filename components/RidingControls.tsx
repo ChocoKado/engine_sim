@@ -36,6 +36,12 @@ interface RidingControlsProps {
   launchControlEnabled?: boolean;
   launchRpm?: number;
   onToggleLaunchControl?: () => void;
+  advancedTractionEnabled?: boolean;
+  onToggleAdvancedTraction?: () => void;
+  tcsEnabled?: boolean;
+  onToggleTcs?: () => void;
+  burnoutEnabled?: boolean;
+  onToggleBurnout?: () => void;
   onToggleAudio: () => void;
   onShift: (direction: -1 | 1) => void;
   onPedalChange: (pedal: Pedal, opening: number) => void;
@@ -304,6 +310,9 @@ export function RidingControls({
   canToggleRotaryPort = false, rotaryPortEnabled = false, onToggleRotaryPort,
   canToggleTurboFlutter = false, turboFlutterEnabled = false, onToggleTurboFlutter,
   launchControlEnabled = false, launchRpm, onToggleLaunchControl,
+  advancedTractionEnabled = false, onToggleAdvancedTraction,
+  tcsEnabled = true, onToggleTcs,
+  burnoutEnabled = false, onToggleBurnout,
   onShift, onPedalChange, resetKey, recordingComparison,
 }: RidingControlsProps) {
   useEffect(() => {
@@ -416,6 +425,36 @@ export function RidingControls({
             onClick={onToggleLaunchControl}
           >
             彈射起步 LC{launchRpm ? ` (${launchRpm})` : ""}
+          </button>
+        )}
+        {onToggleAdvancedTraction && (
+          <button
+            type="button"
+            className="mode-button"
+            aria-pressed={advancedTractionEnabled}
+            onClick={onToggleAdvancedTraction}
+          >
+            進階抓地／孤輪
+          </button>
+        )}
+        {advancedTractionEnabled && onToggleTcs && (
+          <button
+            type="button"
+            className="mode-button"
+            aria-pressed={tcsEnabled}
+            onClick={onToggleTcs}
+          >
+            TCS 循跡防滑
+          </button>
+        )}
+        {onToggleBurnout && (
+          <button
+            type="button"
+            className="mode-button"
+            aria-pressed={burnoutEnabled}
+            onClick={onToggleBurnout}
+          >
+            原地燒胎 (Line-Lock)
           </button>
         )}
         {canToggleRotaryPort && onToggleRotaryPort && (

@@ -23,10 +23,12 @@ export function DragRacePanel({
   vehicle,
   perfTimer,
   currentSpeedKmh,
+  onOpponentChange,
 }: {
   vehicle: Vehicle;
   perfTimer: PerformanceTimer;
   currentSpeedKmh: number;
+  onOpponentChange?: (opponent: Vehicle) => void;
 }) {
   const defaultOpponent = useMemo(() => pickDefaultOpponent(vehicle), [vehicle]);
   const [opponentId, setOpponentId] = useState<string>(defaultOpponent.id);
@@ -44,6 +46,10 @@ export function DragRacePanel({
       ?? ALL_TERRESTRIAL_OPPONENTS[0],
     [defaultOpponent.id, opponentId],
   );
+
+  useEffect(() => {
+    onOpponentChange?.(opponentEntry.vehicle);
+  }, [onOpponentChange, opponentEntry.vehicle]);
   const [categoryFilter, setCategoryFilter] = useState<CatalogOpponent["category"]>(opponentEntry.category);
 
   useEffect(() => {

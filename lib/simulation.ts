@@ -51,6 +51,9 @@ export interface SimulationInput {
   readonly pitReturn?: boolean;
   readonly rotaryLope?: boolean;
   readonly launchControl?: boolean;
+  readonly advancedTraction?: boolean;
+  readonly tcsEnabled?: boolean;
+  readonly burnoutMode?: boolean;
 }
 
 export interface SimulationState extends SimulationInput, TransmissionState {
@@ -87,6 +90,11 @@ export interface SimulationState extends SimulationInput, TransmissionState {
   readonly vvaEngagement: number;
   readonly limiterCut: boolean;
   readonly launchActive: boolean;
+  readonly tireSlipRatio: number;
+  readonly wheelieAngleRad: number;
+  readonly wheelieAngularVelocity: number;
+  readonly tcsCut: number;
+  readonly burnoutActive: boolean;
   readonly lopePhaseRad: number;
   readonly perfTimer: PerformanceTimer;
   readonly drivetrainTorqueNm: number;
@@ -144,6 +152,11 @@ export function createSimulationState(vehicle: Vehicle): SimulationState {
     vvaEngagement: 0,
     limiterCut: false,
     launchActive: false,
+    tireSlipRatio: 0,
+    wheelieAngleRad: 0,
+    wheelieAngularVelocity: 0,
+    tcsCut: 0,
+    burnoutActive: false,
     lopePhaseRad: 0,
     perfTimer: INITIAL_PERFORMANCE_TIMER,
     drivetrainTorqueNm: 0,
@@ -304,6 +317,21 @@ export function engineFullThrottleTorqueAtRpm(rpm: number, vehicle: Vehicle): nu
   return baseTorque;
 }
 
+const AWD_CAR_IDS = new Set([
+  "nissan-skyline-gt-r-r34",
+  "nissan-gt-r",
+  "porsche-911-turbo-s",
+  "audi-r8-v10-performance",
+  "lamborghini-huracan-sto",
+  "lamborghini-aventador-svj",
+]);
+
+function peakTireMu(vehicle: Vehicle): number {
+  if (vehicle.kind === "formula1" || vehicle.kind === "endurance") return 1.62;
+  if (vehicle.kind === "car") return AWD_CAR_IDS.has(vehicle.id) ? 1.24 : 0.88;
+  return 1.16;
+}
+
 export function stepSimulation(state: SimulationState, input: SimulationInput, vehicle: Vehicle): SimulationState {
   const { physics } = vehicle;
   const radius = physics.rollingRadiusM;
@@ -312,7 +340,8 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
   const dt = FIXED_STEP_SECONDS;
   const engineSpeed = state.engineAngularVelocity;
   const wheelSpeed = state.wheelAngularVelocity;
-  const roadSpeed = wheelSpeed * radius;
+  const tractionActive = Boolean(input.advancedTraction || input.burnoutMode);
+  const roadSpeed = tractionActive ? state.vehicleSpeed : wheelSpeed * radius;
   const roadSpeedKmh = roadSpeed * 3.6;
   const rpm = rpmFromRadiansPerSecond(engineSpeed);
   const ignition = advanceIgnition(state, input, vehicle, rpm, roadSpeed);
@@ -327,14 +356,20 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
     input.launchControl && engineOn && throttle >= 0.45 && roadSpeed < 0.65
       && (state.gear === 0 || (state.gear === 1 && brake >= 0.25)),
   );
-  const transmissionBrake = launchHold && input.shiftMode === "AT" && state.gear === 0 && brake >= 0.25 ? 0 : brake;
+  const burnoutHold = Boolean(
+    engineOn && !launchHold && state.gear > 0 && state.gear <= 3 && throttle >= 0.40
+      && (input.burnoutMode || (input.advancedTraction && brake >= 0.30 && roadSpeed < 3.5)),
+  );
+  const transmissionBrake = burnoutHold || (launchHold && input.shiftMode === "AT" && state.gear === 0 && brake >= 0.25)
+    ? 0
+    : brake;
   const { transmission, clutchScale: rawClutchScale, combustionScale, revMatchRpm } = advanceTransmission(state, {
     engineOn: physics.electricDrive ? powerOn : engineOn,
-    shiftMode: input.shiftMode,
+    shiftMode: burnoutHold ? "MT" : input.shiftMode,
     throttle,
     brake: transmissionBrake,
     engineRpm: rpm,
-    wheelAngularVelocity: wheelSpeed,
+    wheelAngularVelocity: burnoutHold ? 0 : roadSpeed / radius,
     vehicleSpeed: roadSpeed,
   }, vehicle, dt);
   const clutchScale = launchHold && brake >= 0.25 ? 0 : rawClutchScale;
@@ -395,8 +430,15 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
     : Math.min(0.65 * availableCombustion, Math.max(0, engineLoss + 0.42 * (idleSpeed - engineSpeed)));
   const matchingCharge = unitInterval((revMatchRpm - rpm) / 1400);
   const matchingCombustion = availableCombustion * matchingCharge;
-  const driveTorqueLimit = ratio ? driveForceLimit * radius / (ratio * efficiency) : Infinity;
-  const throttleCombustion = Math.min(throttle * availableCombustion * combustionScale, driveTorqueLimit + engineLoss);
+  const rawTcsDemand = tractionActive && input.tcsEnabled && !burnoutHold && gear > 0 && throttle > 0.16
+    ? Math.max(0, (state.tireSlipRatio - 0.06) / 0.18) + (!vehicle.kind ? Math.max(0, state.wheelieAngleRad - 0.15) * 4.2 : 0)
+    : 0;
+  const tcsCut = unitInterval(rawTcsDemand);
+  const driveTorqueLimit = tractionActive ? Infinity : (ratio ? driveForceLimit * radius / (ratio * efficiency) : Infinity);
+  const throttleCombustion = Math.min(
+    throttle * availableCombustion * combustionScale * (1 - 0.72 * tcsCut),
+    driveTorqueLimit + engineLoss,
+  );
   const requestedCombustion = engineOn
     ? Math.max(throttleCombustion, idleCombustion * combustionScale, matchingCombustion)
     : 0;
@@ -458,23 +500,86 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
 
   let clutchTorque = 0;
   let drivetrainTorque = 0;
-  if (engineOn && gear !== 0) {
-    // Static friction can hold zero slip while transmitting torque once the clutch is fully engaged.
-    const speedDifference = freeEngineSpeed - freelyBrakedWheelSpeed * ratio;
+  function solveCoupling(targetWheelSpeed: number, targetInertia: number) {
+    if (!engineOn || gear === 0) return { cTorque: 0, dTorque: 0 };
+    const speedDifference = freeEngineSpeed - targetWheelSpeed * ratio;
     const wheelTorqueRatio = speedDifference < 0 ? ratio / efficiency : ratio * efficiency;
     const torqueToSynchronize = speedDifference
-      / (dt * (1 / physics.engineInertiaKgM2 + ratio * wheelTorqueRatio / effectiveWheelInertia));
+      / (dt * (1 / physics.engineInertiaKgM2 + ratio * wheelTorqueRatio / targetInertia));
     const fullCapacity = torqueToSynchronize < 0 ? physics.slipperCapacityNm : physics.clutchCapacityNm;
     const gripTorque = Math.max(0, driveForceLimit * radius - electric.torqueNm) / (ratio * efficiency);
     const capacity = Math.min(fullCapacity, torqueToSynchronize > 0 && physics.electricDrive ? gripTorque : Infinity)
       * Math.max(launchEngagement, rollingEngagement) * clutchScale * startCoupling;
     const slipTorque = Math.abs(slip) * physics.clutchDampingNmPerRadPerSecond;
     const couplingLimit = rollingEngagement === 1 && clutchScale === 1 ? capacity : Math.min(capacity, slipTorque);
-    clutchTorque = Math.sign(torqueToSynchronize) * Math.min(Math.abs(torqueToSynchronize), couplingLimit);
-    drivetrainTorque = clutchTorque * wheelTorqueRatio;
+    const cTorque = Math.sign(torqueToSynchronize) * Math.min(Math.abs(torqueToSynchronize), couplingLimit);
+    return { cTorque, dTorque: cTorque * wheelTorqueRatio };
   }
-  const nextWheelSpeed = Math.max(0, freelyBrakedWheelSpeed + dt * drivetrainTorque / effectiveWheelInertia);
-  const nextRoadSpeed = nextWheelSpeed * radius;
+
+  let nextWheelSpeed: number;
+  let nextRoadSpeed: number;
+  let tireSlipRatio = 0;
+  let nextWheelieRad = 0;
+  let nextWheelieVel = 0;
+
+  if (!tractionActive) {
+    // Static friction holds pure rolling while transmitting torque once the clutch is fully engaged.
+    const coupled = solveCoupling(freelyBrakedWheelSpeed, effectiveWheelInertia);
+    clutchTorque = coupled.cTorque;
+    drivetrainTorque = coupled.dTorque;
+    nextWheelSpeed = Math.max(0, freelyBrakedWheelSpeed + dt * drivetrainTorque / effectiveWheelInertia);
+    nextRoadSpeed = nextWheelSpeed * radius;
+  } else {
+    const bareWheelInertia = Math.max(0.78, physics.wheelInertiaKgM2 * 1.35);
+    if (burnoutHold) {
+      // Front brake Line-Lock holds the vehicle stationary while rear tire spins freely against hot rubber scrub drag.
+      const burnoutScrubNm = 0.27 * (0.48 * weight) * radius * unitInterval((wheelSpeed * radius) / 2.2);
+      const freeSpinWheel = Math.max(0, wheelSpeed + dt * (electric.torqueNm - burnoutScrubNm) / bareWheelInertia);
+      const coupled = solveCoupling(freeSpinWheel, bareWheelInertia);
+      clutchTorque = coupled.cTorque;
+      drivetrainTorque = coupled.dTorque;
+      nextWheelSpeed = Math.max(0, freeSpinWheel + dt * drivetrainTorque / bareWheelInertia);
+      nextRoadSpeed = Math.max(0, roadSpeed - dt * 9.5);
+      tireSlipRatio = nextWheelSpeed * radius > 0.6 ? 1 : 0;
+    } else {
+      const pureRollingWheel = Math.max(0, roadSpeed / radius + dt * (electric.torqueNm - (brakingAndRollingForce + dragForce) * radius) / effectiveWheelInertia);
+      const pureCoupled = solveCoupling(pureRollingWheel, effectiveWheelInertia);
+      const candidatePropulsiveForce = (pureCoupled.dTorque + electric.torqueNm) / radius;
+      const muPeak = peakTireMu(vehicle);
+      const maxTireForce = muPeak * normalForce;
+      const slipVelocity = wheelSpeed * radius - roadSpeed;
+
+      if ((candidatePropulsiveForce > maxTireForce || slipVelocity > 0.35) && gear > 0 && brake < 0.25) {
+        const muSlide = muPeak * (1 - 0.20 * unitInterval((slipVelocity - 2.0) / 18));
+        const roadDriveForce = muSlide * normalForce;
+        const freeSpinWheel = Math.max(0, wheelSpeed + dt * (electric.torqueNm - roadDriveForce * radius) / bareWheelInertia);
+        const spinCoupled = solveCoupling(freeSpinWheel, bareWheelInertia);
+        clutchTorque = spinCoupled.cTorque;
+        drivetrainTorque = spinCoupled.dTorque;
+        nextRoadSpeed = Math.max(0, roadSpeed + dt * (roadDriveForce - brakingAndRollingForce - dragForce) / mass);
+        nextWheelSpeed = Math.max(nextRoadSpeed / radius, freeSpinWheel + dt * drivetrainTorque / bareWheelInertia);
+        tireSlipRatio = unitInterval((nextWheelSpeed * radius - nextRoadSpeed) / Math.max(3.5, nextWheelSpeed * radius));
+      } else {
+        clutchTorque = pureCoupled.cTorque;
+        drivetrainTorque = pureCoupled.dTorque;
+        nextWheelSpeed = Math.max(0, pureRollingWheel + dt * drivetrainTorque / effectiveWheelInertia);
+        nextRoadSpeed = nextWheelSpeed * radius;
+        tireSlipRatio = candidatePropulsiveForce > 0 ? 0.045 * unitInterval(candidatePropulsiveForce / Math.max(1, maxTireForce)) : 0;
+      }
+
+      if (!vehicle.kind) {
+        const longAccelG = ((nextRoadSpeed - roadSpeed) / dt) / GRAVITY_MPS2;
+        const wheelieThresholdG = /hayabusa|zx-14r/i.test(vehicle.id) ? 0.78 : 0.63;
+        const maxWheelieRad = input.tcsEnabled ? 0.15 : 0.34;
+        const pitchMoment = gear >= 1 && gear <= 3 && throttle > 0.42 && brake < 0.05 && longAccelG > wheelieThresholdG * 0.80
+          ? (longAccelG - wheelieThresholdG * 0.78) * 9.2
+          : -7.4;
+        nextWheelieVel = (state.wheelieAngularVelocity + pitchMoment * dt) * Math.exp(-dt * 5.6);
+        nextWheelieRad = Math.min(maxWheelieRad, Math.max(0, state.wheelieAngleRad + nextWheelieVel * dt));
+        if (nextWheelieRad === 0 || nextWheelieRad === maxWheelieRad) nextWheelieVel *= 0.2;
+      }
+    }
+  }
   const nextRoadSpeedKmh = nextRoadSpeed * 3.6;
   let pitDistanceM = 0;
   let parked = false;
@@ -574,6 +679,11 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
     throttle,
     brake,
     roadSpeedLimitDisabled: input.roadSpeedLimitDisabled,
+    rotaryLope: input.rotaryLope,
+    launchControl: input.launchControl,
+    advancedTraction: input.advancedTraction,
+    tcsEnabled: input.tcsEnabled,
+    burnoutMode: input.burnoutMode,
     engineAngularVelocity: nextEngineSpeed,
     wheelAngularVelocity: nextWheelSpeed,
     vehicleSpeed: nextRoadSpeed,
@@ -592,6 +702,11 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
     vvaEngagement: running ? vvaHigh : 0,
     limiterCut: running ? limiterCut : false,
     launchActive: running ? launchHold : false,
+    tireSlipRatio: running ? tireSlipRatio : 0,
+    wheelieAngleRad: running ? nextWheelieRad : 0,
+    wheelieAngularVelocity: running ? nextWheelieVel : 0,
+    tcsCut: running ? tcsCut : 0,
+    burnoutActive: running ? burnoutHold : false,
     lopePhaseRad: running ? nextLopePhase : 0,
     perfTimer,
     drivetrainTorqueNm: drivetrainTorque,

@@ -758,6 +758,7 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
         vtecEngagement: Number.isFinite(data.vtecEngagement) ? clamp(data.vtecEngagement, 0, 1) : 0,
         limiterCut: data.limiterCut === true,
         launchActive: data.launchActive === true,
+        tcsCut: Number.isFinite(data.tcsCut) ? clamp(data.tcsCut, 0, 1) : 0,
         vehicleSpeed: Number.isFinite(data.vehicleSpeed) ? clamp(data.vehicleSpeed, 0, 200) : 0,
         gear: Number.isInteger(data.gear) ? data.gear : -1,
         cameraFrontRear: Number.isFinite(data.cameraFrontRear) ? clamp(data.cameraFrontRear, -1, 1) : 0,
@@ -853,6 +854,7 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
     const starterCompression = cranking && !this.electricStarter;
     const revMatching = running && telemetry.revMatchThrottle > 0.04;
     const limiterCut = running && telemetry.limiterCut === true;
+    const tcsCut = running ? (telemetry.tcsCut ?? 0) : 0;
     const throttle = running ? Math.max(telemetry.throttle, telemetry.revMatchThrottle) : 0;
     const load = running ? telemetry.load : 0;
     const combustion = running ? Math.sqrt(telemetry.combustion) : 0;
@@ -953,6 +955,10 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       if (exhaustPulse && limiterCut) {
         this.limiterSkip = (this.limiterSkip + 1) % 4;
         limiterPulseScale = this.limiterSkip === 0 ? 1.32 : 0;
+      } else if (exhaustPulse && tcsCut > 0.04) {
+        this.tcsStep = ((this.tcsStep ?? 0) + 1) % 5;
+        const cutCylinder = tcsCut > 0.52 ? (this.tcsStep === 0 || this.tcsStep === 2) : (this.tcsStep === 0);
+        limiterPulseScale = cutCylinder ? 0.12 : (1.16 + 0.20 * tcsCut);
       }
       const pumping = exhaustPulse ? 0.12 + 0.29 * pumpingLevel : 0;
       // Shifts and ECU rev-limiter cuts interrupt combustion while the crank continues pumping air.

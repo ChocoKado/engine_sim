@@ -9,6 +9,7 @@ import { LiveDynoChart } from "../components/LiveDynoChart";
 import { RecordingComparison } from "../components/RecordingComparison";
 import { RidingControls, ShiftModeControls } from "../components/RidingControls";
 import { ShiftLightBar } from "../components/ShiftLightBar";
+import { TrackHotlapPanel } from "../components/TrackHotlapPanel";
 import { cars } from "../data/cars";
 import { enduranceCars } from "../data/endurance-cars";
 import { formulaOneCars } from "../data/formula-one";
@@ -70,11 +71,16 @@ function DrivingConsole({ vehicle }: { vehicle: Vehicle }) {
   const [showEngine, setShowEngine] = useState(false);
   const [showDyno, setShowDyno] = useState(false);
   const [showDragPk, setShowDragPk] = useState(false);
+  const [showHotlap, setShowHotlap] = useState(false);
+  const [dragOpponent, setDragOpponent] = useState<Vehicle | null>(null);
   const [tuning, setTuning] = useState<TuningProfile>(tuningProfiles[0]);
   const [acousticEnv, setAcousticEnv] = useState<AcousticEnvironment>("open");
   const [turboFlutterEnabled, setTurboFlutterEnabled] = useState(false);
   const [rotaryPortEnabled, setRotaryPortEnabled] = useState(false);
   const [launchControlEnabled, setLaunchControlEnabled] = useState(false);
+  const [advancedTraction, setAdvancedTraction] = useState(false);
+  const [tcsEnabled, setTcsEnabled] = useState(true);
+  const [burnoutMode, setBurnoutMode] = useState(false);
   const canToggleRotaryPort = Boolean(vehicle.geometry.rotary);
   const canToggleTurboFlutter = Boolean(vehicle.turbocharger && (vehicle.kind === "car" || vehicle.turbocharger.releaseStyle !== "subtle"));
   const txType = resolveTransmissionType(vehicle);
@@ -101,21 +107,34 @@ function DrivingConsole({ vehicle }: { vehicle: Vehicle }) {
     snapshot, readState, pedalReset, setPedal, shift, setShiftMode, setRoadSpeedLimitDisabled,
     toggleEngine, requestPitReturn, resetSimulation,
     replayStatus, activeRecordedRun, toggleRunRecording, toggleRunReplay,
-  } = useSimulation(vehicle, sendAudioState, canToggleRotaryPort && rotaryPortEnabled, launchControlEnabled);
+    trackPilot, selectTrackCircuit, toggleTrackPilot,
+  } = useSimulation(
+    vehicle,
+    sendAudioState,
+    canToggleRotaryPort && rotaryPortEnabled,
+    launchControlEnabled,
+    advancedTraction,
+    tcsEnabled,
+    burnoutMode,
+  );
   const { engineAngularVelocity, vehicleSpeed, gear, powerOn, enginePhase, engineWarmth, shiftMode, shift: pendingShift, lastShift, engineFailed,
     roadSpeedLimitDisabled, hybridEnergyKj, hybridPowerKw, electricEnergyKj, electricPowerKw, turboBoostBar } = snapshot;
   const isRace = vehicle.kind === "formula1" || vehicle.kind === "endurance";
   const hybrid = vehicle.physics.hybridAssist;
   const electric = vehicle.physics.electricDrive;
   const speedKmh = vehicleSpeed * 3.6;
-  const { pitZone, pitDistanceM, vtecEngagement, vvaEngagement, superchargerAngularVelocity, launchActive, perfTimer } = snapshot;
+  const { pitZone, pitDistanceM, vtecEngagement, vvaEngagement, superchargerAngularVelocity, launchActive, perfTimer,
+    tireSlipRatio, wheelieAngleRad, tcsCut, burnoutActive } = snapshot;
   const vva = vehicle.geometry.vva;
   const currentRpm = rpmFromRadiansPerSecond(engineAngularVelocity);
   const impellerRpm = Math.round(rpmFromRadiansPerSecond(superchargerAngularVelocity));
+  const wheelieDeg = Math.round((wheelieAngleRad * 180) / Math.PI);
 
   const ignitionLabel = enginePhase === "electric" ? (vehicleSpeed > 0.3 ? "電力出站" : "電力待命")
     : enginePhase === "cranking" ? "啟動中"
+    : burnoutActive ? "原地燒胎中"
     : launchActive ? (vehicle.turbocharger ? "偏時彈射待命" : "彈射起步待命")
+    : trackPilot.active ? `AI 賽道刷圈・${trackPilot.zoneName}`
     : enginePhase === "running" ? (engineWarmth < 0.9 && gear === 0 && snapshot.throttle === 0 ? "暖車中" : "引擎運轉")
     : "動力關閉";
   const gears = vehicle.kind ? Array.from({ length: vehicle.gears + 1 }, (_, index) => index)
@@ -145,15 +164,16 @@ function DrivingConsole({ vehicle }: { vehicle: Vehicle }) {
           <div className="dashboard-actions">
             <ShiftModeControls mode={shiftMode} onModeChange={setShiftMode} />
             {!showEngine && (
-              <>
-                <button type="button" className="mode-button" aria-pressed={showDyno} onClick={() => setShowDyno((prev) => !prev)}>
-                  馬力圖
-                </button>
-                <button type="button" className="mode-button" aria-pressed={showDragPk} onClick={() => setShowDragPk((prev) => !prev)}>
-                  直線 PK
-                </button>
-              </>
+              <button type="button" className="mode-button" aria-pressed={showDyno} onClick={() => setShowDyno((prev) => !prev)}>
+                馬力圖
+              </button>
             )}
+            <button type="button" className="mode-button" aria-pressed={showHotlap} onClick={() => setShowHotlap((prev) => !prev)}>
+              賽道刷圈
+            </button>
+            <button type="button" className="mode-button" aria-pressed={showDragPk} onClick={() => setShowDragPk((prev) => !prev)}>
+              直線 PK
+            </button>
             <button type="button" className="mode-button engine-view-toggle" onClick={toggleEngineView}>
               {showEngine ? "返回儀表" : "3D 實車"}
             </button>
@@ -166,9 +186,28 @@ function DrivingConsole({ vehicle }: { vehicle: Vehicle }) {
           launchActive={launchActive}
           engineOn={snapshot.engineOn}
         />
+        {showHotlap && (
+          <TrackHotlapPanel
+            pilot={trackPilot}
+            onSelectCircuit={selectTrackCircuit}
+            onTogglePilot={() => {
+              if (!trackPilot.active && !powerOn) void startIgnitionAudio();
+              toggleTrackPilot();
+            }}
+          />
+        )}
+        {showDragPk && (
+          <DragRacePanel
+            vehicle={vehicle}
+            perfTimer={perfTimer}
+            currentSpeedKmh={speedKmh}
+            onOpponentChange={setDragOpponent}
+          />
+        )}
         {showEngine ? (
           <EngineView
             vehicle={vehicle}
+            opponentVehicle={showDragPk ? dragOpponent : null}
             snapshot={snapshot}
             readState={readState}
             readExhaustFlame={readExhaustFlame}
@@ -197,9 +236,19 @@ function DrivingConsole({ vehicle }: { vehicle: Vehicle }) {
               ))}
             </ol>
             {showDyno && <LiveDynoChart vehicle={vehicle} snapshot={snapshot} />}
-            {showDragPk && <DragRacePanel vehicle={vehicle} perfTimer={perfTimer} currentSpeedKmh={speedKmh} />}
             <dl className="drive-readout">
               <div><dt>變速箱</dt><dd>{TRANSMISSION_LABELS[txType]}</dd></div>
+              {(advancedTraction || burnoutMode) && (
+                <>
+                  <div>
+                    <dt>{burnoutActive ? "燒胎滑移" : "輪胎滑移"}</dt>
+                    <dd>{Math.round(tireSlipRatio * 100)}%{tcsCut > 0.05 ? ` · TCS -${Math.round(tcsCut * 72)}%` : ""}</dd>
+                  </div>
+                  {!vehicle.kind && (
+                    <div><dt>前輪孤輪</dt><dd>{wheelieDeg > 0 ? `+${wheelieDeg}°` : "貼地"}</dd></div>
+                  )}
+                </>
+              )}
               {vehicle.twoStroke && (
                 <div><dt>膨脹室</dt><dd>{currentRpm >= vehicle.twoStroke.powerbandStartRpm ? "開閥共振區" : `${vehicle.twoStroke.powerbandStartRpm} RPM 起`}</dd></div>
               )}
@@ -321,7 +370,23 @@ function DrivingConsole({ vehicle }: { vehicle: Vehicle }) {
         onToggleTurboFlutter={() => setTurboFlutterEnabled((prev) => !prev)}
         launchControlEnabled={launchControlEnabled}
         launchRpm={launchRpm}
-        onToggleLaunchControl={() => setLaunchControlEnabled((prev) => !prev)}
+        onToggleLaunchControl={() => {
+          setLaunchControlEnabled((prev) => {
+            if (!prev) setBurnoutMode(false);
+            return !prev;
+          });
+        }}
+        advancedTractionEnabled={advancedTraction}
+        onToggleAdvancedTraction={() => setAdvancedTraction((prev) => !prev)}
+        tcsEnabled={tcsEnabled}
+        onToggleTcs={() => setTcsEnabled((prev) => !prev)}
+        burnoutEnabled={burnoutMode}
+        onToggleBurnout={() => {
+          setBurnoutMode((prev) => {
+            if (!prev) setLaunchControlEnabled(false);
+            return !prev;
+          });
+        }}
         onShift={shift}
         onPedalChange={setPedal}
         resetKey={pedalReset}

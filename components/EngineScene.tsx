@@ -9,16 +9,18 @@ import { buildVehicleChassis } from "./VehicleChassis";
 import type { CameraViewMode, VehicleShellMode } from "./VehicleChassis";
 import type { Vehicle } from "../data/vehicles";
 import type { SpatialAudioFrame } from "../hooks/useEngineAudio";
+import { sampleOpponentAtTime, simulateOpponentDragRun } from "../lib/drag-race";
 import { advanceFlybyPosition, FLYBY_CAMERA_HEIGHT_M, FLYBY_LATERAL_M } from "../lib/flyby";
 import { getEnginePose, getRotaryPose, getTrochoidPoint, STROKE_COLORS, VALVE_EVENTS } from "../lib/kinematics";
 import type { EngineStroke, RotaryGeometry } from "../lib/kinematics";
-import { rpmFromRadiansPerSecond } from "../lib/simulation";
+import { createSimulationState, rpmFromRadiansPerSecond } from "../lib/simulation";
 import type { SimulationState } from "../lib/simulation";
 
 export type SceneQuality = "low" | "medium" | "high";
 
 interface EngineSceneProps {
   vehicle: Vehicle;
+  opponentVehicle?: Vehicle | null;
   readState: () => SimulationState;
   readExhaustFlame: (advanceMs?: number) => number;
   cutaway: boolean;
@@ -584,6 +586,7 @@ function targetPixelRatio(quality: SceneQuality): number {
 
 export default function EngineScene({
   vehicle,
+  opponentVehicle = null,
   readState,
   readExhaustFlame,
   cutaway,
@@ -597,18 +600,18 @@ export default function EngineScene({
 }: EngineSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const options = useRef({
-    readState, readExhaustFlame, cutaway, shellMode, viewMode, paused, visualSpeed, quality, onStrokesChange, onSpatialAudio,
+    opponentVehicle, readState, readExhaustFlame, cutaway, shellMode, viewMode, paused, visualSpeed, quality, onStrokesChange, onSpatialAudio,
   });
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     options.current = {
-      readState, readExhaustFlame, cutaway, shellMode, viewMode, paused, visualSpeed, quality, onStrokesChange, onSpatialAudio,
+      opponentVehicle, readState, readExhaustFlame, cutaway, shellMode, viewMode, paused, visualSpeed, quality, onStrokesChange, onSpatialAudio,
     };
     const activeRenderer = rendererRef.current;
     if (activeRenderer) activeRenderer.setPixelRatio(targetPixelRatio(quality));
-  }, [readState, readExhaustFlame, cutaway, shellMode, viewMode, paused, visualSpeed, quality, onStrokesChange, onSpatialAudio]);
+  }, [opponentVehicle, readState, readExhaustFlame, cutaway, shellMode, viewMode, paused, visualSpeed, quality, onStrokesChange, onSpatialAudio]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -685,10 +688,11 @@ export default function EngineScene({
     let dirty = true;
     let lastFlame = 0;
     let flameTimeSeconds = 0;
+    let totalClockSeconds = 0;
     let turboAngle = 0;
     let headerHeat = 0;
     let flybyPosM = -18;
-    let wasFlyby = false;
+    let lastCameraMode: CameraViewMode = "orbit";
     let lastShellMode: VehicleShellMode = options.current.shellMode;
     let lastFrontRearSent = 99;
     let lastPanSent = 99;
@@ -696,10 +700,40 @@ export default function EngineScene({
     let lastTime: number | null = null;
     let lastLegendAt = -Infinity;
     let lastStrokes: readonly EngineStroke[] = [];
+    const chaseSmoothedEye = new THREE.Vector3();
+    let chaseInitialized = false;
+
+    let activeOpponentId: string | null = null;
+    let opponentBundle: ReturnType<typeof buildVehicleChassis> | null = null;
+    let opponentDummyState: SimulationState | null = null;
+
+    function disposeOpponent() {
+      if (!opponentBundle) return;
+      const oppMats = new Set<THREE.Material>(opponentBundle.extraMaterials);
+      const oppGeoms = new Set<THREE.BufferGeometry>();
+      opponentBundle.root.traverse((part) => {
+        if (part instanceof THREE.Mesh) {
+          oppGeoms.add(part.geometry);
+          oppMats.add(part.material);
+        } else if (part instanceof THREE.Sprite) {
+          part.material.map?.dispose();
+          oppMats.add(part.material);
+        }
+      });
+      scene.remove(opponentBundle.root);
+      for (const g of oppGeoms) g.dispose();
+      for (const m of oppMats) m.dispose();
+      opponentBundle.dispose();
+      opponentBundle = null;
+      opponentDummyState = null;
+      activeOpponentId = null;
+      chassis.setWideDragStrip(false);
+    }
+
     engine.applyCutaway(options.current.cutaway);
 
     function onOrbit() {
-      if (!wasFlyby) savedOrbitPos.copy(camera.position);
+      if (lastCameraMode === "orbit") savedOrbitPos.copy(camera.position);
       dirty = true;
     }
 
@@ -711,35 +745,57 @@ export default function EngineScene({
       const elapsed = Math.min(0.075, Math.max(0, rawElapsed));
       lastTime = timestamp;
       const sceneSeconds = current.paused ? 0 : elapsed * current.visualSpeed;
+      totalClockSeconds += sceneSeconds;
       const state = current.readState();
 
-      if (current.viewMode === "flyby") {
-        if (!wasFlyby) {
-          savedOrbitPos.copy(camera.position);
-          controls.enabled = false;
-          flybyPosM = state.vehicleSpeed > 3 ? -125 : -6;
-          wasFlyby = true;
-          dirty = true;
+      // Hot-swap or clear 3D side-by-side drag opponent in adjacent lane.
+      const oppVeh = current.opponentVehicle ?? null;
+      if ((oppVeh?.id ?? null) !== activeOpponentId) {
+        disposeOpponent();
+        if (oppVeh) {
+          opponentBundle = buildVehicleChassis(oppVeh, bounds, { isOpponent: true });
+          opponentBundle.root.position.set(0, 0, -chassis.unit * 3.35);
+          scene.add(opponentBundle.root);
+          opponentDummyState = { ...createSimulationState(oppVeh), engineOn: true, gear: 1 };
+          chassis.setWideDragStrip(true);
+          activeOpponentId = oppVeh.id;
         }
-        if (!current.paused) {
-          flybyPosM = advanceFlybyPosition(flybyPosM, state.vehicleSpeed, sceneSeconds);
-        }
-      } else if (wasFlyby) {
-        wasFlyby = false;
-        controls.enabled = true;
-        camera.fov = 37;
-        camera.updateProjectionMatrix();
-        controls.target.copy(orbitTarget);
-        camera.position.copy(savedOrbitPos);
-        controls.update();
         dirty = true;
+      }
+
+      if (current.viewMode !== lastCameraMode) {
+        if (lastCameraMode === "orbit") {
+          savedOrbitPos.copy(camera.position);
+        }
+        if (current.viewMode === "orbit") {
+          controls.enabled = true;
+          camera.fov = 37;
+          camera.updateProjectionMatrix();
+          controls.target.copy(orbitTarget);
+          camera.position.copy(savedOrbitPos);
+          controls.update();
+        } else {
+          controls.enabled = false;
+          if (current.viewMode === "flyby") {
+            flybyPosM = state.vehicleSpeed > 3 ? -125 : -6;
+          }
+          if (current.viewMode === "chase") {
+            chaseInitialized = false;
+          }
+        }
+        lastCameraMode = current.viewMode;
+        dirty = true;
+      }
+
+      if (current.viewMode === "flyby" && !current.paused) {
+        flybyPosM = advanceFlybyPosition(flybyPosM, state.vehicleSpeed, sceneSeconds);
       }
 
       if (current.shellMode !== lastShellMode) {
         const switchingToBody = lastShellMode === "engine" && current.shellMode !== "engine";
         const switchingToEngine = lastShellMode !== "engine" && current.shellMode === "engine";
         lastShellMode = current.shellMode;
-        if (!wasFlyby && (switchingToBody || switchingToEngine)) {
+        if (current.viewMode === "orbit" && (switchingToBody || switchingToEngine)) {
           const dist = camera.position.distanceTo(controls.target);
           if (switchingToBody && dist < size * 2.1) {
             camera.position.sub(controls.target).setLength(size * 2.55).add(controls.target);
@@ -793,7 +849,29 @@ export default function EngineScene({
         dirty = true;
       }
 
-      if (wasFlyby) {
+      if (opponentBundle && oppVeh && opponentDummyState) {
+        const oppRun = simulateOpponentDragRun(oppVeh);
+        const userFinished = state.perfTimer.quarterMileSeconds !== null;
+        const activeElapsed = userFinished ? state.perfTimer.quarterMileSeconds! : state.perfTimer.elapsedSeconds;
+        const oppSample = sampleOpponentAtTime(oppRun, activeElapsed);
+        const userDist = userFinished ? 400 : Math.min(400, state.perfTimer.distanceM);
+        const leadMeters = Math.max(-60, Math.min(60, oppSample.distanceM - userDist));
+        const oppMps = oppSample.speedKmh / 3.6;
+        const nextOppState: SimulationState = {
+          ...opponentDummyState,
+          vehicleSpeed: oppMps,
+          wheelAngularVelocity: oppMps / oppVeh.physics.rollingRadiusM,
+        };
+        opponentDummyState = nextOppState;
+        opponentBundle.update(nextOppState, sceneSeconds, "solid", "orbit", 0);
+        const targetOppX = chassis.vehicleMover.position.x - leadMeters * chassis.sceneUnitsPerMeter * 0.40;
+        if (Math.abs(opponentBundle.vehicleMover.position.x - targetOppX) > 0.0005) {
+          opponentBundle.vehicleMover.position.x = targetOppX;
+          dirty = true;
+        }
+      }
+
+      if (current.viewMode === "flyby") {
         const camY = chassis.groundY + FLYBY_CAMERA_HEIGHT_M * chassis.sceneUnitsPerMeter * 0.45;
         const camZ = FLYBY_LATERAL_M * chassis.sceneUnitsPerMeter * 0.44;
         camera.position.set(0, camY, camZ);
@@ -810,6 +888,36 @@ export default function EngineScene({
           flybyActive: true,
           flybyPositionM: flybyPosM,
         });
+        dirty = true;
+      } else if (current.viewMode === "pov" || current.viewMode === "chase") {
+        const rig = chassis.getCameraRig(current.viewMode, state, totalClockSeconds);
+        if (current.viewMode === "chase") {
+          if (!chaseInitialized) {
+            chaseSmoothedEye.copy(rig.eye);
+            chaseInitialized = true;
+          } else {
+            chaseSmoothedEye.lerp(rig.eye, 1 - Math.exp(-Math.max(0.01, elapsed) * 11));
+          }
+          camera.position.copy(chaseSmoothedEye);
+        } else {
+          camera.position.copy(rig.eye);
+        }
+        camera.lookAt(rig.lookAt);
+        if (Math.abs(camera.fov - rig.fov) > 0.1) {
+          camera.fov = rig.fov;
+          camera.updateProjectionMatrix();
+        }
+        const targetFrontRear = current.viewMode === "pov" ? 0.42 : -0.82;
+        if (Math.abs(targetFrontRear - lastFrontRearSent) > 0.02) {
+          lastFrontRearSent = targetFrontRear;
+          lastPanSent = 0;
+          current.onSpatialAudio?.({
+            cameraFrontRear: targetFrontRear,
+            stereoPan: 0,
+            flybyActive: false,
+            flybyPositionM: -5.5,
+          });
+        }
         dirty = true;
       } else {
         controls.update();
@@ -931,6 +1039,7 @@ export default function EngineScene({
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
       controls.removeEventListener("change", onOrbit);
       controls.dispose();
+      disposeOpponent();
       const materials = new Set<THREE.Material>([...engine.extraMaterials, ...chassis.extraMaterials]);
       const geometries = new Set<THREE.BufferGeometry>();
       chassis.root.traverse((part) => {

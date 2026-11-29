@@ -388,6 +388,7 @@ export function useEngineAudio(
       vtecEngagement: Math.max(state.vtecEngagement, state.vvaEngagement * 0.72),
       limiterCut: state.limiterCut,
       launchActive: state.launchActive,
+      tcsCut: state.tcsCut,
       starter: state.starter,
       motorAngularVelocity: state.motorAngularVelocity,
       motorLoad: state.motorLoad,

@@ -39,13 +39,28 @@ const shellModes: readonly { value: VehicleShellMode; label: string }[] = [
   { value: "engine", label: "純引擎" },
 ];
 
+const cameraModes: readonly { value: CameraViewMode; label: string }[] = [
+  { value: "orbit", label: "自由環繞" },
+  { value: "pov", label: "騎士／座艙" },
+  { value: "chase", label: "車尾追尾" },
+  { value: "flyby", label: "場邊追焦" },
+];
+
 const strokeNames: Record<EngineStroke, string> = {
   intake: "進氣", compression: "壓縮", power: "作功", exhaust: "排氣",
 };
 const strokeOrder: readonly EngineStroke[] = ["intake", "compression", "power", "exhaust"];
 
-export function EngineView({ vehicle, snapshot, readState, readExhaustFlame, onSpatialAudio }: {
+export function EngineView({
+  vehicle,
+  opponentVehicle = null,
+  snapshot,
+  readState,
+  readExhaustFlame,
+  onSpatialAudio,
+}: {
   vehicle: Vehicle;
+  opponentVehicle?: Vehicle | null;
   snapshot: SimulationState;
   readState: () => SimulationState;
   readExhaustFlame: (advanceMs?: number) => number;
@@ -62,11 +77,12 @@ export function EngineView({ vehicle, snapshot, readState, readExhaustFlame, onS
   const speedKmh = Math.round(snapshot.vehicleSpeed * 3.6);
   const gearLabel = snapshot.gear === 0 ? "N" : String(snapshot.gear);
   const impellerRpm = Math.round(rpmFromRadiansPerSecond(snapshot.superchargerAngularVelocity));
+  const wheelieDeg = Math.round((snapshot.wheelieAngleRad * 180) / Math.PI);
 
   function handleSelectViewMode(nextMode: CameraViewMode) {
     setViewMode(nextMode);
-    if (nextMode === "flyby" && shellMode === "engine") {
-      setShellMode("solid");
+    if (nextMode !== "orbit" && shellMode === "engine") {
+      setShellMode(nextMode === "flyby" ? "solid" : "xray");
     }
   }
 
@@ -74,6 +90,7 @@ export function EngineView({ vehicle, snapshot, readState, readExhaustFlame, onS
     <div className="engine-view">
       <EngineScene
         vehicle={vehicle}
+        opponentVehicle={opponentVehicle}
         readState={readState}
         readExhaustFlame={readExhaustFlame}
         cutaway={cutaway}
@@ -91,21 +108,19 @@ export function EngineView({ vehicle, snapshot, readState, readExhaustFlame, onS
           {viewMode === "flyby" && (
             <div>場邊追焦 <span className="impeller-rpm">都卜勒音效 (343 m/s) 連動中</span></div>
           )}
+          {opponentVehicle && (
+            <div>3D 並排對決 <span className="impeller-rpm">隔壁車道：{opponentVehicle.name}</span></div>
+          )}
+          {snapshot.burnoutActive && (
+            <div>原地燒胎 <span className="impeller-rpm">前輪鎖定・後輪高速空轉白煙</span></div>
+          )}
+          {wheelieDeg >= 2 && (
+            <div>前輪浮舉 <span className="impeller-rpm">孤輪 +{wheelieDeg}°</span></div>
+          )}
           {vehicle.supercharger && (
             <div>增壓葉輪 <span className="impeller-rpm">{impellerRpm.toLocaleString("zh-TW")} RPM</span></div>
           )}
           {vehicle.turbocharger && <div>渦輪增壓 <span className="impeller-rpm">{snapshot.turboBoostBar.toFixed(2)} bar</span></div>}
-          {vehicle.geometry.vtec && <div>VTEC <span className="impeller-rpm">{snapshot.vtecEngagement > 0.5 ? "高揚程" : "低揚程"}</span></div>}
-          {vehicle.geometry.vva && (
-            <div>VVA <span className="impeller-rpm">
-              {vehicle.geometry.vva.switchRpm === null ? "待考" : snapshot.vvaEngagement >= 0.5 ? "高揚程" : "低揚程"}
-            </span></div>
-          )}
-          {vehicle.twoStroke && (
-            <div>二行程 Powerband <span className="impeller-rpm">
-              {rpm >= vehicle.twoStroke.powerbandStartRpm ? "膨脹室共振區" : `${vehicle.twoStroke.powerbandStartRpm} RPM 開閥`}
-            </span></div>
-          )}
         </div>
         <div className="engine-view-actions">
           <div className="view-pill-group" role="group" aria-label="車體顯示模式">
@@ -121,14 +136,19 @@ export function EngineView({ vehicle, snapshot, readState, readExhaustFlame, onS
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            className="mode-button"
-            aria-pressed={viewMode === "flyby"}
-            onClick={() => handleSelectViewMode(viewMode === "flyby" ? "orbit" : "flyby")}
-          >
-            {viewMode === "flyby" ? "返回環繞視角" : "賽道追焦 Fly-by"}
-          </button>
+          <div className="view-pill-group" role="group" aria-label="鏡頭視角模式">
+            {cameraModes.map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                className="mode-button"
+                aria-pressed={viewMode === value}
+                onClick={() => handleSelectViewMode(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <button type="button" className="mode-button cutaway-toggle" aria-pressed={cutaway} onClick={() => setCutaway(!cutaway)}>
             剖面
           </button>
@@ -168,11 +188,14 @@ export function EngineView({ vehicle, snapshot, readState, readExhaustFlame, onS
         </ul>
       ))}
       <p className="dashboard-note">
-        {viewMode === "flyby"
-          ? "賽道大直線場邊追焦：入檔加速即可觀看實車呼嘯通過，並體驗音速 343 m/s 真實都卜勒變調與立體聲追焦。"
-          : "拖曳旋轉鏡頭可改變車頭進氣／車尾排氣空間聽感；雙指或滾輪縮放，重煞時碟盤會摩擦燒紅。"}
-        {shellMode !== "engine" && " 車體外觀、車架與輪組為程序化示意模型，輪速與俯仰與物理狀態同步。"}
-        {vehicle.geometry.rotary ? " 轉子、偏心軸與氣口位置為示意。" : " 白光顯示點火，汽門正時與管路為示意。"}
+        {viewMode === "pov"
+          ? "第一人稱騎士／座艙視角：隨加減速俯仰、孤輪抬頭與轉速微震動同步變化。"
+          : viewMode === "chase"
+            ? "車尾追尾視角：主聽尾管聲浪與放炮火焰，並可開啟「直線 PK」觀看雙車並排衝刺。"
+            : viewMode === "flyby"
+              ? "賽道大直線場邊追焦：入檔加速即可體驗音速 343 m/s 真實都卜勒變調與立體聲追焦。"
+              : "拖曳旋轉鏡頭可改變車頭進氣／車尾排氣空間聽感；重煞時碟盤摩擦燒紅。"}
+        {shellMode !== "engine" && " 曲面車體與輪組為程序化示意模型，輪速、孤輪與俯仰與物理狀態同步。"}
       </p>
     </div>
   );

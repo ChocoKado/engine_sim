@@ -234,4 +234,11 @@
 - **極致聲學真實感升級**：`public/engine-sound-processor.js` 新增曲軸角度積分守恆之有限寬度排氣吹洩波、獨立進氣行程集氣箱共鳴（`175–265 Hz`）與喇叭口吸氣脈衝、隨輪速與負載攀升之直齒變速箱齒輪嘯叫（F1／耐力賽序列箱與仿賽齒輪），以及 Ducati `916`、`Panigale V4 R`、`V2 SP`、`RC30` 空檔／切離合時的乾式離合器鏗鏘聲；`lib/acoustic-ir.ts` 與 `hooks/useEngineAudio.ts` 串接雙聲道立體聲與 `ConvolverNode` 空間殘響（支援「開放道路／隧道炸街／馬力機房」切換），並隨 3D 鏡頭車頭／車尾方位動態調整進排氣音場比例。
 - **3D 整車透視、碟盤燒紅與賽道追焦 Fly-by**：新增 `components/VehicleChassis.ts` 依仿賽機車、F1（區分近代 Halo 與經典開放座艙）、利曼原型車、中後置超跑與前置跑車程序化建立整車骨架與車殼，可切換「透視實車（X-Ray）／實心車殼／純引擎」，同步呈現真實輪速旋轉、加減速前叉下潛／後蹲、重煞碟盤摩擦燒紅、流動賽道路面與二行程／起步煙霧；`lib/flyby.ts` 實作場邊追焦鏡頭與 `343 m/s` 音速傳播延遲都卜勒變調及呼嘯風切聲。
 - **超轉換檔序列燈與 `0–400 m` 直線 PK**：新增 `components/ShiftLightBar.tsx` 12 段漸進綠／紅／藍爆閃換檔燈（含 LC 彈射待命提示），以及 `lib/drag-race.ts`＋`components/DragRacePanel.tsx` 以同一 120 Hz 物理引擎模擬庫內任選對手的 `0–400 m` 直線加速對決。
-- **PASS（本機自動化）**：全套單元測試（`1,069 / 1,069`）、`npm run typecheck` 及 `npm run build` 全數通過。**PENDING（真機）**：iOS Safari／Android Chrome 實機手感與聽感待驗；下一里程碑為 **M29 進階前後煞車配比與輪胎抓地滑移**。
+- **PASS（本機自動化）**：全套單元測試（`1,069 / 1,069`）、`npm run typecheck` 及 `npm run build` 全數通過。
+
+## 2026-11-30｜M29 3D 曲面車體重製、進階抓地／孤輪／燒胎／TCS、賽道刷圈與 3D 並排 PK
+
+- **3D 多截面曲面放樣車體重製**：重寫 `components/VehicleChassis.ts`，淘汰平板多邊形擠出，改用多截面平滑法向量放樣曲面（Lofted Mesh）打造立體挖空輪拱、收尖車頭、收腰車側、曲面風鏡／車窗、十輻凹面輪框、打孔卡鉗碟盤、水箱冷排、黃金鏈條齒盤與座艙方向盤／安全帽，並做出現代定風翼重機 vs 90 年代雙圓燈仿賽、Porsche 蛙眼斜背、GT-R 四圓尾燈、Hellcat 增壓引擎蓋、Mazda 787B Group C 與 F1 各世代辨識特徵。
+- **進階抓地、孤輪、原地燒胎與 TCS 電控音**：於 `lib/simulation.ts` 與 `public/engine-sound-processor.js` 新增可選「進階抓地／孤輪」、「TCS 循跡防滑」（跳缸點火切割粗獷限扭音）與「原地燒胎（Line-Lock）」（前輪鎖死、後輪空轉噴白煙），預設純滾動行為完全保留不影響既有極速稽核。
+- **知名賽道 AI 刷圈、座艙／追尾視角與 3D 雙車並排 PK**：新增 `lib/track-circuit.ts`＋`components/TrackHotlapPanel.tsx`（鈴鹿、蒙札、利曼、筑波即時小地圖與自動全油門升檔／入彎重煞連退檔補油）；3D 新增「騎士／座艙 POV」與「車尾追尾」視角，且開啟「直線 PK」時隔壁車道同步渲染對手 3D 實車並排競速。
+- **PASS（本機自動化）**：全套單元測試（`1,072 / 1,072`）、`npm run typecheck` 及 `npm run build` 全數通過。**PENDING（真機）**：iOS Safari／Android Chrome 實機手感與聽感待驗；下一里程碑為 **M30 Web Worker 物理隔離與離線快取**。

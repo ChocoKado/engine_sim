@@ -11,6 +11,8 @@ import {
 import type { SimulationInput, SimulationState } from "../lib/simulation";
 import { stepReplayTick, TelemetryRecorder } from "../lib/telemetry-recorder";
 import type { TelemetryRun } from "../lib/telemetry-recorder";
+import { computeTrackPilotStep, INITIAL_TRACK_PILOT, TRACK_CIRCUITS } from "../lib/track-circuit";
+import type { TrackCircuit, TrackPilotTelemetry } from "../lib/track-circuit";
 import { enqueueShift } from "../lib/transmission";
 
 const READOUT_INTERVAL_MS = 50;
@@ -23,13 +25,29 @@ export function useSimulation(
   onFrame: (state: SimulationState, timestampMs: number) => void,
   rotaryLope = false,
   launchControl = false,
+  advancedTraction = false,
+  tcsEnabled = true,
+  burnoutMode = false,
 ) {
   const [snapshot, setSnapshot] = useState(() => createSimulationState(vehicle));
   const state = useRef(snapshot);
-  const input = useRef<SimulationInput>({ ...INITIAL_SIMULATION_INPUT, shiftMode: snapshot.shiftMode, rotaryLope, launchControl });
+  const input = useRef<SimulationInput>({
+    ...INITIAL_SIMULATION_INPUT,
+    shiftMode: snapshot.shiftMode,
+    rotaryLope,
+    launchControl,
+    advancedTraction,
+    tcsEnabled,
+    burnoutMode,
+  });
   const [pedalReset, setPedalReset] = useState(0);
   const [replayStatus, setReplayStatus] = useState<ReplayStatus>("idle");
   const [recordedRuns, setRecordedRuns] = useState<Partial<Record<string, TelemetryRun>>>({});
+  const [trackPilot, setTrackPilot] = useState<TrackPilotTelemetry>(INITIAL_TRACK_PILOT);
+  const trackPilotRef = useRef<TrackPilotTelemetry & { shiftCooldown: number }>({
+    ...INITIAL_TRACK_PILOT,
+    shiftCooldown: 0,
+  });
   const recorder = useRef(new TelemetryRecorder());
   const replayCursor = useRef<{ run: TelemetryRun; index: number } | null>(null);
   const readState = useCallback(() => state.current, []);
@@ -37,12 +55,16 @@ export function useSimulation(
   const stopReplayOrRecording = useCallback(() => {
     if (recorder.current.isRecording) recorder.current.cancel();
     if (replayCursor.current) replayCursor.current = null;
+    if (trackPilotRef.current.active) {
+      trackPilotRef.current = { ...trackPilotRef.current, active: false };
+      setTrackPilot((prev) => ({ ...prev, active: false }));
+    }
     setReplayStatus("idle");
   }, []);
 
   useEffect(() => {
-    input.current = { ...input.current, rotaryLope, launchControl };
-  }, [rotaryLope, launchControl]);
+    input.current = { ...input.current, rotaryLope, launchControl, advancedTraction, tcsEnabled, burnoutMode };
+  }, [rotaryLope, launchControl, advancedTraction, tcsEnabled, burnoutMode]);
 
   useEffect(() => {
     if (state.current.vehicleId !== vehicle.id) {
@@ -54,7 +76,16 @@ export function useSimulation(
         shiftMode: initial.shiftMode,
         rotaryLope: input.current.rotaryLope,
         launchControl: input.current.launchControl,
+        advancedTraction: input.current.advancedTraction,
+        tcsEnabled: input.current.tcsEnabled,
+        burnoutMode: input.current.burnoutMode,
       };
+      trackPilotRef.current = {
+        ...INITIAL_TRACK_PILOT,
+        circuitId: trackPilotRef.current.circuitId,
+        shiftCooldown: 0,
+      };
+      setTrackPilot({ ...INITIAL_TRACK_PILOT, circuitId: trackPilotRef.current.circuitId });
       setSnapshot(initial);
       setPedalReset((version) => version + 1);
     }
@@ -72,6 +103,7 @@ export function useSimulation(
         const previousState = state.current;
         const activeReplay = replayCursor.current;
         const recording = recorder.current.isRecording;
+        const pilot = trackPilotRef.current;
 
         if (activeReplay) {
           const accumulated = remainderSeconds + elapsedSeconds;
@@ -97,6 +129,73 @@ export function useSimulation(
             current = stepReplayTick(current, tick, vehicle);
             activeReplay.index += 1;
           }
+          state.current = current;
+        } else if (pilot.active) {
+          const circuit = TRACK_CIRCUITS.find((c) => c.id === pilot.circuitId) ?? TRACK_CIRCUITS[0];
+          const accumulated = remainderSeconds + elapsedSeconds;
+          const steps = Math.floor((accumulated + 1e-12) / FIXED_STEP_SECONDS);
+          remainderSeconds = Math.max(0, accumulated - steps * FIXED_STEP_SECONDS);
+          let current = previousState;
+          let lapDist = pilot.lapDistanceM;
+          let lapTime = pilot.currentLapSeconds;
+          let lapNum = pilot.lapNumber;
+          let lastLap = pilot.lastLapSeconds;
+          let bestLap = pilot.bestLapSeconds;
+          let cooldown = pilot.shiftCooldown;
+          let zoneName = pilot.zoneName;
+
+          for (let step = 0; step < steps; step += 1) {
+            if (current.pitZone === "box" || current.pitZone === "exit") {
+              current = { ...current, pitZone: "track", pitDistanceM: 0 };
+            }
+            cooldown = Math.max(0, cooldown - FIXED_STEP_SECONDS);
+            const cmd = computeTrackPilotStep(circuit, lapDist, vehicle, current, cooldown);
+            zoneName = cmd.zoneName;
+            if (cmd.shiftDirection !== 0) {
+              current = enqueueShift({ ...current, shiftMode: "MT" }, cmd.shiftDirection);
+              cooldown = cmd.shiftDirection < 0 ? 0.22 : 0.16;
+            }
+            const stepInput: SimulationInput = {
+              ...input.current,
+              engineOn: true,
+              shiftMode: "MT",
+              throttle: cmd.throttle,
+              brake: cmd.brake,
+              launchControl: false,
+              burnoutMode: false,
+            };
+            const prevSpeed = current.vehicleSpeed;
+            current = stepSimulation(current, stepInput, vehicle);
+            const distAdvance = (prevSpeed + current.vehicleSpeed) * 0.5 * FIXED_STEP_SECONDS;
+            const prevMod = lapDist % circuit.lengthM;
+            lapDist += distAdvance;
+            lapTime += FIXED_STEP_SECONDS;
+            if (prevMod + distAdvance >= circuit.lengthM && lapTime > 12) {
+              lastLap = lapTime;
+              bestLap = bestLap === null ? lapTime : Math.min(bestLap, lapTime);
+              lapTime = 0;
+              lapNum += 1;
+            }
+            if (recording) {
+              const stillRec = recorder.current.recordStep(stepInput, current);
+              if (!stillRec) {
+                const finished = recorder.current.stop(current);
+                if (finished) setRecordedRuns((prev) => ({ ...prev, [vehicle.id]: finished }));
+                setReplayStatus("idle");
+              }
+            }
+          }
+          trackPilotRef.current = {
+            active: true,
+            circuitId: pilot.circuitId,
+            lapNumber: lapNum,
+            lapDistanceM: lapDist,
+            currentLapSeconds: lapTime,
+            lastLapSeconds: lastLap,
+            bestLapSeconds: bestLap,
+            zoneName,
+            shiftCooldown: cooldown,
+          };
           state.current = current;
         } else if (recording) {
           const accumulated = remainderSeconds + elapsedSeconds;
@@ -140,6 +239,10 @@ export function useSimulation(
           nextState.engineFailed !== previousState.engineFailed;
         if (nextState !== previousState && (commandApplied || timestamp - lastPublished >= READOUT_INTERVAL_MS)) {
           setSnapshot(nextState);
+          if (trackPilotRef.current.active) {
+            const { shiftCooldown: _sc, ...telemetry } = trackPilotRef.current;
+            setTrackPilot(telemetry);
+          }
           lastPublished = timestamp;
         }
       }
@@ -165,12 +268,65 @@ export function useSimulation(
 
   const setPedal = useCallback((pedal: "brake" | "throttle", opening: number) => {
     const value = Number.isFinite(opening) ? Math.min(1, Math.max(0, opening)) : 0;
-    if (replayCursor.current && value > 0) {
+    if ((replayCursor.current || trackPilotRef.current.active) && value > 0) {
       replayCursor.current = null;
+      if (trackPilotRef.current.active) {
+        trackPilotRef.current = { ...trackPilotRef.current, active: false };
+        setTrackPilot((prev) => ({ ...prev, active: false }));
+      }
       setReplayStatus("idle");
     }
     if (input.current[pedal] !== value) input.current = { ...input.current, [pedal]: value };
   }, []);
+
+  function selectTrackCircuit(circuitId: TrackCircuit["id"]) {
+    const circuit = TRACK_CIRCUITS.find((c) => c.id === circuitId) ?? TRACK_CIRCUITS[0];
+    const resetPilot = {
+      ...INITIAL_TRACK_PILOT,
+      active: trackPilotRef.current.active,
+      circuitId: circuit.id,
+      zoneName: circuit.zones[0].name,
+      shiftCooldown: 0,
+    };
+    trackPilotRef.current = resetPilot;
+    const { shiftCooldown: _sc, ...telemetry } = resetPilot;
+    setTrackPilot(telemetry);
+  }
+
+  function toggleTrackPilot() {
+    if (replayCursor.current) {
+      replayCursor.current = null;
+      setReplayStatus("idle");
+    }
+    const nextActive = !trackPilotRef.current.active;
+    const circuit = TRACK_CIRCUITS.find((c) => c.id === trackPilotRef.current.circuitId) ?? TRACK_CIRCUITS[0];
+    if (nextActive) {
+      if (!state.current.engineOn) {
+        state.current = {
+          ...state.current,
+          powerOn: true,
+          enginePhase: "running",
+          engineOn: true,
+          engineWarmth: Math.max(0.85, state.current.engineWarmth),
+          gear: Math.max(1, state.current.gear),
+          pitZone: state.current.pitZone ? "track" : null,
+        };
+      }
+      input.current = { ...input.current, engineOn: true };
+    } else {
+      input.current = { ...input.current, throttle: 0, brake: 0 };
+      setPedalReset((version) => version + 1);
+    }
+    const updated = {
+      ...trackPilotRef.current,
+      active: nextActive,
+      zoneName: nextActive ? trackPilotRef.current.zoneName : circuit.zones[0].name,
+      shiftCooldown: 0,
+    };
+    trackPilotRef.current = updated;
+    const { shiftCooldown: _sc, ...telemetry } = updated;
+    setTrackPilot(telemetry);
+  }
 
   function shift(direction: -1 | 1) {
     if (replayCursor.current) return;
@@ -210,10 +366,19 @@ export function useSimulation(
 
   function resetSimulation() {
     stopReplayOrRecording();
-    const { roadSpeedLimitDisabled } = input.current;
+    const { roadSpeedLimitDisabled, rotaryLope: rl, launchControl: lc, advancedTraction: at, tcsEnabled: tcs } = input.current;
     const initial = { ...createSimulationState(vehicle), roadSpeedLimitDisabled };
     state.current = initial;
-    input.current = { ...INITIAL_SIMULATION_INPUT, shiftMode: initial.shiftMode, roadSpeedLimitDisabled };
+    input.current = {
+      ...INITIAL_SIMULATION_INPUT,
+      shiftMode: initial.shiftMode,
+      roadSpeedLimitDisabled,
+      rotaryLope: rl,
+      launchControl: lc,
+      advancedTraction: at,
+      tcsEnabled: tcs,
+      burnoutMode: false,
+    };
     setSnapshot(initial);
     setPedalReset((version) => version + 1);
   }
@@ -258,5 +423,6 @@ export function useSimulation(
     snapshot, readState, pedalReset, setPedal, shift, setShiftMode, setRoadSpeedLimitDisabled,
     toggleEngine, requestPitReturn, resetSimulation,
     replayStatus, activeRecordedRun, toggleRunRecording, toggleRunReplay,
+    trackPilot, selectTrackCircuit, toggleTrackPilot,
   };
 }
