@@ -1,6 +1,6 @@
 # engine_sim — 開發進度（持續更新）
 
-**目前狀態：M0–M31 程式已實作。獨立物理 Worker、離線模擬、改裝工坊、136 款陸上車與航太台架均已通過自動化驗證。iOS Safari／Android Chrome 真機簽核待驗。**
+**目前狀態：M0–M32 程式已實作。2D 像素車舞台、一體化座艙操控、獨立物理 Worker、離線模擬、改裝工坊、136 款陸上車與航太台架均已通過自動化驗證。iOS Safari／Android Chrome 真機簽核待驗。**
 
 | 里程碑 | 狀態 | 備註 |
 |---|---|---|
@@ -259,3 +259,10 @@
 - 正式版本預先快取 27 項建置資源與頁面，包含 Worker、延遲載入的 3D、兩種 AudioWorklet 及內附 WAV。保留 Worker 啟動參數，並驗證更新時舊分頁可繼續操作，啟用新版後清理舊快取。
 - **本機 PASS**：`1,095 / 1,095` 項測試、TypeScript 和正式建置通過。Chromium 刻意佔住主執行緒約 650 ms，Worker 期間仍發布 39 筆狀態、車速增加，錄製 JSON 保有 120 Hz 步進。Chromium 斷網重載通過道路與航空引擎音訊、3D、實際 Worker 及 WAV 範圍讀取。WebKit iPhone 尺寸通過 Worker、發動、油門回彈和離線就緒提示。
 - **真機 PENDING**：iPhone Safari／Android Chrome 的實體觸控、喇叭、耳機與音壓待量測。合成波形上限檢查已納入自動測試。[真機驗收清單](MOBILE_QA.md)
+
+## 2026-12-03｜M32 移除 3D WebGL、導入 Pixel Car Racer 2D 像素舞台與一體化座艙操控
+
+- **移除 3D 模擬與 `three` 依賴，改為 2D 像素車舞台**：刪除 `EngineView`、`EngineScene`、`VehicleChassis`、`EngineExhaust`、`AerospaceScene` 並移除 `three`／`@types/three`；新增 `lib/pixel-art.ts` 與 `components/PixelStage.tsx`，以 `320×112` 整數像素畫布（`image-rendering: pixelated`）呈現十大車系側面像素車與騎士（含 GT-R 四圓尾燈、Porsche 斜背、Hellcat 魯式增壓凸起、22B 引擎蓋進氣孔＋金框、外掛大渦輪前置中冷器 FMIC、Halo F1 與利曼原型車），同步連動真實輪速、碟盤發紅、孤輪抬頭、回火／NOS 藍焰、燒胎白煙、濕地水霧、雙車道直線 PK 與 `343 m/s` 場邊追焦都卜勒音效。
+- **一體化座艙操控布局**：重構 `components/RidingControls.tsx`（`CockpitDrivingDeck`）與 `app/page.tsx`，將 240° 轉速錶、車速、檔位及副儀表直接嵌入左翼（`− 降檔`＋`煞車 BRAKE`）與右翼（`+ 升檔`＋`NOS`＋`油門 THROTTLE`）操控區中央，手機直橫屏與電腦皆可免捲動同畫面看錶操駕；音量、音色、空間與電控退居下方設定卡。
+- **免實車校準路線圖重編（M33–M36）**：更新 `docs/ROADMAP.md`，將後續規劃修訂為 **M33 免實車聲學指紋（STFT／Order Tracking）與個人手機聽感校準**、**M34 原廠齒比數學掉轉與公開儀器測速校準**、**M35 像素外觀改裝（Stance／輪框／尾管／塗裝）與互動馬力機拉單**、**M36 證據優先車庫擴充**。
+- **本機 PASS**：`1,097 / 1,097` 項測試、`npm run typecheck` 與 `npm run build` 離線封裝全數通過。

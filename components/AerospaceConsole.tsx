@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AudioStatus } from "../hooks/useEngineAudio";
 import { aerospaceEngines } from "../data/aerospace";
@@ -9,11 +8,6 @@ import { advanceAerospace, INITIAL_AEROSPACE_INPUT, INITIAL_AEROSPACE_STATE } fr
 import type { AerospaceInput, AerospaceState } from "../lib/aerospace";
 import { offlineAssetUrl } from "../lib/offline-assets";
 import styles from "./AerospaceConsole.module.css";
-
-const Scene = dynamic(() => import("./AerospaceScene").then((module) => module.AerospaceScene), {
-  ssr: false,
-  loading: () => <div className="engine-scene engine-scene-fallback" role="status">載入 3D 內構</div>,
-});
 
 interface BenchAudio {
   context: AudioContext;
@@ -143,12 +137,8 @@ function Bench({ engine }: { engine: AerospaceEngine }) {
   const input = useRef(controls);
   const liveState = useRef(INITIAL_AEROSPACE_STATE);
   const [state, setState] = useState(INITIAL_AEROSPACE_STATE);
-  const [showScene, setShowScene] = useState(false);
-  const [cutaway, setCutaway] = useState(true);
-  const [sceneSpeed, setSceneSpeed] = useState(1);
   const propeller = engine.kind === "piston" || engine.kind === "turboprop";
   const { status, volume, changeVolume, toggle, send } = useBenchAudio(engine.kind, propeller ? engine.propellerBlades : undefined);
-  const readState = useCallback(() => liveState.current, []);
 
   function change(next: Partial<AerospaceInput>) {
     input.current = { ...input.current, ...next };
@@ -197,7 +187,6 @@ function Bench({ engine }: { engine: AerospaceEngine }) {
     <section className="panel dashboard" aria-label="推進儀表">
       <div className="dashboard-heading">
         <h2>{engine.name}</h2>
-        <button type="button" className="mode-button" aria-pressed={showScene} onClick={() => setShowScene(!showScene)}>3D 內構</button>
       </div>
       <div className={`readouts ${styles.instruments}`}>
         <div className="speed-readout">
@@ -222,22 +211,8 @@ function Bench({ engine }: { engine: AerospaceEngine }) {
         )}
         <progress aria-label={`${outputLabel}比例`} className={styles.progress} max={1} value={state.outputLevel} />
       </div>
-      {showScene && <>
-        <Scene engine={engine} readState={readState} cutaway={cutaway} speed={sceneSpeed} />
-        <div className={styles.sceneTools}>
-          <button type="button" className="mode-button" aria-pressed={cutaway} onClick={() => setCutaway(!cutaway)}>剖面</button>
-          <label>動畫速度
-            <select value={sceneSpeed} onChange={(event) => setSceneSpeed(Number(event.currentTarget.value))}>
-              <option value={1}>1×</option>
-              <option value={0.2}>1/5×</option>
-              <option value={0.05}>1/20×</option>
-              <option value={0}>暫停</option>
-            </select>
-          </label>
-        </div>
-      </>}
       <p className="dashboard-note">
-        定點台架近似，聲浪與內構為合成示意。
+        定點台架近似，聲浪為物理合成示意。
         {rocket && state.vacuum && " 真空模式不播放外部聲音。"}
       </p>
     </section>

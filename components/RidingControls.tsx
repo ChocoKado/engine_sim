@@ -391,21 +391,69 @@ function NosButton({ shotPs, bottlePct, active, onChange }: {
   );
 }
 
-export function RidingControls({
-  title, powerOn, pitControls, engineFailed, shiftMode, onToggleEngine, onReset, audioStatus, onToggleAudio,
-  volume, onVolumeChange, tuning, onTuningChange, availableTunings,
-  acousticEnvironment = "open", onAcousticEnvironmentChange,
-  canToggleRotaryPort = false, rotaryPortEnabled = false, onToggleRotaryPort,
-  canToggleTurboFlutter = false, turboFlutterEnabled = false, onToggleTurboFlutter,
-  launchControlEnabled = false, launchRpm, onToggleLaunchControl,
-  advancedTractionEnabled = false, onToggleAdvancedTraction,
-  tcsEnabled = true, onToggleTcs,
-  burnoutEnabled = false, onToggleBurnout,
-  wetSurfaceEnabled = false, onToggleWetSurface,
-  manualBlipEnabled = false, onToggleManualBlip,
-  nosShotPs = 0, nosBottlePct = 100, nosActive = false, onNosChange,
-  onShift, onPedalChange, resetKey, recordingComparison,
-}: RidingControlsProps) {
+export function CockpitHeaderActions({
+  powerOn,
+  pitControls,
+  engineFailed,
+  audioStatus,
+  onToggleAudio,
+  onToggleEngine,
+  onReset,
+}: {
+  powerOn: boolean;
+  pitControls: boolean;
+  engineFailed: boolean;
+  audioStatus: AudioStatus;
+  onToggleAudio: () => void;
+  onToggleEngine: () => void;
+  onReset: () => void;
+}) {
+  return (
+    <div className="control-actions">
+      <button
+        type="button"
+        className="audio-toggle"
+        disabled={audioStatus === "starting"}
+        onClick={onToggleAudio}
+      >
+        {audioLabels[audioStatus]}
+      </button>
+      <PointerActionButton
+        className={`engine-toggle${powerOn || engineFailed ? " engine-running" : ""}`}
+        onActivate={engineFailed ? onReset : onToggleEngine}
+      >
+        {engineFailed ? "重設" : powerOn ? (pitControls ? "關閉動力" : "熄火") : pitControls ? "出站待命" : "啟動"}
+      </PointerActionButton>
+    </div>
+  );
+}
+
+/**
+ * Unified Sim-Rig / Pixel Car Racer Cockpit Deck:
+ * Frames the Center Instrument Cluster (`children`) directly between
+ * Left Hand (`− 降檔` + `煞車 BRAKE`) and Right Hand (`+ 升檔` + `⚡ NOS` + `油門 THROTTLE`).
+ */
+export function CockpitDrivingDeck({
+  shiftMode,
+  nosShotPs = 0,
+  nosBottlePct = 100,
+  nosActive = false,
+  onNosChange,
+  onShift,
+  onPedalChange,
+  resetKey,
+  children,
+}: {
+  shiftMode: ShiftMode;
+  nosShotPs?: number;
+  nosBottlePct?: number;
+  nosActive?: boolean;
+  onNosChange?: (active: boolean) => void;
+  onShift: (direction: -1 | 1) => void;
+  onPedalChange: (pedal: Pedal, opening: number) => void;
+  resetKey: number;
+  children: ReactNode;
+}) {
   useEffect(() => {
     function onWindowShiftKey(event: globalThis.KeyboardEvent) {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -427,79 +475,96 @@ export function RidingControls({
   }, [onShift, shiftMode]);
 
   return (
+    <div className="cockpit-driving-deck">
+      <p id="pedal-instruction" className="sr-only">
+        踏板上滑加大、放手歸零；鍵盤支援 W/↑ 油門、S/↓ 煞車、Q/E 換檔{nosShotPs > 0 ? "、N 氮氣噴射" : ""}。
+      </p>
+      <div key={`left-${resetKey}`} className="deck-wing deck-wing-left">
+        <ShiftButton direction={-1} onShift={onShift} disabled={shiftMode === "AT"} />
+        <PedalButton pedal="brake" label="煞車 BRAKE" onPedalChange={onPedalChange} />
+      </div>
+
+      <div className="deck-gauges-center">
+        {children}
+      </div>
+
+      <div key={`right-${resetKey}`} className="deck-wing deck-wing-right">
+        <ShiftButton direction={1} onShift={onShift} disabled={shiftMode === "AT"} />
+        {nosShotPs > 0 && onNosChange && (
+          <NosButton shotPs={nosShotPs} bottlePct={nosBottlePct} active={nosActive} onChange={onNosChange} />
+        )}
+        <PedalButton pedal="throttle" label="油門 THROTTLE" onPedalChange={onPedalChange} />
+      </div>
+    </div>
+  );
+}
+
+export function RidingControls({
+  title, shiftMode,
+  volume, onVolumeChange, tuning, onTuningChange, availableTunings,
+  acousticEnvironment = "open", onAcousticEnvironmentChange,
+  canToggleRotaryPort = false, rotaryPortEnabled = false, onToggleRotaryPort,
+  canToggleTurboFlutter = false, turboFlutterEnabled = false, onToggleTurboFlutter,
+  launchControlEnabled = false, launchRpm, onToggleLaunchControl,
+  advancedTractionEnabled = false, onToggleAdvancedTraction,
+  tcsEnabled = true, onToggleTcs,
+  burnoutEnabled = false, onToggleBurnout,
+  wetSurfaceEnabled = false, onToggleWetSurface,
+  manualBlipEnabled = false, onToggleManualBlip,
+  nosShotPs = 0,
+  recordingComparison,
+}: Omit<
+  RidingControlsProps,
+  "powerOn" | "pitControls" | "engineFailed" | "onToggleEngine" | "onReset" | "audioStatus" | "onToggleAudio"
+  | "onShift" | "onPedalChange" | "resetKey" | "nosBottlePct" | "nosActive" | "onNosChange"
+>) {
+  return (
     <section className="panel controls-panel" aria-labelledby="controls-title">
       <div className="control-heading">
         <div>
           <h2 id="controls-title">{title}</h2>
-          <p id="pedal-instruction">
-            上滑加大，放手歸零；鍵盤支援 W/↑ 油門、S/↓ 煞車、Q/E 換檔{nosShotPs > 0 ? "、N 氮氣噴射" : ""}。
+          <p className="controls-shortcut-hint">
+            踏板上滑 0–100% 類比開度，放手自動歸零 · 鍵盤 <code>W/↑</code> 油門、<code>S/↓</code> 煞車、<code>Q/E</code> 換檔{nosShotPs > 0 ? <>、<code>N</code> 氮氣</> : ""}
           </p>
         </div>
-        <div className="control-actions">
-          <button
-            type="button"
-            className="audio-toggle"
-            disabled={audioStatus === "starting"}
-            onClick={onToggleAudio}
-          >
-            {audioLabels[audioStatus]}
-          </button>
-          <PointerActionButton
-            className={`engine-toggle${powerOn || engineFailed ? " engine-running" : ""}`}
-            onActivate={engineFailed ? onReset : onToggleEngine}
-          >
-            {engineFailed ? "重設" : powerOn ? (pitControls ? "關閉動力" : "熄火") : pitControls ? "出站待命" : "啟動"}
-          </PointerActionButton>
-        </div>
       </div>
-      <div key={resetKey} className="control-grid">
-        <div className="shifter-controls">
-          <ShiftButton direction={-1} onShift={onShift} disabled={shiftMode === "AT"} />
-          <ShiftButton direction={1} onShift={onShift} disabled={shiftMode === "AT"} />
+      <div className="secondary-settings-grid">
+        <div className="volume-controls">
+          <label className="volume-label" htmlFor="engine-volume">音量</label>
+          <input
+            className="volume-slider"
+            id="engine-volume"
+            type="range"
+            min={0}
+            max={100}
+            value={volume}
+            aria-valuetext={`${volume}%`}
+            onChange={(event) => onVolumeChange(event.currentTarget.valueAsNumber)}
+          />
+          <span className="volume-value" aria-hidden="true">{volume}%</span>
         </div>
-        {nosShotPs > 0 && onNosChange && (
-          <NosButton shotPs={nosShotPs} bottlePct={nosBottlePct} active={nosActive} onChange={onNosChange} />
-        )}
-        <div className="pedal-controls">
-          <PedalButton pedal="brake" label="煞車 BRAKE" onPedalChange={onPedalChange} />
-          <PedalButton pedal="throttle" label="油門 THROTTLE" onPedalChange={onPedalChange} />
-        </div>
-      </div>
-      <div className="volume-controls">
-        <label className="volume-label" htmlFor="engine-volume">音量</label>
-        <input
-          className="volume-slider"
-          id="engine-volume"
-          type="range"
-          min={0}
-          max={100}
-          value={volume}
-          aria-valuetext={`${volume}%`}
-          onChange={(event) => onVolumeChange(event.currentTarget.valueAsNumber)}
-        />
-        <span className="volume-value" aria-hidden="true">{volume}%</span>
-      </div>
-      <div className="tuning-controls">
-        <label htmlFor="engine-voicing">合成音色</label>
-        <div className="tuning-select-wrap">
-          <select
-            className="tuning-select"
-            id="engine-voicing"
-            value={tuning.id}
-            onChange={(event) => {
-              const next = availableTunings.find((profile) => profile.id === event.currentTarget.value);
-              if (next) onTuningChange(next);
-            }}
-          >
-            {availableTunings.map((profile) => (
-              <option key={profile.id} value={profile.id}>{profile.label} · {profile.version}</option>
-            ))}
-          </select>
+        <div className="tuning-controls">
+          <label htmlFor="engine-voicing">合成音色</label>
+          <div className="tuning-select-wrap">
+            <select
+              className="tuning-select"
+              id="engine-voicing"
+              value={tuning.id}
+              onChange={(event) => {
+                const next = availableTunings.find((profile) => profile.id === event.currentTarget.value);
+                if (next) onTuningChange(next);
+              }}
+            >
+              {availableTunings.map((profile) => (
+                <option key={profile.id} value={profile.id}>{profile.label} · {profile.version}</option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
       {onAcousticEnvironmentChange && (
-        <div className="acoustic-env-controls" role="group" aria-label="聲學空間環境">
-          <span className="acoustic-env-label">聲學空間</span>
+        <div className="acoustic-env-controls" role="group" aria-label="聲學空間與像素場景">
+          <span className="acoustic-env-label">場景／聲學</span>
           {ACOUSTIC_ENVIRONMENTS.map((preset) => (
             <button
               key={preset.id}

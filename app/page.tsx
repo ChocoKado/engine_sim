@@ -4,11 +4,11 @@ import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { DragRacePanel } from "../components/DragRacePanel";
-import { EngineView } from "../components/EngineView";
 import { LiveDynoChart } from "../components/LiveDynoChart";
 import { OfflineStatus } from "../components/OfflineStatus";
+import { PixelStage } from "../components/PixelStage";
 import { RecordingComparison } from "../components/RecordingComparison";
-import { RidingControls, ShiftModeControls } from "../components/RidingControls";
+import { CockpitDrivingDeck, CockpitHeaderActions, RidingControls, ShiftModeControls } from "../components/RidingControls";
 import { ShiftLightBar } from "../components/ShiftLightBar";
 import { TrackHotlapPanel } from "../components/TrackHotlapPanel";
 import { TuningWorkshopPanel } from "../components/TuningWorkshopPanel";
@@ -217,7 +217,6 @@ function DrivingConsole({
   const nosShotPs = useMemo(() => nosShotPsFor(vehicle, tuningBuild.nosTier), [vehicle, tuningBuild.nosTier]);
   const piRating = useMemo(() => computePerformanceRating(vehicle, tuningBuild.nosTier), [vehicle, tuningBuild.nosTier]);
 
-  const [showEngine, setShowEngine] = useState(false);
   const [showDyno, setShowDyno] = useState(false);
   const [showWorkshop, setShowWorkshop] = useState(false);
   const [showDragPk, setShowDragPk] = useState(false);
@@ -262,7 +261,7 @@ function DrivingConsole({
 
   const {
     audioStatus, sendAudioState, updateSpatialAudio, toggleAudio, startIgnitionAudio, volume, changeVolume, readExhaustFlame,
-  } = useEngineAudio(vehicle, effectiveTuning, showEngine, acousticEnv);
+  } = useEngineAudio(vehicle, effectiveTuning, true, acousticEnv);
   const {
     snapshot, readState, pedalReset, setPedal, shift, setShiftMode, setRoadSpeedLimitDisabled, nosActive, setNosActive,
     toggleEngine, requestPitReturn, resetSimulation,
@@ -364,10 +363,6 @@ function DrivingConsole({
     void ready.then(startEngine, startEngine);
   }
 
-  function toggleEngineView() {
-    setShowEngine(!showEngine);
-  }
-
   const hybridLabel = hybridPowerKw < -0.5
     ? (snapshot.brake > 0.02 ? "ERS 煞車回充" : "ERS 收油回充")
     : "ERS 輔助";
@@ -380,41 +375,45 @@ function DrivingConsole({
   const maxBoostBar = vehicle.turbocharger?.maxBoostBar ?? 1.5;
 
   return (
-    <div className="console-layout" onContextMenu={(event) => event.preventDefault()}>
-      <section className="panel dashboard" aria-labelledby="dashboard-title">
+    <div className="racing-console-stack" onContextMenu={(event) => event.preventDefault()}>
+      {/* Unified Pixel Car Racer Cockpit: Pixel Stage + Gauges + Shifter Paddles + NOS + Pedals ALL IN ONE! */}
+      <section className="panel dashboard cockpit-arena" aria-labelledby="dashboard-title">
         <div className="dashboard-heading">
           <div className="dashboard-title-group">
             <span className={`pi-badge pi-tier-${piRating.tier.toLowerCase()}`}>
               {piRating.tier} {piRating.score}
             </span>
-            <h2 id="dashboard-title">{showEngine ? "3D 實車與內構" : "賽車儀表座艙"}</h2>
+            <div>
+              <h2 id="dashboard-title">{vehicle.brand} {vehicle.name}</h2>
+              <p className="ignition-readout cockpit-status-inline" data-phase={enginePhase}>
+                <span aria-hidden="true" />{ignitionLabel}
+              </p>
+            </div>
           </div>
           <div className="dashboard-actions">
             <ShiftModeControls mode={shiftMode} onModeChange={setShiftMode} />
-            <button
-              type="button"
-              className={`mode-button${!isStockBuild(tuningBuild) ? " workshop-tuned-btn" : ""}`}
-              aria-pressed={showWorkshop}
-              onClick={() => setShowWorkshop((prev) => !prev)}
-            >
-              🔧 改裝工坊
-            </button>
-            {!showEngine && (
-              <button type="button" className="mode-button" aria-pressed={showDyno} onClick={() => setShowDyno((prev) => !prev)}>
-                馬力圖
-              </button>
-            )}
-            <button type="button" className="mode-button" aria-pressed={showHotlap} onClick={() => setShowHotlap((prev) => !prev)}>
-              賽道刷圈
-            </button>
-            <button type="button" className="mode-button" aria-pressed={showDragPk} onClick={() => setShowDragPk((prev) => !prev)}>
-              直線 PK
-            </button>
-            <button type="button" className="mode-button engine-view-toggle" onClick={toggleEngineView}>
-              {showEngine ? "返回儀表" : "3D 實車"}
-            </button>
+            <CockpitHeaderActions
+              powerOn={powerOn}
+              pitControls={pitZone !== null}
+              engineFailed={engineFailed}
+              audioStatus={audioStatus}
+              onToggleAudio={toggleAudio}
+              onToggleEngine={toggleIgnition}
+              onReset={resetSimulation}
+            />
           </div>
         </div>
+
+        <PixelStage
+          vehicle={vehicle}
+          opponentVehicle={showDragPk ? dragOpponent : null}
+          opponentStartMs={showDragPk ? opponentStartMs : undefined}
+          acousticEnvironment={acousticEnv}
+          readState={readState}
+          readExhaustFlame={readExhaustFlame}
+          onSpatialAudio={updateSpatialAudio}
+        />
+
         <ShiftLightBar
           rpm={currentRpm}
           referenceRpm={vehicle.physics.referenceRpm}
@@ -422,6 +421,154 @@ function DrivingConsole({
           launchActive={launchActive}
           engineOn={snapshot.engineOn}
         />
+
+        {showDragPk && (
+          <DragRacePanel
+            key={`${vehicle.id}/${configurationKey}/${wetSurface}`}
+            vehicle={vehicle}
+            perfTimer={perfTimer}
+            currentSpeedKmh={speedKmh}
+            wetSurface={Boolean(snapshot.wetSurface)}
+            nosTier={tuningBuild.nosTier}
+            onPrepareRace={prepareDragRace}
+            readLaunchTimestamp={readDragLaunchTimestamp}
+            onOpponentStartChange={setOpponentStartMs}
+            onOpponentChange={setDragOpponent}
+          />
+        )}
+
+        <CockpitDrivingDeck
+          shiftMode={shiftMode}
+          nosShotPs={nosShotPs}
+          nosBottlePct={nosBottlePct}
+          nosActive={nosActive}
+          onNosChange={setNosActive}
+          onShift={shift}
+          onPedalChange={setPedal}
+          resetKey={pedalReset}
+        >
+          <div className="readouts">
+            <Tachometer
+              rpm={currentRpm}
+              referenceRpm={vehicle.physics.referenceRpm}
+              isCar={vehicle.kind === "car" || vehicle.kind === "endurance"}
+              nosInjecting={nosInjecting}
+            />
+            <div className="speed-readout">
+              <span className="readout-label">車速 SPEED</span>
+              <span className="readout-value">{Math.round(speedKmh)}</span>
+              <span className="speed-unit">km/h</span>
+            </div>
+            <div className="gear-readout" data-neutral={gear === 0}>
+              <span className="readout-label">檔位 GEAR</span>
+              <output className="readout-value" aria-label="目前檔位">{gear || "N"}</output>
+            </div>
+
+            <div className="sub-gauges-row" aria-label="副儀表群">
+              <div className="mini-gauge" data-danger={coolantTempC >= 106 || undefined}>
+                <div className="mini-gauge-head">
+                  <span>🌡️ 水溫</span>
+                  <strong>{Math.round(coolantTempC)}°C{coolantTempC >= 110 ? " OVERHEAT!" : ""}</strong>
+                </div>
+                <div className="mini-gauge-bar">
+                  <span style={{ width: `${coolantPct}%` }} className="mini-fill coolant-fill" />
+                </div>
+              </div>
+
+              {vehicle.turbocharger && (
+                <div className="mini-gauge">
+                  <div className="mini-gauge-head">
+                    <span>🐌 BOOST</span>
+                    <strong>+{turboBoostBar.toFixed(2)} bar · {boostPsi.toFixed(1)} PSI</strong>
+                  </div>
+                  <div className="mini-gauge-bar">
+                    <span
+                      style={{ width: `${Math.min(100, (turboBoostBar / Math.max(0.4, maxBoostBar)) * 100)}%` }}
+                      className="mini-fill boost-fill"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {nosShotPs > 0 && (
+                <div className="mini-gauge" data-nos-active={nosInjecting || undefined}>
+                  <div className="mini-gauge-head">
+                    <span>🧪 N₂O (+{nosShotPs} PS)</span>
+                    <strong>{Math.round(nosBottlePct)}%</strong>
+                  </div>
+                  <div className="mini-gauge-bar">
+                    <span style={{ width: `${nosBottlePct}%` }} className="mini-fill nos-fill" />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <ol className="gear-sequence" aria-label={`${vehicle.gears} 速檔位排列`}>
+            {gears.map((position) => (
+              <li key={position} aria-current={position === gear ? "true" : undefined}>
+                {position || "N"}
+              </li>
+            ))}
+          </ol>
+
+          <div className="dashboard-feedback">
+            {engineFailed && <p className="engine-fault-status" role="alert">引擎示意故障。按右上角「重設」可重新操作。</p>}
+            {!engineFailed && pendingShift && (
+              <p className="shift-status">
+                {pendingShift.fromGear === 0 ? "起步接合中 " : snapshot.revMatchThrottle > 0.05 ? "退檔補油 " : "換檔中 "}
+                <strong>{pendingShift.targetGear || "N"}</strong>
+                {pendingShift.fromGear > 0 && pendingShift.targetGear > 0 && `・預估接合 ${Math.round(pendingShift.targetRpm)} RPM`}
+              </p>
+            )}
+            {!engineFailed && !pendingShift && lastShift && (
+              <p className="shift-result">
+                上次換檔 {lastShift.fromGear}→{lastShift.targetGear}・
+                {Math.round(lastShift.startRpm)} → {Math.round(lastShift.endRpm)} RPM
+              </p>
+            )}
+            {shiftBanner && !engineFailed && (
+              <div key={shiftBanner.id} className="arcade-shift-popup" data-grade={shiftBanner.grade} role="status">
+                <strong>{shiftBanner.label}</strong>
+                <span>{shiftBanner.sub}</span>
+              </div>
+            )}
+          </div>
+        </CockpitDrivingDeck>
+
+        {pitZone && (
+          <div className="pit-readout" data-zone={pitZone}>
+            {pitZone === "box" && <p>維修區停車位</p>}
+            {pitZone === "exit" && <p>出站限速 {PIT_SPEED_LIMIT_KMH} km/h・剩餘 {Math.ceil(PIT_EXIT_LENGTH_M - pitDistanceM)} m</p>}
+            {pitZone === "entry" && <p>進站限速 {PIT_SPEED_LIMIT_KMH} km/h・{pitDistanceM < PIT_ENTRY_LENGTH_M
+              ? `剩餘 ${Math.ceil(PIT_ENTRY_LENGTH_M - pitDistanceM)} m` : "請煞停入位"}</p>}
+            {pitZone === "track" && <>
+              <p>{speedKmh > PIT_SPEED_LIMIT_KMH ? `賽道・減速至 ${PIT_SPEED_LIMIT_KMH} km/h 可進站` : "賽道・限速解除"}</p>
+              <button type="button" className="mode-button" disabled={speedKmh > PIT_SPEED_LIMIT_KMH} onClick={requestPitReturn}>進站</button>
+            </>}
+          </div>
+        )}
+
+        <div className="cockpit-feature-bar" role="group" aria-label="改裝與競賽模式面板">
+          <button
+            type="button"
+            className={`mode-button${!isStockBuild(tuningBuild) ? " workshop-tuned-btn" : ""}`}
+            aria-pressed={showWorkshop}
+            onClick={() => setShowWorkshop((prev) => !prev)}
+          >
+            🔧 改裝工坊
+          </button>
+          <button type="button" className="mode-button" aria-pressed={showDragPk} onClick={() => setShowDragPk((prev) => !prev)}>
+            🏁 直線 PK
+          </button>
+          <button type="button" className="mode-button" aria-pressed={showHotlap} onClick={() => setShowHotlap((prev) => !prev)}>
+            🗺️ 賽道刷圈
+          </button>
+          <button type="button" className="mode-button" aria-pressed={showDyno} onClick={() => setShowDyno((prev) => !prev)}>
+            📈 馬力圖
+          </button>
+        </div>
+
         {showWorkshop && (
           <TuningWorkshopPanel
             baseVehicle={baseVehicle}
@@ -443,222 +590,92 @@ function DrivingConsole({
             }}
           />
         )}
-        {showDragPk && (
-          <DragRacePanel
-            key={`${vehicle.id}/${configurationKey}/${wetSurface}`}
-            vehicle={vehicle}
-            perfTimer={perfTimer}
-            currentSpeedKmh={speedKmh}
-            wetSurface={Boolean(snapshot.wetSurface)}
-            nosTier={tuningBuild.nosTier}
-            onPrepareRace={prepareDragRace}
-            readLaunchTimestamp={readDragLaunchTimestamp}
-            onOpponentStartChange={setOpponentStartMs}
-            onOpponentChange={setDragOpponent}
-          />
-        )}
-        {showEngine ? (
-          <EngineView
-            vehicle={vehicle}
-            opponentVehicle={showDragPk ? dragOpponent : null}
-            opponentStartMs={opponentStartMs}
-            snapshot={snapshot}
-            readState={readState}
-            readExhaustFlame={readExhaustFlame}
-            onSpatialAudio={updateSpatialAudio}
-          />
-        ) : (
-          <>
-            <div className="readouts">
-              <Tachometer
-                rpm={currentRpm}
-                referenceRpm={vehicle.physics.referenceRpm}
-                isCar={vehicle.kind === "car" || vehicle.kind === "endurance"}
-                nosInjecting={nosInjecting}
-              />
-              <div className="speed-readout">
-                <span className="readout-label">車速 SPEED</span>
-                <span className="readout-value">{Math.round(speedKmh)}</span>
-                <span className="speed-unit">km/h</span>
-              </div>
-              <div className="gear-readout" data-neutral={gear === 0}>
-                <span className="readout-label">檔位 GEAR</span>
-                <output className="readout-value" aria-label="目前檔位">{gear || "N"}</output>
-              </div>
+        {showDyno && <LiveDynoChart vehicle={vehicle} snapshot={snapshot} />}
 
-              {/* Pixel Car Racer Style Cockpit Auxiliary Gauges: Coolant °C, Turbo Boost PSI, NOS % */}
-              <div className="sub-gauges-row" aria-label="副儀表群">
-                <div className="mini-gauge" data-danger={coolantTempC >= 106 || undefined}>
-                  <div className="mini-gauge-head">
-                    <span>🌡️ 水溫 TEMP</span>
-                    <strong>{Math.round(coolantTempC)}°C{coolantTempC >= 110 ? " OVERHEAT!" : ""}</strong>
-                  </div>
-                  <div className="mini-gauge-bar">
-                    <span style={{ width: `${coolantPct}%` }} className="mini-fill coolant-fill" />
-                  </div>
-                </div>
-
-                {vehicle.turbocharger && (
-                  <div className="mini-gauge">
-                    <div className="mini-gauge-head">
-                      <span>🐌 渦輪 BOOST</span>
-                      <strong>+{turboBoostBar.toFixed(2)} bar · {boostPsi.toFixed(1)} PSI</strong>
-                    </div>
-                    <div className="mini-gauge-bar">
-                      <span
-                        style={{ width: `${Math.min(100, (turboBoostBar / Math.max(0.4, maxBoostBar)) * 100)}%` }}
-                        className="mini-fill boost-fill"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {nosShotPs > 0 && (
-                  <div className="mini-gauge" data-nos-active={nosInjecting || undefined}>
-                    <div className="mini-gauge-head">
-                      <span>🧪 氮氣 N₂O (+{nosShotPs} PS)</span>
-                      <strong>{Math.round(nosBottlePct)}%</strong>
-                    </div>
-                    <div className="mini-gauge-bar">
-                      <span style={{ width: `${nosBottlePct}%` }} className="mini-fill nos-fill" />
-                    </div>
-                  </div>
-                )}
+        <dl className="drive-readout">
+          <div><dt>變速箱</dt><dd>{TRANSMISSION_LABELS[txType]}</dd></div>
+          <div><dt>峰值馬力</dt><dd>{Math.round(vehicle.physics.peakPowerPs + (nosInjecting ? nosShotPs : 0))} PS</dd></div>
+          {(advancedTraction || burnoutMode || wetSurface) && (
+            <>
+              <div>
+                <dt>{burnoutActive ? "燒胎滑移" : wetSurface ? "濕地滑移" : "輪胎滑移"}</dt>
+                <dd>{Math.round(tireSlipRatio * 100)}%{tcsCut > 0.05 ? ` · TCS -${Math.round(tcsCut * 72)}%` : ""}</dd>
               </div>
+              {!vehicle.kind && (
+                <div><dt>前輪孤輪</dt><dd>{wheelieDeg > 0 ? `+${wheelieDeg}°` : "貼地"}</dd></div>
+              )}
+            </>
+          )}
+          {vehicle.twoStroke && (
+            <div><dt>膨脹室</dt><dd>{currentRpm >= vehicle.twoStroke.powerbandStartRpm ? "開閥共振區" : `${vehicle.twoStroke.powerbandStartRpm} RPM 起`}</dd></div>
+          )}
+          {vehicle.geometry.vtec && <div><dt>VTEC</dt><dd>{vtecEngagement >= 0.6 ? "高角度凸輪" : "低角度凸輪"}</dd></div>}
+          {vva && <div><dt>VVA</dt><dd>{vva.switchRpm === null ? "待考" : vvaEngagement >= 0.5 ? "高揚程凸輪" : "低揚程凸輪"}</dd></div>}
+          {vehicle.supercharger && (
+            <div>
+              <dt>{vehicle.supercharger.whineStyle === "roots" ? "魯式增壓" : "增壓葉輪"}</dt>
+              <dd>{impellerRpm.toLocaleString("zh-TW")} RPM</dd>
             </div>
-            <ol className="gear-sequence" aria-label={`${vehicle.gears} 速檔位排列`}>
-              {gears.map((position) => (
-                <li key={position} aria-current={position === gear ? "true" : undefined}>
-                  {position || "N"}
-                </li>
-              ))}
-            </ol>
-            {showDyno && <LiveDynoChart vehicle={vehicle} snapshot={snapshot} />}
-            <dl className="drive-readout">
-              <div><dt>變速箱</dt><dd>{TRANSMISSION_LABELS[txType]}</dd></div>
-              <div><dt>峰值馬力</dt><dd>{Math.round(vehicle.physics.peakPowerPs + (nosInjecting ? nosShotPs : 0))} PS</dd></div>
-              {(advancedTraction || burnoutMode || wetSurface) && (
-                <>
-                  <div>
-                    <dt>{burnoutActive ? "燒胎滑移" : wetSurface ? "濕地滑移" : "輪胎滑移"}</dt>
-                    <dd>{Math.round(tireSlipRatio * 100)}%{tcsCut > 0.05 ? ` · TCS -${Math.round(tcsCut * 72)}%` : ""}</dd>
-                  </div>
-                  {!vehicle.kind && (
-                    <div><dt>前輪孤輪</dt><dd>{wheelieDeg > 0 ? `+${wheelieDeg}°` : "貼地"}</dd></div>
-                  )}
-                </>
-              )}
-              {vehicle.twoStroke && (
-                <div><dt>膨脹室</dt><dd>{currentRpm >= vehicle.twoStroke.powerbandStartRpm ? "開閥共振區" : `${vehicle.twoStroke.powerbandStartRpm} RPM 起`}</dd></div>
-              )}
-              {vehicle.geometry.vtec && <div><dt>VTEC</dt><dd>{vtecEngagement >= 0.6 ? "高角度凸輪" : "低角度凸輪"}</dd></div>}
-              {vva && <div><dt>VVA</dt><dd>{vva.switchRpm === null ? "待考" : vvaEngagement >= 0.5 ? "高揚程凸輪" : "低揚程凸輪"}</dd></div>}
-              {vehicle.supercharger && (
+          )}
+          {hybrid && <>
+            <div><dt>ERS 電量</dt><dd>{Math.round(100 * hybridEnergyKj / hybrid.capacityKj)}%</dd></div>
+            <div><dt>{hybridLabel}</dt><dd>{Math.round(Math.abs(hybridPowerKw))} kW</dd></div>
+          </>}
+          {electric && <>
+            <div><dt>電量</dt><dd>{Math.round(100 * electricEnergyKj / (3600 * electric.batteryCapacityKwh))}%</dd></div>
+            <div><dt>{electricLabel}</dt><dd>{Math.round(Math.abs(electricPowerKw))} kW</dd></div>
+          </>}
+          {(perfTimer.running || perfTimer.zeroTo100Seconds !== null || perfTimer.quarterMileSeconds !== null) && (
+            <>
+              <div>
+                <dt>0–100 km/h</dt>
+                <dd>{perfTimer.zeroTo100Seconds !== null ? `${perfTimer.zeroTo100Seconds.toFixed(2)} s` : `${perfTimer.elapsedSeconds.toFixed(1)} s…`}</dd>
+              </div>
+              {(perfTimer.zeroTo200Seconds !== null || speedKmh >= 100) && (
                 <div>
-                  <dt>{vehicle.supercharger.whineStyle === "roots" ? "魯式增壓" : "增壓葉輪"}</dt>
-                  <dd>{impellerRpm.toLocaleString("zh-TW")} RPM</dd>
+                  <dt>0–200 km/h</dt>
+                  <dd>{perfTimer.zeroTo200Seconds !== null ? `${perfTimer.zeroTo200Seconds.toFixed(2)} s` : `${perfTimer.elapsedSeconds.toFixed(1)} s…`}</dd>
                 </div>
               )}
-              {hybrid && <>
-                <div><dt>ERS 電量</dt><dd>{Math.round(100 * hybridEnergyKj / hybrid.capacityKj)}%</dd></div>
-                <div><dt>{hybridLabel}</dt><dd>{Math.round(Math.abs(hybridPowerKw))} kW</dd></div>
-              </>}
-              {electric && <>
-                <div><dt>電量</dt><dd>{Math.round(100 * electricEnergyKj / (3600 * electric.batteryCapacityKwh))}%</dd></div>
-                <div><dt>{electricLabel}</dt><dd>{Math.round(Math.abs(electricPowerKw))} kW</dd></div>
-              </>}
-              {(perfTimer.running || perfTimer.zeroTo100Seconds !== null || perfTimer.quarterMileSeconds !== null) && (
-                <>
-                  <div>
-                    <dt>0–100 km/h</dt>
-                    <dd>{perfTimer.zeroTo100Seconds !== null ? `${perfTimer.zeroTo100Seconds.toFixed(2)} s` : `${perfTimer.elapsedSeconds.toFixed(1)} s…`}</dd>
-                  </div>
-                  {(perfTimer.zeroTo200Seconds !== null || speedKmh >= 100) && (
-                    <div>
-                      <dt>0–200 km/h</dt>
-                      <dd>{perfTimer.zeroTo200Seconds !== null ? `${perfTimer.zeroTo200Seconds.toFixed(2)} s` : `${perfTimer.elapsedSeconds.toFixed(1)} s…`}</dd>
-                    </div>
-                  )}
-                  <div>
-                    <dt>0–400 m</dt>
-                    <dd>
-                      {perfTimer.quarterMileSeconds !== null
-                        ? `${perfTimer.quarterMileSeconds.toFixed(2)} s @ ${Math.round(perfTimer.quarterMileSpeedKmh ?? 0)} km/h`
-                        : `${Math.round(perfTimer.distanceM)} m`}
-                    </dd>
-                  </div>
-                </>
-              )}
-            </dl>
-            <p className="dashboard-note">傳動與改裝採近似物理模型，計入滾阻、風阻、輪胎摩擦極限與水溫熱衰減。物理聲學合成示意。</p>
-            {((canToggleTurboFlutter && turboFlutterEnabled) || (canToggleRotaryPort && rotaryPortEnabled)) && (
-              <p className="dashboard-note audio-voicing-note">
-                {canToggleRotaryPort && rotaryPortEnabled && canToggleTurboFlutter && turboFlutterEnabled
-                  ? "已同時啟用橋式汽口怠速脈衝（Brap）與渦輪收油顫振（Stu-tu-tu）。"
-                  : canToggleTurboFlutter && turboFlutterEnabled
-                    ? "增壓收油的改裝進氣顫振音色（Stu-tu-tu）。"
-                    : "改裝橋式汽口的斷續怠速脈衝音色（Brap）。"}
-              </p>
-            )}
-            {vehicle.physics.speedLimitKmh !== undefined && (
-              <label className="road-limiter">
-                <input
-                  type="checkbox"
-                  checked={roadSpeedLimitDisabled}
-                  onChange={(event) => setRoadSpeedLimitDisabled(event.currentTarget.checked)}
-                />
-                模擬解除 {vehicle.physics.speedLimitKmh} km/h 限速
-              </label>
-            )}
-          </>
-        )}
-        <p className="ignition-readout" data-phase={enginePhase}><span aria-hidden="true" />{ignitionLabel}</p>
-        {pitZone && (
-          <div className="pit-readout" data-zone={pitZone}>
-            {pitZone === "box" && <p>維修區停車位</p>}
-            {pitZone === "exit" && <p>出站限速 {PIT_SPEED_LIMIT_KMH} km/h・剩餘 {Math.ceil(PIT_EXIT_LENGTH_M - pitDistanceM)} m</p>}
-            {pitZone === "entry" && <p>進站限速 {PIT_SPEED_LIMIT_KMH} km/h・{pitDistanceM < PIT_ENTRY_LENGTH_M
-              ? `剩餘 ${Math.ceil(PIT_ENTRY_LENGTH_M - pitDistanceM)} m` : "請煞停入位"}</p>}
-            {pitZone === "track" && <>
-              <p>{speedKmh > PIT_SPEED_LIMIT_KMH ? `賽道・減速至 ${PIT_SPEED_LIMIT_KMH} km/h 可進站` : "賽道・限速解除"}</p>
-              <button type="button" className="mode-button" disabled={speedKmh > PIT_SPEED_LIMIT_KMH} onClick={requestPitReturn}>進站</button>
-            </>}
-          </div>
-        )}
-        <div className="dashboard-feedback">
-          {engineFailed && <p className="engine-fault-status" role="alert">引擎示意故障。按「重設」可重新操作。</p>}
-          {!engineFailed && pendingShift && (
-            <p className="shift-status">
-              {pendingShift.fromGear === 0 ? "起步接合中 " : snapshot.revMatchThrottle > 0.05 ? "退檔補油 " : "換檔中 "}
-              <strong>{pendingShift.targetGear || "N"}</strong>
-              {pendingShift.fromGear > 0 && pendingShift.targetGear > 0 && `・預估接合 ${Math.round(pendingShift.targetRpm)} RPM`}
-            </p>
+              <div>
+                <dt>0–400 m</dt>
+                <dd>
+                  {perfTimer.quarterMileSeconds !== null
+                    ? `${perfTimer.quarterMileSeconds.toFixed(2)} s @ ${Math.round(perfTimer.quarterMileSpeedKmh ?? 0)} km/h`
+                    : `${Math.round(perfTimer.distanceM)} m`}
+                </dd>
+              </div>
+            </>
           )}
-          {!engineFailed && !pendingShift && lastShift && (
-            <p className="shift-result">
-              上次換檔 {lastShift.fromGear}→{lastShift.targetGear}・
-              {Math.round(lastShift.startRpm)} → {Math.round(lastShift.endRpm)} RPM
-            </p>
-          )}
-          {shiftBanner && !engineFailed && (
-            <div key={shiftBanner.id} className="arcade-shift-popup" data-grade={shiftBanner.grade} role="status">
-              <strong>{shiftBanner.label}</strong>
-              <span>{shiftBanner.sub}</span>
-            </div>
+        </dl>
+
+        <div className="cockpit-footer-meta">
+          <p className="dashboard-note">傳動與改裝採近似物理模型，計入滾阻、風阻、輪胎摩擦極限與水溫熱衰減。像素車與物理聲浪為合成示意。</p>
+          {vehicle.physics.speedLimitKmh !== undefined && (
+            <label className="road-limiter">
+              <input
+                type="checkbox"
+                checked={roadSpeedLimitDisabled}
+                onChange={(event) => setRoadSpeedLimitDisabled(event.currentTarget.checked)}
+              />
+              模擬解除 {vehicle.physics.speedLimitKmh} km/h 限速
+            </label>
           )}
         </div>
+        {((canToggleTurboFlutter && turboFlutterEnabled) || (canToggleRotaryPort && rotaryPortEnabled)) && (
+          <p className="dashboard-note audio-voicing-note">
+            {canToggleRotaryPort && rotaryPortEnabled && canToggleTurboFlutter && turboFlutterEnabled
+              ? "已同時啟用橋式汽口怠速脈衝（Brap）與渦輪收油顫振（Stu-tu-tu）。"
+              : canToggleTurboFlutter && turboFlutterEnabled
+                ? "增壓收油的改裝進氣顫振音色（Stu-tu-tu）。"
+                : "改裝橋式汽口的斷續怠速脈衝音色（Brap）。"}
+          </p>
+        )}
       </section>
 
       <RidingControls
-        title={isRace ? "賽車控制" : vehicle.kind === "car" ? "駕駛控制" : "騎乘控制"}
-        powerOn={powerOn}
-        pitControls={pitZone !== null}
-        engineFailed={engineFailed}
+        title="音色、場景與電控調校"
         shiftMode={shiftMode}
-        onToggleEngine={toggleIgnition}
-        onReset={resetSimulation}
-        audioStatus={audioStatus}
-        onToggleAudio={toggleAudio}
         volume={volume}
         onVolumeChange={changeVolume}
         tuning={tuning}
@@ -696,12 +713,6 @@ function DrivingConsole({
         manualBlipEnabled={manualBlipChallenge}
         onToggleManualBlip={() => setManualBlipChallenge((prev) => !prev)}
         nosShotPs={nosShotPs}
-        nosBottlePct={nosBottlePct}
-        nosActive={nosActive}
-        onNosChange={setNosActive}
-        onShift={shift}
-        onPedalChange={setPedal}
-        resetKey={pedalReset}
         recordingComparison={<RecordingComparison
           vehicleId={vehicle.id}
           replayStatus={replayStatus}
