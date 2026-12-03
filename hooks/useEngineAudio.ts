@@ -27,6 +27,11 @@ const DEFAULT_SPATIAL_FRAME: SpatialAudioFrame = {
   flybyPositionM: -5.5,
 };
 
+const INITIAL_SILENT_AFTERFIRE = {
+  charge: 0, wasOpen: false, wasPoweredCut: false, lastTimestampMs: 0,
+  pendingCount: 0, nextPopInMs: 0, burstStrength: 0,
+};
+
 const DRY_CLUTCH_IDS = new Set([
   "ducati-916",
   "ducati-panigale-v4-r",
@@ -137,10 +142,7 @@ export function useEngineAudio(
   const latestVehicle = useRef(vehicle);
   const latestState = useRef<{ state: SimulationState; timestampMs: number } | null>(null);
   const lastFlame = useRef({ strength: 0, elapsedMs: 0, durationMs: 150, lastReadMs: 0 });
-  const silentAfterfire = useRef<{
-    charge: number; wasOpen: boolean; wasPoweredCut: boolean; lastTimestampMs: number;
-    pendingCount: number; nextPopInMs: number; burstStrength: number;
-  }>({ charge: 0, wasOpen: false, wasPoweredCut: false, lastTimestampMs: 0, pendingCount: 0, nextPopInMs: 0, burstStrength: 0 });
+  const silentAfterfire = useRef({ ...INITIAL_SILENT_AFTERFIRE });
   const showExhaustRef = useRef(showExhaust);
   const latestVoicing = useRef(tuning.voicing);
   const acousticEnvRef = useRef<AcousticEnvironment>(acousticEnvironment);
@@ -151,6 +153,7 @@ export function useEngineAudio(
   }, []);
 
   const triggerFlame = useCallback((strength: number, rawDurationMs?: number) => {
+    if (!showExhaustRef.current || document.hidden) return;
     const durationMs = Number.isFinite(rawDurationMs) ? Math.min(280, Math.max(155, 3.8 * (rawDurationMs as number))) : 210;
     lastFlame.current = {
       strength: Math.max(0, strength),
@@ -225,15 +228,21 @@ export function useEngineAudio(
 
   useEffect(() => {
     latestVehicle.current = vehicle;
+  }, [vehicle]);
+
+  const { maxBoostBar, releaseStyle, spoolStartRpm, turbineCount } = vehicle.turbocharger ?? {};
+  const { driveRatio, audioGain, whineStyle } = vehicle.supercharger ?? {};
+  useEffect(() => {
+    const current = latestVehicle.current;
     lastFlame.current = { strength: 0, elapsedMs: 0, durationMs: 150, lastReadMs: 0 };
-    silentAfterfire.current = { charge: 0, wasOpen: false, wasPoweredCut: false, lastTimestampMs: 0, pendingCount: 0, nextPopInMs: 0, burstStrength: 0 };
+    silentAfterfire.current = { ...INITIAL_SILENT_AFTERFIRE };
     latestState.current = null;
     reportRecording(null);
     const audio = graph.current;
     if (audio?.moduleLoaded && (audio.context.state as string) !== "closed") {
-      attachVehicleNode(audio, vehicle);
+      attachVehicleNode(audio, current);
     }
-  }, [attachVehicleNode, reportRecording, vehicle]);
+  }, [attachVehicleNode, reportRecording, vehicle.id, maxBoostBar, releaseStyle, spoolStartRpm, turbineCount, driveRatio, audioGain, whineStyle]);
 
   useEffect(() => {
     latestVoicing.current = tuning.voicing;
@@ -242,7 +251,11 @@ export function useEngineAudio(
 
   useEffect(() => {
     showExhaustRef.current = showExhaust;
-    if (!showExhaust) spatialFrame.current = { ...DEFAULT_SPATIAL_FRAME };
+    if (!showExhaust) {
+      lastFlame.current.strength = 0;
+      silentAfterfire.current = { ...INITIAL_SILENT_AFTERFIRE };
+      spatialFrame.current = { ...DEFAULT_SPATIAL_FRAME };
+    }
   }, [showExhaust]);
 
   useEffect(() => {
@@ -389,6 +402,8 @@ export function useEngineAudio(
       limiterCut: state.limiterCut,
       launchActive: state.launchActive,
       tcsCut: state.tcsCut,
+      nosInjecting: state.nosInjecting,
+      rearLockChirp: state.rearLockChirp,
       starter: state.starter,
       motorAngularVelocity: state.motorAngularVelocity,
       motorLoad: state.motorLoad,
@@ -413,8 +428,11 @@ export function useEngineAudio(
 
   useEffect(() => {
     function handleVisibility() {
+      if (!document.hidden) return;
+      lastFlame.current.strength = 0;
+      silentAfterfire.current = { ...INITIAL_SILENT_AFTERFIRE };
       const audio = graph.current;
-      if (!document.hidden || !audio || !requested.current) return;
+      if (!audio || !requested.current) return;
       requested.current = false;
       for (const mixer of audio.recordingsByVehicle.values()) mixer.stop();
       reportRecording(null);
@@ -460,11 +478,11 @@ export function useEngineAudio(
   }
 
   function startIgnitionAudio() {
+    if (activation.current && requested.current) return activation.current;
     if (!requested.current && !userMuted.current) return requestAudibleAudio();
     if (requested.current && graph.current && (graph.current.context.state as string) !== "running") {
       return requestActivation();
     }
-    if (requested.current) return activation.current;
   }
 
   function requestActivation() {

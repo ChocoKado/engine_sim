@@ -1,6 +1,6 @@
 # engine_sim — 開發進度（持續更新）
 
-**目前狀態：M0–M26 程式、物理聲學合成、127 款陸上車與 8 款航太台架已實作並通過自動化測試；iOS Safari／Android Chrome 實機簽核持續追蹤。**
+**目前狀態：M0–M30 程式、物理聲學合成、街機改裝工坊、136 款陸上車與航太台架已實作並通過自動化測試；iOS Safari／Android Chrome 實機簽核持續追蹤。**
 
 | 里程碑 | 狀態 | 備註 |
 |---|---|---|
@@ -241,4 +241,12 @@
 - **3D 多截面曲面放樣車體重製**：重寫 `components/VehicleChassis.ts`，淘汰平板多邊形擠出，改用多截面平滑法向量放樣曲面（Lofted Mesh）打造立體挖空輪拱、收尖車頭、收腰車側、曲面風鏡／車窗、十輻凹面輪框、打孔卡鉗碟盤、水箱冷排、黃金鏈條齒盤與座艙方向盤／安全帽，並做出現代定風翼重機 vs 90 年代雙圓燈仿賽、Porsche 蛙眼斜背、GT-R 四圓尾燈、Hellcat 增壓引擎蓋、Mazda 787B Group C 與 F1 各世代辨識特徵。
 - **進階抓地、孤輪、原地燒胎與 TCS 電控音**：於 `lib/simulation.ts` 與 `public/engine-sound-processor.js` 新增可選「進階抓地／孤輪」、「TCS 循跡防滑」（跳缸點火切割粗獷限扭音）與「原地燒胎（Line-Lock）」（前輪鎖死、後輪空轉噴白煙），預設純滾動行為完全保留不影響既有極速稽核。
 - **知名賽道 AI 刷圈、座艙／追尾視角與 3D 雙車並排 PK**：新增 `lib/track-circuit.ts`＋`components/TrackHotlapPanel.tsx`（鈴鹿、蒙札、利曼、筑波即時小地圖與自動全油門升檔／入彎重煞連退檔補油）；3D 新增「騎士／座艙 POV」與「車尾追尾」視角，且開啟「直線 PK」時隔壁車道同步渲染對手 3D 實車並排競速。
-- **PASS（本機自動化）**：全套單元測試（`1,072 / 1,072`）、`npm run typecheck` 及 `npm run build` 全數通過。**PENDING（真機）**：iOS Safari／Android Chrome 實機手感與聽感待驗；下一里程碑為 **M30 Web Worker 物理隔離與離線快取**。
+- **PASS（本機自動化）**：全套單元測試（`1,072 / 1,072`）、`npm run typecheck` 及 `npm run build` 全數通過。
+
+## 2026-12-03｜M30 街機改裝調校工坊、聖誕樹直線賽、NOS／水溫／濕地／手動補油與熱血賽車 HUD
+
+- **PCR 風格改裝工坊與性能分級（`D–X`）**：新增 `lib/vehicle-builds.ts` 與 `components/TuningWorkshopPanel.tsx`，可升級 ECU（`SF Type-R / VX Flux`）、渦輪／增壓（含 NA 外掛 `Reddy T60E` 24K 金大渦輪）、鍛造／鈦合金腹內、二階輕量化與 NOS 氮氣系統，並即時拉桿微調終傳齒比、增壓值（`bar / PSI`）與 `2-Step` 彈射轉速，全車卡與儀表同步顯示 `D / C / B / A / S / R1 / R2 / X` 性能評分。
+- **聖誕樹起跑燈、NOS 氮氣、水溫熱力學、濕地與手動補油挑戰**：`DragRacePanel.tsx` 實作 `PRE-STAGE → STAGE → 0.4s 三黃燈 → 綠燈 GO / 紅燈搶跑 FOUL` 與 `RT` 反應時間對決；`lib/simulation.ts` 與 `engine-sound-processor.js` 新增按住噴射 NOS（瞬間增馬力、高壓電磁閥嘶聲、3D 尾管藍焰與瓶壓消耗）、水溫熱衰減、暴雨濕地抓地折減（含濕地反光路面、後輪水霧與 FIA 閃爍雨天燈）及 MT 手動補油挑戰（未補油高轉退檔觸發後輪反拖鎖死尖叫）。
+- **熱血賽車遊戲 HUD、3D 細節補完與三款經典神車（陸上共 136 款）**：重構 `app/page.tsx` 與 `app/globals.css` 為深色碳纖霓虹賽車介面（支援「熱血紅線／灣岸霓虹／街機像素」三主題、240° 圓弧指針轉速錶、水溫／增壓／氮氣副儀表與 MT 換檔時機評價彈窗）；修補 `R34 GT-R` 四圓尾燈並新增 3D 曲軸普利盤、高轉噴油霧化與水箱旋轉散熱風扇；擴充 **Triumph Daytona Moto2 765 ’20**、**Subaru Impreza 22B-STi ’98**（不等長芭蕉 Boxer 鼓音）與 **Bugatti Chiron ’16**（1,500 PS 四渦輪 W16），同步更新 `MODEL_CATALOG.csv` 與 `SPEED_AUDIT.csv`。
+- **收尾修正**：修正改裝前後直線賽快取混用，讓 2D／3D 共用起跑時鐘與濕地設定，修補重播接管、首開起動聲、分缸列尾波、3D 定格及換檔提示位移。新增車款與錯版引用已核對，來源、原廠限速與 75 秒模擬值分開記錄。[M30 收尾與驗證報告](M30_REPORT.md)
+- **PASS（本機驗證）**：全套測試 `1,089 / 1,089`、型別檢查、正式建置與 136 筆車速表重算通過。Chromium 手機尺寸通過工坊、主題、油門回彈、NOS、排位搶跑／反應時間、重播接手與 3D 定格檢查。iOS Safari／Android Chrome 真機待驗，M31 仍待開始。

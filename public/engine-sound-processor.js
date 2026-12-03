@@ -642,6 +642,8 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
     this.blowdownFall = 1 - smoothingFactor(0.00048);
     this.blowdownAttack = 0;
     this.blowdownEnvelope = 0;
+    this.otherBankBlowdownAttack = 0;
+    this.otherBankBlowdownEnvelope = 0;
     this.mechPhase = 0;
     this.cycleJitter = 1;
     this.tofBuffer = new Float32Array(Math.ceil(sampleRate * 0.62) + 8);
@@ -759,6 +761,8 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
         limiterCut: data.limiterCut === true,
         launchActive: data.launchActive === true,
         tcsCut: Number.isFinite(data.tcsCut) ? clamp(data.tcsCut, 0, 1) : 0,
+        nosInjecting: data.nosInjecting === true,
+        rearLockChirp: Number.isFinite(data.rearLockChirp) ? clamp(data.rearLockChirp, 0, 1) : 0,
         vehicleSpeed: Number.isFinite(data.vehicleSpeed) ? clamp(data.vehicleSpeed, 0, 200) : 0,
         gear: Number.isInteger(data.gear) ? data.gear : -1,
         cameraFrontRear: Number.isFinite(data.cameraFrontRear) ? clamp(data.cameraFrontRear, -1, 1) : 0,
@@ -855,6 +859,8 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
     const revMatching = running && telemetry.revMatchThrottle > 0.04;
     const limiterCut = running && telemetry.limiterCut === true;
     const tcsCut = running ? (telemetry.tcsCut ?? 0) : 0;
+    const nosInjecting = running && telemetry.nosInjecting === true;
+    const rearLockChirp = fresh ? (telemetry.rearLockChirp ?? 0) : 0;
     const throttle = running ? Math.max(telemetry.throttle, telemetry.revMatchThrottle) : 0;
     const load = running ? telemetry.load : 0;
     const combustion = running ? Math.sqrt(telemetry.combustion) : 0;
@@ -1034,16 +1040,21 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       }
 
       // Finite-width blowdown wave softens digital Dirac buzz while keeping high-RPM harmonic clarity.
-      this.blowdownAttack = (this.blowdownAttack + pressure * 0.28) * this.blowdownRise;
-      this.blowdownEnvelope = (this.blowdownEnvelope + pressure * 0.28) * this.blowdownFall;
-      const finitePulse = 0.84 * pressure + crankBlowdown + 0.09 * (1 - 0.65 * brightness) * Math.max(0, this.blowdownEnvelope - this.blowdownAttack);
+      const bankAPressure = otherBankPulse ? 0 : pressure;
+      const bankBPressure = otherBankPulse ? pressure : 0;
+      this.blowdownAttack = (this.blowdownAttack + bankAPressure * 0.28) * this.blowdownRise;
+      this.blowdownEnvelope = (this.blowdownEnvelope + bankAPressure * 0.28) * this.blowdownFall;
+      this.otherBankBlowdownAttack = (this.otherBankBlowdownAttack + bankBPressure * 0.28) * this.blowdownRise;
+      this.otherBankBlowdownEnvelope = (this.otherBankBlowdownEnvelope + bankBPressure * 0.28) * this.blowdownFall;
+      const tailGain = 0.09 * (1 - 0.65 * brightness);
+      const bankATail = tailGain * Math.max(0, this.blowdownEnvelope - this.blowdownAttack);
+      const bankBTail = tailGain * Math.max(0, this.otherBankBlowdownEnvelope - this.otherBankBlowdownAttack);
+      const bankAInput = 0.84 * bankAPressure + (this.blowdownBank === 0 ? crankBlowdown : 0) + bankATail;
+      const bankBInput = 0.84 * bankBPressure + (this.blowdownBank === 1 ? crankBlowdown : 0) + bankBTail;
+      const finitePulse = bankAInput + bankBInput;
       const brapPulse = Math.max(0, rotaryAccent) * pressure * rotaryIdle;
       const idleBody = (this.rotaryIdleBody?.render(brapPulse) ?? 0) + 0.34 * (this.rotaryBark?.render(brapPulse) ?? 0);
-      const bankAInput = (otherBankPulse ? 0 : 0.84 * pressure) + (this.blowdownBank === 0 ? crankBlowdown : 0)
-        + (otherBankPulse ? 0 : 0.09 * (1 - 0.65 * brightness) * Math.max(0, this.blowdownEnvelope - this.blowdownAttack));
-      const bankBInput = (otherBankPulse ? 0.84 * pressure : 0) + (this.blowdownBank === 1 ? crankBlowdown : 0)
-        + (otherBankPulse ? 0.09 * (1 - 0.65 * brightness) * Math.max(0, this.blowdownEnvelope - this.blowdownAttack) : 0);
-      const bankASample = this.exhaust.render(this.otherBank ? bankAInput : finitePulse);
+      const bankASample = this.exhaust.render(bankAInput);
       const bankBSample = this.otherBank ? this.otherBank.render(bankBInput) : 0;
       const body = bankASample + bankBSample;
       const deeperBody = this.tripleCollector ? this.tripleCollector.render(finitePulse) * (0.22 + 0.28 * this.load) : 0;
@@ -1089,6 +1100,13 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       const mechanicalWhir = brightness * (0.0042 + 0.003 * this.load) * Math.sin(11 * mechAngle);
       const gearWhine = running && this.gearboxWhine ? this.gearboxWhine.render(vehicleSpeed, gear, this.load, this.shiftCut) : 0;
       const dryClutchRattle = running && gear >= 0 && this.dryClutch ? this.dryClutch.render(rpm, gear, this.shiftCut, this.throttle) : 0;
+      // High-pressure N2O nitrous solenoid jet hiss + unmuffled rear-tire downshift lockup chirp.
+      const nosHiss = nosInjecting ? (0.045 + 0.035 * Math.abs(turbulence)) * (0.65 + 0.35 * noise) : 0;
+      let tireChirp = 0;
+      if (rearLockChirp > 0.04) {
+        this.chirpAngle = ((this.chirpAngle ?? 0) + (1040 + 260 * rearLockChirp) / sampleRate) % 1;
+        tireChirp = rearLockChirp * 0.095 * (Math.sin(this.chirpAngle * REVOLUTION_RAD) + 0.35 * turbulence);
+      }
 
       // Gearbox-specific shift cut character: DCT retard bark, ASG actuator slam, QS crisp cut, or soft manual lift.
       const rawCut = clamp((this.shiftCut - 0.18) / 0.72, 0, 1);
@@ -1137,8 +1155,8 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       const release = (this.turbo?.render(turboRelease, noise, turbulence, voicing.turboFlutter) ?? 0) * frontGain;
       const spool = (this.turbo?.renderSpool(turboBoost, rpm, noise) ?? 0) * frontGain;
       const pipeReflections = (0.11 * this.reflectedPressure + 0.025 * this.groundReflection) * voicing.reflection * staccatoEnvelope;
-      const frontMechanical = (induction + mechanicalWhir + whine + gearWhine + dryClutchRattle) * frontGain;
-      const mix = 0.96 * exhaust + frontMechanical - pipeReflections + spool + 0.92 * idleBody * rearGain;
+      const frontMechanical = (induction + mechanicalWhir + whine + gearWhine + dryClutchRattle + nosHiss) * frontGain;
+      const mix = (nosInjecting ? 1.08 : 0.96) * exhaust + frontMechanical - pipeReflections + spool + 0.92 * idleBody * rearGain;
       this.dcMean += this.dcSmoothing * (mix - this.dcMean);
       this.filteredOutput += this.outputSmoothing * (mix - this.dcMean - this.filteredOutput);
       let normalized = this.filteredOutput / (1 + Math.abs(this.filteredOutput));
@@ -1154,8 +1172,8 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
         normalized += overflow > 0 ? direction * (knee + remaining * overflow / (remaining + overflow)) : extension;
       }
       if (afterfireDuck > 0) normalized *= 1 - 0.78 * afterfireDuck;
-      // Keep afterfire detonation, turbo blow-off/flutter, and supercharger surge chirp out of exhaust saturation.
-      const transient = afterfire + release + scChirp * frontGain + shiftTransient * rearGain;
+      // Keep afterfire detonation, turbo blow-off/flutter, supercharger surge chirp, and tire lockup chirp out of exhaust saturation.
+      const transient = afterfire + release + scChirp * frontGain + shiftTransient * rearGain + tireChirp;
       if (transient !== 0) {
         const direction = transient < 0 ? -1 : 1;
         const headroom = 0.985 - direction * normalized;

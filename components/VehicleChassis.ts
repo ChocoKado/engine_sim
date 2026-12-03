@@ -31,6 +31,7 @@ const MID_ENGINE_CAR_IDS = new Set([
   "ferrari-458-italia",
   "ferrari-f8-tributo",
   "mclaren-720s",
+  "bugatti-chiron",
 ]);
 
 const CLASSIC_90S_BIKE_IDS = new Set([
@@ -66,7 +67,7 @@ function resolveArchetype(vehicle: Vehicle): ChassisArchetype {
     return "hypercarProto";
   }
   if (vehicle.brand === "Porsche") return "porscheFastback";
-  if (vehicle.id.includes("gt-r")) return "gtrCoupe";
+  if (vehicle.id.includes("gtr") || vehicle.id.includes("gt-r")) return "gtrCoupe";
   if (vehicle.brand === "Dodge" || vehicle.id.includes("mustang")) return "muscleCoupe";
   if (MID_ENGINE_CAR_IDS.has(vehicle.id) && vehicle.id !== "honda-nsx-na1") return "wedgeSupercar";
   return "jdmStreamline";
@@ -90,6 +91,7 @@ function brandBodyColor(vehicle: Vehicle): number {
     case "Honda": return 0xd8222a;
     case "Ducati": return 0xd81b24;
     case "Aprilia": return 0x20242d;
+    case "Triumph": return 0x1f252d;
     case "Suzuki": return id.includes("hayabusa") ? 0xb86b28 : 0x1c68d1;
     case "BMW": return 0xdce6f2;
     case "Ferrari": return 0xd41920;
@@ -97,6 +99,8 @@ function brandBodyColor(vehicle: Vehicle): number {
     case "Williams": return 0x1d57c8;
     case "Porsche": return id.includes("gt3-rs") ? 0xd8dce2 : 0xb8c3ce;
     case "Nissan": return id.includes("r34") ? 0x1c54bd : 0xc6cfd8;
+    case "Subaru": return 0x1252c4;
+    case "Bugatti": return 0x16459b;
     case "Toyota": return id.includes("a80") ? 0xd6242b : 0xe5ebf2;
     case "Mazda": return 0xc92228;
     case "Lexus": return 0xeef2f7;
@@ -456,6 +460,14 @@ export function buildVehicleChassis(
   const povEyeLocal = new THREE.Vector3(0, unit * 1.5, 0);
   const povLookLocal = new THREE.Vector3(-unit * 8, unit * 1.1, 0);
   const chaseEyeLocal = new THREE.Vector3(unit * 5.2, unit * 1.8, 0);
+  let rainLamp: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial> | undefined;
+
+  function addRainLamp(x: number, y: number) {
+    const material = new THREE.MeshBasicMaterial({ color: 0x471015, toneMapped: false });
+    rainLamp = new THREE.Mesh(new THREE.BoxGeometry(unit * 0.07, unit * 0.12, unit * 0.10), material);
+    rainLamp.position.set(x, y, 0);
+    bodyShellGroup.add(rainLamp);
+  }
 
   if (isBike) {
     const isClassic = archetype === "classicBike";
@@ -803,9 +815,7 @@ export function buildVehicleChassis(
       rPlate.position.set(rearWingX, axleY + unit * 0.70, side * trackHalfZ * 0.77);
       bodyShellGroup.add(rPlate);
     }
-    const rainLamp = new THREE.Mesh(new THREE.BoxGeometry(unit * 0.07, unit * 0.12, unit * 0.09), taillightGlow);
-    rainLamp.position.set(rearWingX + unit * 0.10, groundY + unit * 0.32, 0);
-    bodyShellGroup.add(rainLamp);
+    addRainLamp(rearWingX + unit * 0.10, groundY + unit * 0.32);
 
     if (!isClassicF1) {
       const haloPillar = new THREE.Mesh(new THREE.CylinderGeometry(unit * 0.032, unit * 0.038, unit * 0.36, 10), darkCarbon);
@@ -1022,7 +1032,7 @@ export function buildVehicleChassis(
     }
 
     // Archetype-Specific Rear Wings (Swan-Neck GT3/Proto Wing vs Supra/RX-7 Curved Hoop Wing vs Ducktail).
-    const hasBigWing = isProto || /gt3|gt4|sto|svj|gt-r|type-r|720s/i.test(vehicle.id);
+    const hasBigWing = isProto || /gt3|gt4|sto|svj|gtr|gt-r|22b-sti|type-r|720s/i.test(vehicle.id);
     const hasHoopWing = /supra-a80|rx-7|nsx/i.test(vehicle.id);
     if (hasBigWing) {
       const wingY = axleY + unit * (isProto ? 1.04 : 1.06);
@@ -1094,7 +1104,34 @@ export function buildVehicleChassis(
       lightBar.position.set(tailX + unit * 0.01, axleY + unit * 0.38, 0);
       bodyShellGroup.add(lightBar);
     }
+    if (vehicle.kind === "endurance") addRainLamp(tailX + unit * 0.04, groundY + unit * 0.35);
   }
+
+  // The cooling fan and shroud are schematic at this scale.
+  const coolingFan = new THREE.Group();
+  const fanShroud = new THREE.Group();
+  const fanX = isBike ? engineBounds.min.x - unit * 0.16 : frontX + unit * 0.34;
+  const fanY = isBike ? engineCenter.y - unit * 0.06 : groundY + unit * 0.56;
+  const fanR = unit * (isBike ? 0.22 : 0.28);
+  fanShroud.position.set(fanX, fanY, 0);
+  const shroudRing = new THREE.Mesh(new THREE.TorusGeometry(fanR * 1.05, unit * 0.024, 8, 20), darkCarbon);
+  shroudRing.rotation.y = Math.PI / 2;
+  fanShroud.add(shroudRing, coolingFan);
+  const fanHub = new THREE.Mesh(new THREE.CylinderGeometry(fanR * 0.24, fanR * 0.24, unit * 0.05, 12), frameMetal);
+  fanHub.rotation.z = Math.PI / 2;
+  coolingFan.add(fanHub);
+  const bladeGeometry = new THREE.BoxGeometry(unit * 0.022, fanR * 0.78, fanR * 0.22);
+  for (let b = 0; b < 5; b += 1) {
+    const bladeHolder = new THREE.Group();
+    bladeHolder.rotation.x = (b * 2 * Math.PI) / 5;
+    const blade = new THREE.Mesh(bladeGeometry, alloyWheel);
+    blade.position.y = fanR * 0.54;
+    blade.rotation.y = 0.42;
+    bladeHolder.add(blade);
+    coolingFan.add(bladeHolder);
+  }
+  chassisStructural.add(fanShroud);
+  const rearTireLateral = rearSpinners.map(({ parent }) => parent?.position.z ?? 0);
 
   // Place wheeliePivot cleanly at the rear axle ground patch so motorcycle Power Wheelies pivot around the rear tire!
   wheeliePivot.position.set(rearX, groundY, 0);
@@ -1104,13 +1141,14 @@ export function buildVehicleChassis(
   const roadGroup = new THREE.Group();
   let roadTexture: THREE.CanvasTexture | null = null;
   let roadMesh: THREE.Mesh | null = null;
+  let roadMaterialRef: THREE.MeshStandardMaterial | null = null;
   if (!isOpponent) {
     roadTexture = createRoadTexture(false);
-    const roadMaterial = roadTexture
+    roadMaterialRef = roadTexture
       ? new THREE.MeshStandardMaterial({ map: roadTexture, roughness: 0.88, metalness: 0.06 })
       : new THREE.MeshStandardMaterial({ color: 0x1b2229, roughness: 0.9, metalness: 0.05 });
-    extraMaterials.push(roadMaterial);
-    roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(unit * 210, unit * 9.6), roadMaterial);
+    extraMaterials.push(roadMaterialRef);
+    roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(unit * 210, unit * 9.6), roadMaterialRef);
     roadMesh.rotation.x = -Math.PI / 2;
     roadMesh.position.set(0, groundY - unit * 0.01, 0);
     roadGroup.add(roadMesh);
@@ -1149,6 +1187,8 @@ export function buildVehicleChassis(
   let roadScroll = 0;
   let smokeTimer = 0;
   let nextPuffIndex = 0;
+  let rainLampPhase = 0;
+  let rainLampOn = false;
   let currentShellMode: VehicleShellMode = isOpponent ? "solid" : "xray";
 
   function applyShellMode(mode: VehicleShellMode) {
@@ -1293,7 +1333,33 @@ export function buildVehicleChassis(
         changed = true;
       }
 
+      const fanOmega = state.engineOn
+        ? (state.coolantTempC > 88 ? 46 : state.throttle > 0.2 ? 24 : 9)
+        : 0;
+      if (fanOmega > 0) {
+        coolingFan.rotation.x = (coolingFan.rotation.x + fanOmega * dt) % (2 * Math.PI);
+        changed = true;
+      }
+      if (rainLamp) {
+        rainLampPhase = state.wetSurface ? (rainLampPhase + 2 * dt) % 1 : 0;
+        const rainBlink = Boolean(state.wetSurface && rainLampPhase < 0.5);
+        if (rainLampOn !== rainBlink) {
+          rainLampOn = rainBlink;
+          rainLamp.material.color.setHex(rainLampOn ? 0xff1e24 : 0x471015);
+          changed = true;
+        }
+      }
+
       if (!isOpponent) {
+        if (roadMaterialRef) {
+          const targetRough = state.wetSurface ? 0.22 : 0.88;
+          const targetMetal = state.wetSurface ? 0.38 : 0.06;
+          if (Math.abs(roadMaterialRef.roughness - targetRough) > 0.01) {
+            roadMaterialRef.roughness = targetRough;
+            roadMaterialRef.metalness = targetMetal;
+            changed = true;
+          }
+        }
         if (viewMode === "flyby") {
           const nextX = -flybyLongitudinalM * sceneUnitsPerMeter * 0.38;
           if (Math.abs(vehicleMover.position.x - nextX) > 0.001) {
@@ -1312,29 +1378,33 @@ export function buildVehicleChassis(
           }
         }
 
-        // 2-Stroke Blue Smoke + Burnout Billowing White Tire Smoke + Wheelspin Smoke!
+        // 2-Stroke Blue Smoke + Burnout Billowing White Tire Smoke + Wheelspin Smoke + Wet-Road Rain Spray Mist!
         const twoStrokeSmoke = Boolean(vehicle.twoStroke) && state.engineOn
           ? 0.30 + 0.45 * state.throttle + (state.vehicleSpeed < 8 ? 0.25 : 0)
+          : 0;
+        const wetSpray = state.wetSurface && state.vehicleSpeed > 6
+          ? Math.min(0.85, (state.vehicleSpeed - 5) / 38)
           : 0;
         const tireSlipSmoke = state.burnoutActive
           ? 1.0
           : state.tireSlipRatio > 0.14
             ? Math.min(0.92, (state.tireSlipRatio - 0.10) * 1.6)
             : (state.engineOn && state.gear === 1 && state.throttle > 0.84 && state.vehicleSpeed > 0.5 && state.vehicleSpeed < 10 ? 0.55 : 0);
-        const emitStrength = Math.max(twoStrokeSmoke, tireSlipSmoke);
+        const isWetSpray = wetSpray > 0.1 && !state.burnoutActive;
+        const emitStrength = isWetSpray ? wetSpray : Math.max(twoStrokeSmoke, tireSlipSmoke);
         smokeTimer += dt;
-        const interval = state.burnoutActive ? 0.026 : 0.044;
+        const interval = state.burnoutActive ? 0.026 : wetSpray > 0.3 ? 0.034 : 0.044;
         if (emitStrength > 0.1 && smokeTimer >= interval && smokePuffs.length > 0) {
           smokeTimer = 0;
           const puff = smokePuffs[nextPuffIndex];
           nextPuffIndex = (nextPuffIndex + 1) % smokePuffs.length;
-          const fromTire = tireSlipSmoke >= twoStrokeSmoke;
+          const fromTire = isWetSpray || tireSlipSmoke >= twoStrokeSmoke;
           const origin = fromTire ? rearContactPatch : smokeOrigin;
           puff.age = 0;
-          puff.life = state.burnoutActive ? 0.85 : fromTire ? 0.58 : 0.46;
-          puff.baseScale = unit * (state.burnoutActive ? 0.68 : fromTire ? 0.48 : 0.26) * (0.75 + 0.45 * emitStrength);
-          puff.material.color.setHex(fromTire ? 0xf0f4f8 : 0xb5d4ff);
-          const sideSpread = fromTire && vehicle.kind ? (Math.random() < 0.5 ? -1 : 1) * unit * 1.05 : 0;
+          puff.life = state.burnoutActive ? 0.85 : isWetSpray ? 0.42 : fromTire ? 0.58 : 0.46;
+          puff.baseScale = unit * (state.burnoutActive ? 0.68 : isWetSpray ? 0.42 : fromTire ? 0.48 : 0.26) * (0.75 + 0.45 * emitStrength);
+          puff.material.color.setHex(isWetSpray ? 0x9fc4e6 : fromTire ? 0xf0f4f8 : 0xb5d4ff);
+          const sideSpread = fromTire ? rearTireLateral[Math.floor(Math.random() * rearTireLateral.length)] ?? 0 : 0;
           puff.sprite.position.set(
             vehicleMover.position.x + origin.x,
             origin.y + unit * 0.05,

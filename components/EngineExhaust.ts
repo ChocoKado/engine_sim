@@ -65,7 +65,7 @@ export function buildExhaust(vehicle: Vehicle, banks: readonly ExhaustPort[][], 
     depthWrite: false,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
-    uniforms: { strength: { value: 0 }, time: { value: 0 } },
+    uniforms: { strength: { value: 0 }, time: { value: 0 }, nosTint: { value: 0 } },
     vertexShader: `
       uniform float strength;
       uniform float time;
@@ -82,6 +82,7 @@ export function buildExhaust(vehicle: Vehicle, banks: readonly ExhaustPort[][], 
     fragmentShader: `
       uniform float strength;
       uniform float time;
+      uniform float nosTint;
       varying vec2 coords;
       void main() {
         float along = coords.y;
@@ -91,8 +92,10 @@ export function buildExhaust(vehicle: Vehicle, banks: readonly ExhaustPort[][], 
         vec3 nozzleBlue = mix(vec3(0.34, 0.68, 1.0), vec3(0.98, 0.95, 0.86), smoothstep(0.0, 0.20, along));
         vec3 midGold = mix(nozzleBlue, vec3(1.0, 0.76, 0.24), smoothstep(0.16, 0.52, along));
         vec3 outerOrange = mix(midGold, vec3(1.0, 0.24, 0.03), smoothstep(0.46, 0.92, along));
+        vec3 nosJet = mix(vec3(0.75, 0.98, 1.0), vec3(0.02, 0.68, 1.0), smoothstep(0.12, 0.85, along));
+        vec3 finalFlame = mix(outerOrange, nosJet, nosTint);
         float envelope = (1.0 - smoothstep(0.56, 1.0, along)) * tongues * shockRing;
-        gl_FragColor = vec4(outerOrange * (1.15 + 0.45 * strength), clamp(strength * 1.18 * envelope, 0.0, 1.0));
+        gl_FragColor = vec4(finalFlame * (1.15 + 0.45 * strength), clamp(strength * 1.18 * envelope, 0.0, 1.0));
       }
     `,
   });
@@ -101,7 +104,7 @@ export function buildExhaust(vehicle: Vehicle, banks: readonly ExhaustPort[][], 
     depthWrite: false,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
-    uniforms: { strength: { value: 0 }, time: { value: 0 } },
+    uniforms: { strength: { value: 0 }, time: { value: 0 }, nosTint: { value: 0 } },
     vertexShader: `
       varying vec2 coords;
       void main() {
@@ -112,11 +115,14 @@ export function buildExhaust(vehicle: Vehicle, banks: readonly ExhaustPort[][], 
     fragmentShader: `
       uniform float strength;
       uniform float time;
+      uniform float nosTint;
       varying vec2 coords;
       void main() {
         float along = coords.y;
         float diamond = 0.80 + 0.20 * cos(30.0 * along - 72.0 * time);
-        vec3 coreColor = mix(vec3(0.62, 0.86, 1.0), vec3(1.0, 0.93, 0.68), smoothstep(0.05, 0.65, along));
+        vec3 warmCore = mix(vec3(0.62, 0.86, 1.0), vec3(1.0, 0.93, 0.68), smoothstep(0.05, 0.65, along));
+        vec3 nosCore = mix(vec3(0.88, 1.0, 1.0), vec3(0.10, 0.90, 1.0), smoothstep(0.08, 0.72, along));
+        vec3 coreColor = mix(warmCore, nosCore, nosTint);
         float alpha = (1.0 - smoothstep(0.35, 1.0, along)) * diamond;
         gl_FragColor = vec4(coreColor * 1.3, clamp(strength * 1.35 * alpha, 0.0, 1.0));
       }
@@ -152,10 +158,12 @@ export function buildExhaust(vehicle: Vehicle, banks: readonly ExhaustPort[][], 
   const allPorts = banks.flat();
   const endOfHead = Math.max(...allPorts.map(({ point }) => point.x));
   const turbineCount = vehicle.turbocharger ? vehicle.turbocharger.turbineCount ?? 1 : 0;
-  const halfway = Math.ceil(allPorts.length / 2);
-  const groups = turbineCount === 1 ? [allPorts]
-    : turbineCount === 2 && banks.length === 1 ? [allPorts.slice(0, halfway), allPorts.slice(halfway)]
-    : banks;
+  const groupsPerBank = turbineCount > banks.length && turbineCount % banks.length === 0 ? turbineCount / banks.length : 1;
+  const groups = turbineCount === 1 ? [allPorts] : banks.flatMap((ports) => {
+    if (groupsPerBank === 1) return [ports];
+    const portsPerGroup = Math.ceil(ports.length / groupsPerBank);
+    return Array.from({ length: groupsPerBank }, (_, index) => ports.slice(index * portsPerGroup, (index + 1) * portsPerGroup));
+  });
 
   for (const [index, ports] of groups.entries()) {
     if (!ports.length) continue;
@@ -163,8 +171,10 @@ export function buildExhaust(vehicle: Vehicle, banks: readonly ExhaustPort[][], 
     for (const { point } of ports) average.add(point);
     average.divideScalar(ports.length);
     const side = Math.sign(average.z) || 1;
-    const stacked = banks.length === 1 && groups.length === 2;
-    const merge = new THREE.Vector3(endOfHead + scale * (0.16 + 0.25 * index), average.y - scale * (stacked ? 0.5 + index * 0.43 : 0.54),
+    const branch = index % groupsPerBank;
+    const offsetX = groupsPerBank > 1 ? branch : index;
+    const offsetY = groupsPerBank > 1 ? 0.5 + branch * 0.43 : 0.54;
+    const merge = new THREE.Vector3(endOfHead + scale * (0.16 + 0.25 * offsetX), average.y - scale * offsetY,
       average.z + side * scale * (turbineCount === 1 && banks.length === 2 ? 0.35 : 0.55));
     for (const { point, outward } of ports) {
       const stub = point.clone().addScaledVector(outward, 0.22 * scale);
@@ -263,22 +273,27 @@ export function buildExhaust(vehicle: Vehicle, banks: readonly ExhaustPort[][], 
     group.add(flashLight);
   }
 
-  function applyFlame(strength: number, timeSeconds: number) {
+  function applyFlame(strength: number, timeSeconds: number, nosInjecting = false) {
     const visible = strength > 0.015;
     const clamped = Math.min(1, 1.35 * strength);
+    const nosTint = nosInjecting ? 0.92 : 0;
     outerFlameMaterial.uniforms.strength.value = clamped;
     outerFlameMaterial.uniforms.time.value = timeSeconds % 40;
+    outerFlameMaterial.uniforms.nosTint.value = nosTint;
     coreFlameMaterial.uniforms.strength.value = Math.min(1, 1.55 * strength);
     coreFlameMaterial.uniforms.time.value = timeSeconds % 40;
-    muzzleGlowMaterial.opacity = visible ? Math.min(0.62, 0.14 + 0.56 * strength) : 0;
-    const lengthScale = 0.62 + strength * 1.28;
+    coreFlameMaterial.uniforms.nosTint.value = nosTint;
+    muzzleGlowMaterial.color.setHex(nosInjecting ? 0x1ee8ff : 0xff9d42);
+    muzzleGlowMaterial.opacity = visible ? Math.min(0.68, 0.16 + 0.56 * strength) : 0;
+    const lengthScale = (nosInjecting ? 0.88 : 0.62) + strength * 1.28;
     const radialScale = 0.72 + strength * 0.88;
     for (const flame of flames) {
       flame.visible = visible;
       flame.scale.set(lengthScale, radialScale, radialScale);
     }
     for (const light of flashLights) {
-      light.intensity = visible ? 3.8 * strength : 0;
+      light.color.setHex(nosInjecting ? 0x00d8ff : 0xff7d2b);
+      light.intensity = visible ? 4.2 * strength : 0;
     }
   }
 

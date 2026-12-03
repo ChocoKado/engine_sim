@@ -1,16 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { Vehicle } from "../data/vehicles";
 import {
   ALL_TERRESTRIAL_OPPONENTS,
+  OPPONENT_REACTION_SECONDS,
+  opponentElapsedSeconds,
   pickDefaultOpponent,
   sampleOpponentAtTime,
   simulateOpponentDragRun,
 } from "../lib/drag-race";
 import type { CatalogOpponent } from "../lib/drag-race";
 import type { PerformanceTimer } from "../lib/simulation";
+import { computePerformanceRating } from "../lib/vehicle-builds";
 
 const CATEGORY_OPTIONS: readonly { value: CatalogOpponent["category"]; label: string }[] = [
   { value: "motorcycle", label: "機車" },
@@ -19,20 +22,61 @@ const CATEGORY_OPTIONS: readonly { value: CatalogOpponent["category"]; label: st
   { value: "endurance", label: "耐力賽" },
 ];
 
+type TreeStage = "idle" | "prestage" | "stage" | "amber1" | "amber2" | "amber3" | "green" | "foul";
+
 export function DragRacePanel({
   vehicle,
   perfTimer,
   currentSpeedKmh,
+  wetSurface,
+  nosTier,
+  onPrepareRace,
+  readLaunchTimestamp,
+  onOpponentStartChange,
   onOpponentChange,
 }: {
   vehicle: Vehicle;
   perfTimer: PerformanceTimer;
   currentSpeedKmh: number;
+  wetSurface: boolean;
+  nosTier: Parameters<typeof computePerformanceRating>[1];
+  onPrepareRace: () => boolean;
+  readLaunchTimestamp: () => number | null;
+  onOpponentStartChange: (timestamp: number | null | undefined) => void;
   onOpponentChange?: (opponent: Vehicle) => void;
 }) {
   const defaultOpponent = useMemo(() => pickDefaultOpponent(vehicle), [vehicle]);
   const [opponentId, setOpponentId] = useState<string>(defaultOpponent.id);
   const [customLocked, setCustomLocked] = useState(false);
+
+  const [treeStage, setTreeStage] = useState<TreeStage>("idle");
+  const [reactionTimeS, setReactionTimeS] = useState<number | null>(null);
+  const [treeMessage, setTreeMessage] = useState<string | null>(null);
+  const greenTimestampRef = useRef<number | null>(null);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  function clearTreeTimers() {
+    for (const id of timersRef.current) clearTimeout(id);
+    timersRef.current = [];
+  }
+
+  useEffect(() => {
+    function cancelHiddenRace() {
+      if (!document.hidden) return;
+      clearTreeTimers();
+      greenTimestampRef.current = null;
+      setTreeStage("idle");
+      setReactionTimeS(null);
+      setTreeMessage(null);
+      onOpponentStartChange(undefined);
+    }
+    document.addEventListener("visibilitychange", cancelHiddenRace);
+    return () => {
+      document.removeEventListener("visibilitychange", cancelHiddenRace);
+      clearTreeTimers();
+      onOpponentStartChange(undefined);
+    };
+  }, [onOpponentStartChange]);
 
   useEffect(() => {
     if (!customLocked) {
@@ -46,44 +90,103 @@ export function DragRacePanel({
       ?? ALL_TERRESTRIAL_OPPONENTS[0],
     [defaultOpponent.id, opponentId],
   );
-
-  useEffect(() => {
-    onOpponentChange?.(opponentEntry.vehicle);
-  }, [onOpponentChange, opponentEntry.vehicle]);
   const [categoryFilter, setCategoryFilter] = useState<CatalogOpponent["category"]>(opponentEntry.category);
 
   useEffect(() => {
     setCategoryFilter(opponentEntry.category);
   }, [opponentEntry.category]);
 
+  useEffect(() => {
+    onOpponentChange?.(opponentEntry.vehicle);
+  }, [onOpponentChange, opponentEntry.vehicle]);
+
+  useEffect(() => {
+    if (treeStage === "idle" || treeStage === "foul" || reactionTimeS !== null) return;
+    const launchAtMs = readLaunchTimestamp();
+    if (launchAtMs === null) return;
+    const greenAtMs = greenTimestampRef.current;
+    if (greenAtMs === null || launchAtMs < greenAtMs) {
+      clearTreeTimers();
+      setTreeStage("foul");
+      onOpponentStartChange(null);
+      setTreeMessage("搶跑犯規，煞停後可重新排位。");
+      return;
+    }
+    const rt = (launchAtMs - greenAtMs) / 1000;
+    setReactionTimeS(rt);
+    setTreeMessage(rt < 0.18 ? `完美起跑 RT ${rt.toFixed(3)} s` : `起跑反應 RT ${rt.toFixed(3)} s`);
+  }, [currentSpeedKmh, perfTimer, onOpponentStartChange, reactionTimeS, readLaunchTimestamp, treeStage]);
+
+  function startChristmasTree() {
+    if (!onPrepareRace()) {
+      setTreeMessage("請先煞停並結束錄製、重播或 AI 刷圈，再重新排位。");
+      return;
+    }
+    clearTreeTimers();
+    setReactionTimeS(null);
+    greenTimestampRef.current = null;
+    onOpponentStartChange(null);
+    setTreeStage("prestage");
+    setTreeMessage("⚪ PRE-STAGE 進入起跑線… 可按住「彈射起步 LC＋煞車＋油門」預建增壓！");
+
+    timersRef.current.push(
+      setTimeout(() => {
+        setTreeStage("stage");
+        setTreeMessage("⚪⚪ STAGE 就位完畢 — 準備看黃燈倒數！");
+      }, 450),
+      setTimeout(() => setTreeStage("amber1"), 1050),
+      setTimeout(() => setTreeStage("amber2"), 1450),
+      setTimeout(() => setTreeStage("amber3"), 1850),
+      setTimeout(() => {
+        const now = performance.now();
+        greenTimestampRef.current = now;
+        onOpponentStartChange(now);
+        setTreeStage("green");
+        setTreeMessage("🟢 GREEN LIGHT!! 放開煞車全油門彈射！！");
+      }, 2250),
+    );
+  }
+
   const categoryVehicles = useMemo(
-    () => ALL_TERRESTRIAL_OPPONENTS.filter((entry) => entry.category === categoryFilter),
-    [categoryFilter],
+    () => ALL_TERRESTRIAL_OPPONENTS.filter((entry) => entry.category === categoryFilter && entry.vehicle.id !== vehicle.id),
+    [categoryFilter, vehicle.id],
   );
 
   const opponentRun = useMemo(
-    () => simulateOpponentDragRun(opponentEntry.vehicle),
-    [opponentEntry.vehicle],
+    () => simulateOpponentDragRun(opponentEntry.vehicle, wetSurface),
+    [opponentEntry.vehicle, wetSurface],
   );
+  const selfRating = computePerformanceRating(vehicle, nosTier);
+  const oppRating = computePerformanceRating(opponentEntry.vehicle);
 
   const userFinished = perfTimer.quarterMileSeconds !== null;
-  const activeElapsed = userFinished ? perfTimer.quarterMileSeconds! : perfTimer.elapsedSeconds;
-  const liveOpponent = sampleOpponentAtTime(opponentRun, activeElapsed);
+  const greenAtMs = treeStage === "idle" ? undefined : treeStage === "green" ? greenTimestampRef.current : null;
+  const effectiveOppElapsed = opponentElapsedSeconds(perfTimer, greenAtMs, typeof performance === "undefined" ? 0 : performance.now());
+  const liveOpponent = sampleOpponentAtTime(opponentRun, effectiveOppElapsed);
   const userDistM = userFinished ? 400 : Math.min(400, perfTimer.distanceM);
   const oppDistM = liveOpponent.distanceM;
   const gapM = userDistM - oppDistM;
 
   const bothHaveQuarter = perfTimer.quarterMileSeconds !== null && opponentRun.quarterMileSeconds !== null;
-  const timeDelta = bothHaveQuarter ? perfTimer.quarterMileSeconds! - opponentRun.quarterMileSeconds! : null;
+  const totalUserQuarter = bothHaveQuarter ? perfTimer.quarterMileSeconds! + (reactionTimeS ?? 0) : null;
+  const totalOppQuarter = bothHaveQuarter ? opponentRun.quarterMileSeconds! + (reactionTimeS !== null ? OPPONENT_REACTION_SECONDS : 0) : null;
+  const timeDelta = totalUserQuarter !== null && totalOppQuarter !== null ? totalUserQuarter - totalOppQuarter : null;
 
   return (
-    <div className="drag-race-panel" role="region" aria-label="0–400 公尺直線加速對手 PK">
+    <div className="drag-race-panel" role="region" aria-label="0–400 公尺直線加速聖誕樹 PK">
       <div className="drag-race-header">
         <div>
-          <strong>0–400 m 直線加速 PK</strong>
-          <span className="drag-race-sub">對手採同一 120 Hz 物理引擎彈射全油門測試</span>
+          <strong>🏁 0–400 m DRAG STRIP 直線加速賽</strong>
+          <span className="drag-race-sub">支援聖誕樹倒數起跑（RT 反應時間判定）與 3D 雙車道並排對決</span>
         </div>
         <div className="drag-opponent-Pickers">
+          <button
+            type="button"
+            className="mode-button pcr-stage-btn"
+            onClick={startChristmasTree}
+          >
+            🚦 聖誕樹起跑
+          </button>
           <select
             aria-label="對手分類"
             value={categoryFilter}
@@ -132,13 +235,33 @@ export function DragRacePanel({
         </div>
       </div>
 
+      {/* Pixel Car Racer Classic Drag Strip Christmas Tree */}
+      <div className="christmas-tree-bar" data-stage={treeStage}>
+        <div className="tree-bulbs" aria-label="起跑聖誕樹燈號">
+          <span className="tree-bulb tree-white" data-on={treeStage !== "idle" || undefined} title="PRE-STAGE">PRE</span>
+          <span className="tree-bulb tree-white" data-on={["stage", "amber1", "amber2", "amber3", "green", "foul"].includes(treeStage) || undefined} title="STAGE">STG</span>
+          <span className="tree-bulb tree-amber" data-on={["amber1", "amber2", "amber3"].includes(treeStage) || undefined}>1</span>
+          <span className="tree-bulb tree-amber" data-on={["amber2", "amber3"].includes(treeStage) || undefined}>2</span>
+          <span className="tree-bulb tree-amber" data-on={treeStage === "amber3" || undefined}>3</span>
+          <span className="tree-bulb tree-green" data-on={treeStage === "green" || undefined}>GO</span>
+          <span className="tree-bulb tree-red" data-on={treeStage === "foul" || undefined}>FOUL</span>
+        </div>
+        <span className="tree-callout" role="status">
+          {treeMessage ?? "點選「🚦 聖誕樹起跑」體驗 0.4s 黃燈倒數與 RT 反應時間對決！"}
+        </span>
+      </div>
+
       <div className="drag-lanes">
         <div className="drag-lane" data-player="self">
           <div className="drag-lane-meta">
-            <span>你 · <strong>{vehicle.name}</strong></span>
+            <span>
+              <em className={`pi-mini pi-tier-${selfRating.tier.toLowerCase()}`}>{selfRating.tier}{selfRating.score}</em>{" "}
+              你 · <strong>{vehicle.name}</strong>
+              {reactionTimeS !== null ? ` (RT ${reactionTimeS.toFixed(3)}s)` : ""}
+            </span>
             <span>
               {userFinished
-                ? `${perfTimer.quarterMileSeconds!.toFixed(2)} s @ ${Math.round(perfTimer.quarterMileSpeedKmh ?? currentSpeedKmh)} km/h`
+                ? `ET ${perfTimer.quarterMileSeconds!.toFixed(2)} s @ ${Math.round(perfTimer.quarterMileSpeedKmh ?? currentSpeedKmh)} km/h`
                 : `${userDistM.toFixed(0)} m · ${Math.round(currentSpeedKmh)} km/h`}
             </span>
           </div>
@@ -149,10 +272,13 @@ export function DragRacePanel({
 
         <div className="drag-lane" data-player="opponent">
           <div className="drag-lane-meta">
-            <span>對手 · <strong>{opponentEntry.vehicle.name}</strong></span>
+            <span>
+              <em className={`pi-mini pi-tier-${oppRating.tier.toLowerCase()}`}>{oppRating.tier}{oppRating.score}</em>{" "}
+              對手 · <strong>{opponentEntry.vehicle.name}</strong>
+            </span>
             <span>
               {opponentRun.quarterMileSeconds !== null && (liveOpponent.finished || userFinished)
-                ? `基準 ${opponentRun.quarterMileSeconds.toFixed(2)} s @ ${Math.round(opponentRun.quarterMileSpeedKmh ?? 0)} km/h`
+                ? `ET ${opponentRun.quarterMileSeconds.toFixed(2)} s @ ${Math.round(opponentRun.quarterMileSpeedKmh ?? 0)} km/h`
                 : `${oppDistM.toFixed(0)} m · ${Math.round(liveOpponent.speedKmh)} km/h`}
             </span>
           </div>
@@ -163,21 +289,25 @@ export function DragRacePanel({
       </div>
 
       <div className="drag-status-bar">
-        {timeDelta !== null ? (
+        {treeStage === "foul" ? (
+          <strong className="drag-verdict" data-win="false">
+            🔴 搶跑犯規失格 (JUMP START FOUL)！請煞停重按聖誕樹起跑。
+          </strong>
+        ) : timeDelta !== null ? (
           <strong className="drag-verdict" data-win={timeDelta <= 0 ? "true" : "false"}>
             {timeDelta < -0.005
-              ? `衝線勝出！領先 ${Math.abs(timeDelta).toFixed(2)} s`
+              ? `🏆 WINNER 衝線勝出！領先 ${Math.abs(timeDelta).toFixed(3)} s`
               : timeDelta > 0.005
-                ? `衝線落後 +${timeDelta.toFixed(2)} s（試試彈射起步 LC 與最佳換檔點！）`
-                : "平手 Photo Finish！"}
+                ? `惜敗 +${timeDelta.toFixed(3)} s — 去「🔧 改裝工坊」調密齒比／大渦輪／NOS 再戰！`
+                : "⚡ PHOTO FINISH 平手！"}
           </strong>
         ) : perfTimer.running || userDistM > 0.5 ? (
           <strong className="drag-verdict" data-win={gapM >= 0 ? "true" : "false"}>
-            {gapM >= 0 ? `目前領先 +${gapM.toFixed(1)} m` : `目前落後 ${gapM.toFixed(1)} m`}
+            {gapM >= 0 ? `🔥 領先 +${gapM.toFixed(1)} m` : `追趕中 ${gapM.toFixed(1)} m`}
           </strong>
         ) : (
           <span className="drag-hint">
-            煞停歸零後入 1 檔全油門起步即自動同步開跑（對手 0–100：{opponentRun.zeroTo100Seconds?.toFixed(2) ?? "—"} s ／ 0–400m：{opponentRun.quarterMileSeconds?.toFixed(2) ?? "—"} s）
+            對手實力 — 0–100：{opponentRun.zeroTo100Seconds?.toFixed(2) ?? "—"} s ／ 0–400m：{opponentRun.quarterMileSeconds?.toFixed(2) ?? "—"} s
           </span>
         )}
       </div>

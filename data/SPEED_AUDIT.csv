@@ -52,7 +52,7 @@ ducati-panigale-v4-r,motorcycle,Ducati,Panigale V4 R,2026 歐規,unknown,318.5,3
 ducati-panigale-v4-lamborghini,motorcycle,Ducati,Panigale V4 Lamborghini,2026 歐規・限量,unknown,314.3,314.3,6,14387,,unknown,unknown,,,https://www.ducati.com/ww/en/bikes/panigale/panigale-v4-lamborghini
 ducati-panigale-v4-marquez,motorcycle,Ducati,Panigale V4 Márquez,2026 歐規・冠軍紀念,unknown,314.3,314.3,6,14386,,unknown,unknown,,,https://www.ducati.com/gb/en/bikes/panigale/panigale-v4-marquez-2025-world-champion-replica
 ducati-916,motorcycle,Ducati,916,1994 歐規・經典,unknown,253.1,253.1,6,9073,,unknown,unknown,,,https://www.ducati.com/us/en/heritage/bikes/916
-ducati-1199-panigale,motorcycle,Ducati,1199 Panigale ’12,2012 歐規・Superquadro,unknown,309.5,309.5,6,11245,,unknown,unknown,,,https://www.ducati.com/ww/en/heritage/models/1199-superleggera
+ducati-1199-panigale,motorcycle,Ducati,1199 Panigale ’12,2012 歐規・Superquadro,unknown,307.4,307.4,6,11146,,unknown,unknown,,,https://mediahouse.ducati.com/ducati-unveil-innovative-1199-panigale-superbike-and-present-exciting-2012-range/?lang=oci
 suzuki-gsxr125,motorcycle,Suzuki,GSX-R125,2025 歐規,unknown,128.0,128.0,6,11053,,unknown,unknown,,,https://www.globalsuzuki.com/motorcycle/smgs/products/2025gsx-r125/
 suzuki-gsxr150,motorcycle,Suzuki,GSX-R150,印尼版,unknown,136.8,136.8,6,11814,,unknown,unknown,,,https://www.suzuki.co.id/motorcycle/gsx-r150
 suzuki-gixxer-sf,motorcycle,Suzuki,GIXXER SF,2026 印度版・155 cc,unknown,119.8,119.8,5,8966,,unknown,unknown,,,https://www.suzukimotorcycle.co.in/product-details/gixxer-sf
@@ -82,13 +82,14 @@ honda-cbr1000rr-r-sp,motorcycle,Honda,CBR1000RR-R SP,2024 日規・Fireblade,unk
 honda-cbr250rr-mc22,motorcycle,Honda,CBR250RR ’90,1990 日規・MC22,unknown,189.1,189.1,6,16122,,unknown,unknown,,,https://www.honda.co.jp/factbook/motor/CBR250RR/19900300/011.html
 honda-vfr750r-rc30,motorcycle,Honda,VFR750R ’87,1987 日規・RC30,unknown,217.9,217.9,6,10567,,unknown,unknown,,,https://www.honda.co.jp/motorcycle-refresh-plan/pdf/VFR750R-RC30.pdf
 honda-cbr900rr,motorcycle,Honda,CBR900RR ’92,1992 歐規・初代,unknown,256.1,254.3,5,9489,,unknown,unknown,,,https://global.honda/en/CBR/history/stories/1992/
-honda-vtr1000sp1,motorcycle,Honda,VTR1000SP-1 ’00,2000 歐規・SC45,unknown,267.0,267.0,6,9160,,unknown,unknown,,,https://global.honda/jp/news/2000/20000927-cb1300.html
+honda-vtr1000sp1,motorcycle,Honda,VTR1000SP-1 ’00,2000 歐規・SC45,unknown,267.0,267.0,6,9160,,unknown,unknown,,,https://hondaclassic.hondaitalia.com/wp-content/download/VTR1000SP_PARTS_CATALOGUE.pdf
 honda-nsr250r-mc28,motorcycle,Honda,NSR250R SE ’94,1994 日規 MC28・二行程,180,178.3,178.3,6,11488,178.3,unknown,unknown,,,https://www.honda.co.jp/factbook/motor/NSR250R/19931000/
 bmw-g310rr,motorcycle,BMW,G 310 RR,印度版・Sport,unknown,156.0,156.0,6,10699,,unknown,unknown,,,https://www.bmw-motorrad.in/en/models/sport/g310rr/technicaldata.html
 bmw-f450rr,motorcycle,BMW,F 450 RR,2027 德規・上市前預覽,unknown,178.1,178.1,6,9575,,unknown,unknown,,,https://www.bmw-motorrad.de/de/models/sport/f450rr/technicaldata.html
 bmw-s1000rr,motorcycle,BMW,S 1000 RR,2025 歐規,unknown,303.0,303.0,6,14293,,303,manufacturer claim,2025 EU technical data,https://www.press.bmwgroup.com/switzerland/article/attachment/T0446040DE/624096,https://www.press.bmwgroup.com/switzerland/article/attachment/T0446040DE/624096
 bmw-m1000rr,motorcycle,BMW,M 1000 RR,2025 歐規,unknown,314.1,314.1,6,14362,,314,manufacturer claim,2025 EU technical data,https://www.press.bmwgroup.com/switzerland/article/attachment/T0446040DE/624096,https://www.press.bmwgroup.com/switzerland/article/attachment/T0446040DE/624096
 bmw-s1000rr-2009,motorcycle,BMW,S 1000 RR ’09,2009 歐規・初代,unknown,301.1,301.1,6,13586,,unknown,unknown,,,https://www.press.bmwgroup.com/global/article/detail/T0119114EN/the-new-bmw-s-1000-rr
+triumph-daytona-moto2-765,motorcycle,Triumph,Daytona Moto2 765,2020 歐規限量版,unknown,260.5,260.5,6,13281,,unknown,unknown,,,https://triumph-mediakits.com/en/all-motorcycles/roadsters/2020-daytona-moto2%E2%84%A2-765-limited-edition.html
 toyota-gr86,car,Toyota,GR86,2025 日規 RZ・6MT,unknown,229.4,229.4,6,6254,,unknown,unknown,,,https://toyota.jp/pages/contents/request/webcatalog/86/gr86_main_202507.pdf
 honda-civic-type-r,car,Honda,Civic Type R,2027 美規 FL5・6MT,unknown,269.5,269.5,6,6461,,unknown,unknown,,,https://automobiles.honda.com/civic-type-r/specs-features-trim-comparison
 toyota-gr-supra,car,Toyota,GR Supra,2025 北美 3.0・6MT,249,248.7,248.7,6,5869,289.4,249,manufacturer governor,North America 3.0 6MT 155 mph limit,https://www.toyota.com/content/dam/toyota/brochures/pdf/2025/grsupra_ebrochure.pdf,https://www.toyota.com/content/dam/toyota/brochures/pdf/2025/grsupra_ebrochure.pdf
@@ -109,11 +110,13 @@ dodge-viper,car,Dodge,Viper SRT,2017 美規標準版・6MT,unknown,334.4,334.4,6
 mercedes-sls-amg,car,Mercedes-AMG,SLS AMG Coupé,2010 C197・7DCT,317,316.6,316.6,7,6564,329.6,unknown,unknown,,,https://www.ausmotive.com/downloads/Mercedes-Benz/SLS-AMG-Press-kit-July2010.pdf
 lamborghini-gallardo-lp560,car,Lamborghini,Gallardo LP 560-4,2009 Coupé・6MT,unknown,324.8,324.8,5,7668,,unknown,unknown,,,https://www.lamborghini.com/en-en/history/gallardo-lp-560-4-coupe
 ferrari-812-superfast,car,Ferrari,812 Superfast,2017 歐規・7DCT,unknown,360.3,360.3,7,8257,,unknown,unknown,,,https://cdn.ferrari.com/cms/network/media/pdf/cs_ferrari_812_superfast_gbr.pdf
-honda-integra-type-r-dc2,car,Honda,Integra Type R DC2,1998 日規 98 Spec・5MT,180,179.8,179.8,4,7971,245.1,unknown,unknown,,,https://www.honda.co.jp/factbook/auto/INTEGRA/19950824/
-nissan-gtr-r35,car,Nissan,GT-R R35,2017 日規 Pure・6DCT,unknown,304.2,304.2,6,6929,,315,manufacturer claim,R35 570 PS European press specification,https://global.nissannews.com/en/releases/2017-nissan-gt-r-makes-world-debut-at-new-york-international-auto-show,https://global.nissannews.com/en/releases/2017-nissan-gt-r-makes-world-debut-at-new-york-international-auto-show
+honda-integra-type-r-dc2,car,Honda,Integra Type R DC2,1998 日規 98 Spec・5MT,180,179.8,179.8,4,7971,245.1,unknown,unknown,,,https://global.honda/jp/news/1998/4980129-1.html
+nissan-gtr-r35,car,Nissan,GT-R R35,2017 日規 Pure・6DCT,unknown,304.2,304.2,6,6929,,unknown,unknown,,,https://www3.nissan.co.jp/content/dam/Nissan/jp/vehicles/gt-r/1711/specification/pdf/gt-r_2017_specification.pdf
 lexus-lfa,car,Lexus,LFA,2010 日規・6ASG,unknown,336.1,336.1,6,9021,,325,manufacturer claim,factory rated maximum speed,https://www.toyota.co.jp/jpn/company/history/75years/vehicle_lineage/car/id60016301/,https://www.toyota.co.jp/jpn/company/history/75years/vehicle_lineage/car/id60016301/
 dodge-challenger-hellcat,car,Dodge,Challenger SRT Hellcat,2016 美規・6MT,unknown,308.5,308.5,6,4585,,unknown,unknown,,,https://s3.amazonaws.com/chryslermedia.iconicweb.com/mediasite/specs/2016_DG_Challenger_SP.pdf
 porsche-carrera-gt,car,Porsche,Carrera GT,2004 歐規 Type 980・6MT,unknown,320.2,320.2,6,8367,,330,manufacturer claim,factory rated maximum speed,https://newsroom.porsche.com/en/2020/history/porsche-carrera-gt-20-years-anniversary-paris-22455.html,https://newsroom.porsche.com/en/2020/history/porsche-carrera-gt-20-years-anniversary-paris-22455.html
+subaru-impreza-22b-sti,car,Subaru,Impreza 22B-STi,1998 日規 GC8改・5MT,180,179.8,179.8,5,5678,247.0,unknown,unknown,,,https://www.subaru.co.jp/news/archives/98_1_3/3_16_1.html
+bugatti-chiron,car,Bugatti,Chiron,2016 歐規・7DCT・Top Speed,420,419.6,419.6,7,6771,420.3,420,manufacturer governor,Top Speed Key 420 km/h (regular modes 380 km/h),https://newsroom.bugatti.com/en/press-releases/geneva-international-motor-show-2016,https://newsroom.bugatti.com/en/press-releases/geneva-international-motor-show-2016
 toyota-supra-a80,car,Toyota,Supra A80,1993 日規 RZ・6MT,180,179.8,179.8,5,4838,263.6,unknown,unknown,,,https://toyota.jp/ucar/catalog/brand-TOYOTA/car-SUPRA/199305/1000910/
 ferrari-312t,formula1,Ferrari,312 T,1975 賽季,unknown,287.9,287.9,5,11896,,unknown,unknown,,,https://www.ferrari.com/en-CA/formula1/312-t
 mclaren-mp4-4,formula1,McLaren,MP4/4,1988 賽季,unknown,317.9,317.9,6,12081,,unknown,unknown,,,https://global.honda/en/F1/machine/1988_McLarenHondaMP44/

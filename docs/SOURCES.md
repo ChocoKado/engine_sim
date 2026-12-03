@@ -428,11 +428,11 @@ GR Supra 車型基準採較柔和的卸壓聲。選「進氣・渦輪顫振」�
 - **操作錄製與同軌重播（M24）**：`lib/telemetry-recorder.ts` 以 120 Hz 固定步長記錄起始狀態、踏板開度與換檔指令，可切換不同排氣／進氣音色做完全同軌重播，並匯出 CSV 與 JSON。
 - **Yamaha YZF-R15／R15M／R125 VVA 切換轉速**：依 [Yamaha Motor 日規 YZF-R15 官方技術特點](https://www.yamaha-motor.co.jp/mc/lineup/yzf-r15/feature.html)，VVA 吸氣側高低速凸輪於 `7,000–7,400 r/min` 切換；模型取 `7,400 RPM` 為高揚程凸輪接合門檻，同步驅動儀表指示、3D 進氣汽門揚程與高轉進氣共鳴音色。
 - **M26 新增六款完整規格車型**：
-  - **Ducati 1199 Panigale ’12**：1,198 cc Superquadro 90° V2（`112 × 60.8 mm`），195 hp／10,750 RPM、132 Nm／9,000 RPM，初級 `1.77`、終傳 `39/15`、六檔 `37/15..23/24`，裝備重量 188 kg。[Ducati Heritage](https://www.ducati.com/ww/en/heritage/models/1199-superleggera)
+  - **Ducati 1199 Panigale ’12**：1,198 cc Superquadro 90° V2（`112 × 60.8 mm`），143 kW（約 195 PS）／10,750 RPM、132 Nm／9,000 RPM，初級 `53/30`、終傳 `39/15`、六檔 `37/15..23/24`，裝備重量 188 kg、手冊最大轉速 11,300 RPM。模型斷油點 11,500 RPM 為近似。[Ducati 2012 發表資料](https://mediahouse.ducati.com/ducati-unveil-innovative-1199-panigale-superbike-and-present-exciting-2012-range/?lang=oci) · [原廠車主手冊存本](https://manuals.plus/m/4f30834e0fb4f96bc51850dd5b0fb19c4037416b8899f61beb13c00425fccf05)
   - **Suzuki GSX-R1000 ’05（K5）**：998.6 cc 直列四缸（`73.4 × 59.0 mm`），178 PS／11,000 RPM、117.6 Nm／8,500 RPM，初級 `73/47`、終傳 `42/17`、六檔 `41/16..33/26`，乾重 166 kg 折算裝備重量約 196 kg（C 級）。[Suzuki Digital Library](https://www.suzuki.co.jp/suzuki_digital_library/)
-  - **Honda VTR1000SP-1 ’00（SC45 / RC51）**：999 cc 90° V2（`100.0 × 63.6 mm`），歐規 136 PS／9,500 RPM、103 Nm／8,000 RPM，初級 `68/40`、終傳 `40/16`、六檔 `32/13..25/26`。[Honda 官方新聞稿關聯頁](https://global.honda/jp/news/2000/20000927-cb1300.html)
-  - **Honda Integra Type R DC2（1998 日規 98 Spec）**：1,797 cc B18C VTEC（`81.0 × 87.2 mm`），200 PS／8,000 RPM、19.0 kgf·m／6,200 RPM，五檔 `3.230..0.787`、終傳 `4.785`，車重 1,080 kg，日規 180 km/h 限速。[Honda Fact Book](https://www.honda.co.jp/factbook/auto/INTEGRA/19950824/)
-  - **Nissan GT-R R35（2017 日規 Pure・6DCT）**：3,799 cc VR38DETT 60° 雙渦輪 V6（`95.5 × 88.4 mm`），570 PS／6,800 RPM、637 Nm／3,300–5,800 RPM，GR6 六速雙離合 `4.056..0.796`、終傳 `3.700`，車重 1,760 kg。[Nissan Global Newsroom](https://global.nissannews.com/en/releases/2017-nissan-gt-r-makes-world-debut-at-new-york-international-auto-show)
+  - **Honda VTR1000SP-1 ’00（SC45 / RC51）**：官方料號齒數支持初級 `68/40`、終傳 `40/16`、六檔 `32/13..25/26`。模型採 999 cc 90° V2（`100.0 × 63.6 mm`）、136 PS／9,500 RPM、103 Nm／8,000 RPM，歐規峰值輸出原廠數值待核。[Honda Italia SP-1／SP-2 零件手冊](https://hondaclassic.hondaitalia.com/wp-content/download/VTR1000SP_PARTS_CATALOGUE.pdf)
+  - **Honda Integra Type R DC2（1998 日規 98 Spec）**：模型採 1,797 cc B18C VTEC（`81.0 × 87.2 mm`）、200 PS／8,000 RPM、19.0 kgf·m／6,200 RPM、五檔 `3.230..0.787`、終傳 `4.785`、車重 1,080 kg 與 180 km/h 日規限速。原廠 98 Spec 發表資料確認引擎與底盤版本，完整齒比與限速證據待補。[Honda 1998 發表資料](https://global.honda/jp/news/1998/4980129-1.html) · [Honda Type R 車系檔案](https://www.honda.co.jp/sportscar/sportscar/integra_type_r/)
+  - **Nissan GT-R R35（2017 日規 Pure・6DCT）**：3,799 cc VR38DETT 60° 雙渦輪 V6（`95.5 × 88.4 mm`），570 PS／6,800 RPM、637 Nm／3,300–5,800 RPM，GR6 六速雙離合 `4.056..0.796`、終傳 `3.700`，車重 1,760 kg。同年日規最高速維持 `unknown`。[Nissan 日規技術規格](https://www3.nissan.co.jp/content/dam/Nissan/jp/vehicles/gt-r/1711/specification/pdf/gt-r_2017_specification.pdf)
   - **Lexus LFA（2010 日規・6ASG）**：4,805 cc 1LR-GUE 72° 等間隔 V10（`88.0 × 79.0 mm`），560 PS／8,700 RPM、480 Nm／6,800 RPM、9,000 RPM 紅線，六速 ASG `3.231..0.795` 搭配前副軸 `1.259` 與終傳 `3.417`，車重 1,480 kg，原廠極速 325 km/h。[Toyota 75 年車系檔案](https://www.toyota.co.jp/jpn/company/history/75years/vehicle_lineage/car/id60016301/)
 
 ## M27 二行程經典仿賽、換檔性格、彈射計時與特殊引擎車款（2026-11-27）
@@ -457,6 +457,15 @@ GR Supra 車型基準採較柔和的卸壓聲。選「進氣・渦輪顫振」�
 - **3D 多截面放樣（Lofted Mesh）曲面車體與車款特徵**：`components/VehicleChassis.ts` 改以縱向多截面圓滑法向量曲面建構挖空輪拱、收尖車鼻、可樂瓶收腰、曲面玻璃、深凹十輻輪框、打孔卡鉗碟盤、水箱鏈條與座艙內裝，並細分現代定風翼仿賽 vs 90 年代雙圓燈經典仿賽、Porsche 蛙眼斜背、GT-R 四圓尾燈、美式肌肉車四圓燈＋魯式增壓隆起引擎蓋、楔形超跑、80/90 年代 vs 近代 Halo F1、Mazda 787B Group C vs 鯊魚鰭 LMDh（皆為無原廠商標之程序化示意模型）。
 - **進階輪胎滑移、重機孤輪、原地燒胎與 TCS 點火切割**：預設維持純滾動基準；開啟「進階抓地／孤輪」後，`lib/simulation.ts` 解耦驅動輪與車速自由度，模擬後輪突破抓地力空轉、機車高加速前輪浮舉孤輪（Power Wheelie）、「原地燒胎（Line-Lock）」鎖定前煞後輪拉紅線噴煙，以及「TCS 循跡防滑」非對稱跳缸點火切割音（D 級物理與聲學近似）。
 - **四大賽道 AI 刷圈與多視角／並排 PK**：`lib/track-circuit.ts` 以鈴鹿、蒙札、利曼慕尚環與筑波 TC2000 的代表距離與彎速剖面計算前瞻煞車退檔補油與出彎拉轉（路線與彎速為互動近似）；3D 新增「騎士／座艙 POV」、「車尾追尾」視角及雙車道並排對手實車渲染。
+
+## M30 改裝調校工坊、聖誕樹起跑、NOS／水溫／濕地與三款經典車擴充（2026-12-03）
+
+- **改裝零件、NOS 氮氣、水溫與濕地模型聲明**：`lib/vehicle-builds.ts` 的改裝 ECU、渦輪增壓、腹內、輕量化、NOS 增量與 `D–X` 性能指數均屬街機近似。水溫熱衰減、濕地摩擦與未補油退檔打滑共用 120 Hz 物理狀態。
+- **聖誕樹起跑燈**：本站依街機規則每 `0.4 s` 依序亮一盞黃燈。NHRA Sportsman 依序亮燈間隔為 `0.5 s`，Pro 為三黃燈同亮，`0.4 s` 後轉綠。[NHRA 101](https://www.nhra.com/nhra-101)
+- **M30 新增三款指定年式車型（陸上共 136 款）**：
+  - **Triumph Daytona Moto2 765 ’20（歐規限量版）**：765 cc 等間隔並列三缸，130 PS／12,250 RPM、80 Nm／9,750 RPM、13,250 RPM 紅線。模型裝備重量 189 kg、斷油點與六速密齒比為近似。[Triumph 發表資料](https://triumph-mediakits.com/en/all-motorcycles/roadsters/2020-daytona-moto2%E2%84%A2-765-limited-edition.html)
+  - **Subaru Impreza 22B-STi ’98（GC8改 日規限量版・5MT）**：2,212 cc 水平對臥四缸渦輪（`96.9 × 75.0 mm`），280 PS／6,000 RPM、37.0 kgf·m／3,200 RPM，五速手排 `3.083..0.825`、終傳 `4.444`，車重 1,270 kg。模擬日規限速取 180 km/h，`runnerImbalance = 0.42` 為不等長排氣頭段聲學近似。[Subaru 1998 技術規格](https://www.subaru.co.jp/news/archives/98_1_3/3_16_1.html) · [STI Heritage](https://www.sti.jp/brand/heritage/1998/impreza-22b/)
+  - **Bugatti Chiron ’16（歐規・7DCT・Top Speed）**：8.0L 四渦輪 W16，1,500 PS／6,700 RPM、車重 1,995 kg。模型依 2016 發表資料取 1,600 Nm／2,000–6,000 RPM，並選用 Top Speed Key 模式 `420 km/h`。原廠一般模式 `380 km/h`，各檔齒比、增壓與道路負載採近似。[Bugatti 2016 發表資料](https://newsroom.bugatti.com/en/press-releases/geneva-international-motor-show-2016) · [Bugatti 技術規格表](https://newsroom.bugatti.com/api/en/press-releases/pdf/bugatti-eb110-vs-chiron-super-sports-and-hyper-sports-cars-compared#page=4)
 
 ## 4. 開發者引用習慣
 

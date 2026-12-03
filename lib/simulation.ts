@@ -54,6 +54,10 @@ export interface SimulationInput {
   readonly advancedTraction?: boolean;
   readonly tcsEnabled?: boolean;
   readonly burnoutMode?: boolean;
+  readonly wetSurface?: boolean;
+  readonly nosActive?: boolean;
+  readonly nosShotPs?: number;
+  readonly manualBlipChallenge?: boolean;
 }
 
 export interface SimulationState extends SimulationInput, TransmissionState {
@@ -95,6 +99,10 @@ export interface SimulationState extends SimulationInput, TransmissionState {
   readonly wheelieAngularVelocity: number;
   readonly tcsCut: number;
   readonly burnoutActive: boolean;
+  readonly coolantTempC: number;
+  readonly nosBottlePct: number;
+  readonly nosInjecting: boolean;
+  readonly rearLockChirp: number;
   readonly lopePhaseRad: number;
   readonly perfTimer: PerformanceTimer;
   readonly drivetrainTorqueNm: number;
@@ -157,6 +165,10 @@ export function createSimulationState(vehicle: Vehicle): SimulationState {
     wheelieAngularVelocity: 0,
     tcsCut: 0,
     burnoutActive: false,
+    coolantTempC: 28,
+    nosBottlePct: 100,
+    nosInjecting: false,
+    rearLockChirp: 0,
     lopePhaseRad: 0,
     perfTimer: INITIAL_PERFORMANCE_TIMER,
     drivetrainTorqueNm: 0,
@@ -245,6 +257,10 @@ function advanceElectricDrive(
 }
 
 export function targetLaunchRpm(vehicle: Vehicle): number {
+  if (vehicle.customLaunchRpm !== undefined && Number.isFinite(vehicle.customLaunchRpm)) {
+    const { idleRpm, referenceRpm } = vehicle.physics;
+    return Math.round(Math.max(Math.max(2200, idleRpm * 1.8), Math.min(referenceRpm * 0.92, vehicle.customLaunchRpm)));
+  }
   const { idleRpm, peakTorqueRpm, referenceRpm } = vehicle.physics;
   if (vehicle.kind === "formula1") return Math.round(Math.min(referenceRpm * 0.72, Math.max(8500, peakTorqueRpm * 0.86)));
   if (vehicle.kind === "endurance") return Math.round(Math.min(referenceRpm * 0.64, Math.max(4500, peakTorqueRpm * 0.78)));
@@ -318,8 +334,12 @@ export function engineFullThrottleTorqueAtRpm(rpm: number, vehicle: Vehicle): nu
 }
 
 const AWD_CAR_IDS = new Set([
+  "nissan-skyline-gtr-r34",
   "nissan-skyline-gt-r-r34",
+  "nissan-gtr-r35",
   "nissan-gt-r",
+  "subaru-impreza-22b-sti",
+  "bugatti-chiron",
   "porsche-911-turbo-s",
   "audi-r8-v10-performance",
   "lamborghini-huracan-sto",
@@ -328,7 +348,7 @@ const AWD_CAR_IDS = new Set([
 
 function peakTireMu(vehicle: Vehicle): number {
   if (vehicle.kind === "formula1" || vehicle.kind === "endurance") return 1.62;
-  if (vehicle.kind === "car") return AWD_CAR_IDS.has(vehicle.id) ? 1.24 : 0.88;
+  if (vehicle.kind === "car") return AWD_CAR_IDS.has(vehicle.id) ? 1.26 : 0.88;
   return 1.16;
 }
 
@@ -340,7 +360,8 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
   const dt = FIXED_STEP_SECONDS;
   const engineSpeed = state.engineAngularVelocity;
   const wheelSpeed = state.wheelAngularVelocity;
-  const tractionActive = Boolean(input.advancedTraction || input.burnoutMode);
+  const tractionActive = Boolean(input.advancedTraction || input.burnoutMode || input.wetSurface);
+  const wetGripScale = input.wetSurface ? 0.62 : 1;
   const roadSpeed = tractionActive ? state.vehicleSpeed : wheelSpeed * radius;
   const roadSpeedKmh = roadSpeed * 3.6;
   const rpm = rpmFromRadiansPerSecond(engineSpeed);
@@ -363,7 +384,7 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
   const transmissionBrake = burnoutHold || (launchHold && input.shiftMode === "AT" && state.gear === 0 && brake >= 0.25)
     ? 0
     : brake;
-  const { transmission, clutchScale: rawClutchScale, combustionScale, revMatchRpm } = advanceTransmission(state, {
+  const { transmission, clutchScale: rawClutchScale, combustionScale, revMatchRpm: autoRevMatchRpm } = advanceTransmission(state, {
     engineOn: physics.electricDrive ? powerOn : engineOn,
     shiftMode: burnoutHold ? "MT" : input.shiftMode,
     throttle,
@@ -372,6 +393,10 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
     wheelAngularVelocity: burnoutHold ? 0 : roadSpeed / radius,
     vehicleSpeed: roadSpeed,
   }, vehicle, dt);
+  const manualBlip = input.manualBlipChallenge && input.shiftMode === "MT";
+  const activeShift = transmission.shift;
+  const manualDownshift = manualBlip && activeShift && activeShift.targetGear > 0 && activeShift.targetGear < activeShift.fromGear;
+  const revMatchRpm = manualBlip ? 0 : autoRevMatchRpm;
   const clutchScale = launchHold && brake >= 0.25 ? 0 : rawClutchScale;
   const { gear } = transmission;
   const ratio = getOverallRatio(vehicle, gear);
@@ -380,7 +405,7 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
   const airflowPressure = 0.5 * AIR_DENSITY_KG_M3 * roadSpeed ** 2;
   const weight = mass * GRAVITY_MPS2;
   const normalForce = weight + airflowPressure * (physics.downforceAreaM2 ?? 0);
-  const brakeForce = brake * (physics.maxBrakeAccelerationG ?? 0.72) * normalForce;
+  const brakeForce = brake * (physics.maxBrakeAccelerationG ?? 0.72) * (input.wetSurface ? 0.68 : 1) * normalForce;
   const driveForceLimit = (physics.maxDriveAccelerationG ?? Infinity) * normalForce;
   const matchedEngineSpeed = wheelSpeed * ratio;
 
@@ -410,7 +435,11 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
   const vvaHigh = vva && vva.switchRpm !== null && engineOn ? unitInterval((rpm - vva.switchRpm + 90) / 180) : 0;
   const highCam = vtec && engineOn ? unitInterval((rpm - vtec.switchRpm + 80) / 160)
     * unitInterval((throttle - 0.2) / 0.28) * unitInterval((ignition.engineWarmth - 0.08) / 0.20) : 0;
-  const rawWotTorque = engineFullThrottleTorqueAtRpm(rpm, vehicle);
+  const { upgradeTorqueShare, maxBoostBar } = vehicle.turbocharger ?? {};
+  const boostTorqueMultiplier = upgradeTorqueShare && maxBoostBar
+    ? 1 - upgradeTorqueShare * (1 - unitInterval(state.turboBoostBar / maxBoostBar))
+    : 1;
+  const rawWotTorque = engineFullThrottleTorqueAtRpm(rpm, vehicle) * boostTorqueMultiplier;
   const lowCamDip = vtec
     ? (physics.peakTorqueRpm < vtec.switchRpm ? unitInterval((rpm - vtec.switchRpm + 80) / 320) : 1)
     : 0;
@@ -421,7 +450,35 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
   const antiLagBonus = input.launchControl && vehicle.turbocharger && vehicle.turbocharger.maxBoostBar > 0 && roadSpeed < 20
     ? 1 + 0.10 * Math.min(1, state.turboBoostBar / vehicle.turbocharger.maxBoostBar)
     : 1;
-  const availableCombustion = (rawWotTorque * vtecWarmAdjust * antiLagBonus + friction) * Math.min(revFuel, roadFuel);
+
+  // Nitrous Oxide (N2O) power shot & bottle depletion.
+  const requestedNosPs = Number.isFinite(input.nosShotPs) ? Math.max(0, input.nosShotPs ?? 0) : 0;
+  const nosInjecting = Boolean(
+    engineOn && input.nosActive && requestedNosPs > 0 && state.nosBottlePct > 0
+      && gear > 0 && throttle >= 0.40 && !launchHold && !burnoutHold && clutchScale > 0.9 && combustionScale > 0.9
+      && revFuel > 0 && roadFuel > 0 && rpm > physics.idleRpm * 1.35,
+  );
+  const nextNosBottlePct = !powerOn && roadSpeed < 0.15
+    ? 100
+    : nosInjecting
+      ? Math.max(0, state.nosBottlePct - 21.5 * dt)
+      : state.nosBottlePct;
+  const nosExtraTorqueNm = nosInjecting ? (requestedNosPs * WATTS_PER_METRIC_HP) / Math.max(240, engineSpeed) : 0;
+
+  // Coolant temperature thermodynamics (warms to ~89°C; rises toward 118°C under stationary burnout / NOS; cools with ram-air speed).
+  const baseWarmTemp = 28 + 61 * ignition.engineWarmth;
+  const thermalLoad = engineOn
+    ? (rpm / Math.max(3000, physics.referenceRpm)) * (0.25 + 0.75 * throttle) * (burnoutHold ? 2.2 : 1) + (nosInjecting ? 0.65 : 0)
+    : 0;
+  const airflowCool = 0.22 + 1.45 * unitInterval(roadSpeed / 34);
+  const targetTempC = Math.min(120, baseWarmTemp + Math.max(0, thermalLoad - 0.30 * airflowCool) * 26);
+  const tempTau = targetTempC > state.coolantTempC ? 7.8 : (4.2 / airflowCool);
+  const nextCoolantTempC = !powerOn && state.coolantTempC > 28
+    ? state.coolantTempC - (state.coolantTempC - 28) * dt * 0.035
+    : state.coolantTempC + (targetTempC - state.coolantTempC) * (1 - Math.exp(-dt / tempTau));
+  const heatDerate = nextCoolantTempC > 110 ? 1 - 0.14 * unitInterval((nextCoolantTempC - 110) / 10) : 1;
+
+  const availableCombustion = ((rawWotTorque * vtecWarmAdjust * antiLagBonus + nosExtraTorqueNm) * heatDerate + friction) * Math.min(revFuel, roadFuel);
   const lopeActive = Boolean(input.rotaryLope && vehicle.geometry.rotary && engineOn && throttle < 0.12 && gear === 0);
   const nextLopePhase = lopeActive ? (state.lopePhaseRad + RAD_PER_REVOLUTION * 5.0 * dt) % RAD_PER_REVOLUTION : 0;
   const lopeKick = Math.max(0, Math.sin(nextLopePhase)) ** 2.4;
@@ -430,6 +487,9 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
     : Math.min(0.65 * availableCombustion, Math.max(0, engineLoss + 0.42 * (idleSpeed - engineSpeed)));
   const matchingCharge = unitInterval((revMatchRpm - rpm) / 1400);
   const matchingCombustion = availableCombustion * matchingCharge;
+  const manualBlipCombustion = manualDownshift && activeShift.phase !== "unload"
+    ? throttle * availableCombustion * (1 - rawClutchScale)
+    : 0;
   const rawTcsDemand = tractionActive && input.tcsEnabled && !burnoutHold && gear > 0 && throttle > 0.16
     ? Math.max(0, (state.tireSlipRatio - 0.06) / 0.18) + (!vehicle.kind ? Math.max(0, state.wheelieAngleRad - 0.15) * 4.2 : 0)
     : 0;
@@ -440,12 +500,13 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
     driveTorqueLimit + engineLoss,
   );
   const requestedCombustion = engineOn
-    ? Math.max(throttleCombustion, idleCombustion * combustionScale, matchingCombustion)
+    ? Math.max(throttleCombustion, idleCombustion * combustionScale, matchingCombustion, manualBlipCombustion)
     : 0;
   const hybrid = physics.hybridAssist;
   const combinedCap = hybrid?.totalPowerCapKw;
   const combustion = combinedCap !== undefined && engineSpeed > 0
-    ? Math.min(requestedCombustion, engineLoss + 1000 * combinedCap / engineSpeed) : requestedCombustion;
+    ? Math.min(requestedCombustion, engineLoss + 1000 * combinedCap / engineSpeed + nosExtraTorqueNm)
+    : requestedCombustion;
   let assistTorque = 0;
   let hybridPowerKw = 0;
   if (hybrid && engineOn && gear > 0 && roadSpeed > 3) {
@@ -545,7 +606,7 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
       const pureRollingWheel = Math.max(0, roadSpeed / radius + dt * (electric.torqueNm - (brakingAndRollingForce + dragForce) * radius) / effectiveWheelInertia);
       const pureCoupled = solveCoupling(pureRollingWheel, effectiveWheelInertia);
       const candidatePropulsiveForce = (pureCoupled.dTorque + electric.torqueNm) / radius;
-      const muPeak = peakTireMu(vehicle);
+      const muPeak = peakTireMu(vehicle) * wetGripScale;
       const maxTireForce = muPeak * normalForce;
       const slipVelocity = wheelSpeed * radius - roadSpeed;
 
@@ -650,11 +711,15 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
   const damageRate = Math.max(0, (nextRpm / overRevThresholdRpm - 1.10) / 0.10);
   const damageExposure = Math.min(1, state.damageExposure + (mechanicalOverRev && engineOn ? dt * damageRate : 0));
   const engineFailed = state.engineFailed || damageExposure >= 1;
-  const activeShift = transmission.shift;
   const shiftCut = engineOn && activeShift && activeShift.fromGear > 0 && activeShift.targetGear > 0
     ? throttle * (1 - combustionScale) * (1 - matchingCharge)
     : 0;
   const running = engineOn && !engineFailed && !parked;
+  const remainingMismatch = matchedEngineSpeed - engineSpeed > radiansPerSecondFromRpm(220);
+  const rearLockChirp = running && manualDownshift && activeShift.phase === "recouple"
+    && clutchTorque < -physics.peakTorqueNm * 0.42 && remainingMismatch
+    ? unitInterval((-clutchTorque / Math.max(35, physics.peakTorqueNm) - 0.38) * 1.35)
+    : 0;
 
   return {
     ...transmission,
@@ -684,6 +749,10 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
     advancedTraction: input.advancedTraction,
     tcsEnabled: input.tcsEnabled,
     burnoutMode: input.burnoutMode,
+    wetSurface: Boolean(input.wetSurface),
+    nosActive: Boolean(input.nosActive),
+    nosShotPs: requestedNosPs,
+    manualBlipChallenge: Boolean(input.manualBlipChallenge),
     engineAngularVelocity: nextEngineSpeed,
     wheelAngularVelocity: nextWheelSpeed,
     vehicleSpeed: nextRoadSpeed,
@@ -707,6 +776,10 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
     wheelieAngularVelocity: running ? nextWheelieVel : 0,
     tcsCut: running ? tcsCut : 0,
     burnoutActive: running ? burnoutHold : false,
+    coolantTempC: nextCoolantTempC,
+    nosBottlePct: nextNosBottlePct,
+    nosInjecting: running ? nosInjecting : false,
+    rearLockChirp,
     lopePhaseRad: running ? nextLopePhase : 0,
     perfTimer,
     drivetrainTorqueNm: drivetrainTorque,

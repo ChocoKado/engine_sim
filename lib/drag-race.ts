@@ -4,6 +4,15 @@ import { formulaOneCars } from "../data/formula-one.ts";
 import { vehicles } from "../data/vehicles.ts";
 import type { Vehicle } from "../data/vehicles.ts";
 import { createSimulationState, FIXED_STEP_SECONDS, INITIAL_SIMULATION_INPUT, stepSimulation } from "./simulation.ts";
+import type { PerformanceTimer } from "./simulation.ts";
+
+export const OPPONENT_REACTION_SECONDS = 0.115;
+
+export function opponentElapsedSeconds(perfTimer: PerformanceTimer, greenAtMs: number | null | undefined, nowMs: number): number {
+  if (greenAtMs === undefined) return perfTimer.quarterMileSeconds ?? perfTimer.elapsedSeconds;
+  if (greenAtMs === null) return 0;
+  return Math.max(0, (nowMs - greenAtMs) / 1000 - OPPONENT_REACTION_SECONDS);
+}
 
 export interface CatalogOpponent {
   category: "motorcycle" | "car" | "formula1" | "endurance";
@@ -29,7 +38,7 @@ export const ALL_TERRESTRIAL_OPPONENTS: readonly CatalogOpponent[] = [
   ...enduranceCars.map((vehicle) => ({ category: "endurance" as const, categoryLabel: "耐力賽", vehicle })),
 ];
 
-const cachedRuns = new Map<string, OpponentDragRun>();
+const cachedRuns = new WeakMap<Vehicle, { dry?: OpponentDragRun; wet?: OpponentDragRun }>();
 
 function powerToWeightScore(vehicle: Vehicle): number {
   const { peakPowerPs, curbMassKg, hybridAssist } = vehicle.physics;
@@ -63,8 +72,10 @@ export function pickDefaultOpponent(subject: Vehicle): Vehicle {
  * Simulates a standing-start `0–400 m` drag run for `opponent` on the shared 120 Hz physics engine
  * (pre-staging Launch Control for 0.35 s, then releasing full-throttle in `AT` mode).
  */
-export function simulateOpponentDragRun(opponent: Vehicle): OpponentDragRun {
-  const existing = cachedRuns.get(opponent.id);
+export function simulateOpponentDragRun(opponent: Vehicle, wetSurface = false): OpponentDragRun {
+  const surface = wetSurface ? "wet" : "dry";
+  const cached = cachedRuns.get(opponent);
+  const existing = cached?.[surface];
   if (existing) return existing;
 
   let state = createSimulationState(opponent);
@@ -84,7 +95,7 @@ export function simulateOpponentDragRun(opponent: Vehicle): OpponentDragRun {
   for (let i = 0; i < stageSteps; i += 1) {
     state = stepSimulation(
       state,
-      { ...INITIAL_SIMULATION_INPUT, engineOn: true, throttle: 1, brake: 1, shiftMode: "AT", launchControl: true },
+      { ...INITIAL_SIMULATION_INPUT, engineOn: true, throttle: 1, brake: 1, shiftMode: "AT", launchControl: true, wetSurface },
       opponent,
     );
   }
@@ -117,6 +128,7 @@ export function simulateOpponentDragRun(opponent: Vehicle): OpponentDragRun {
     brake: 0,
     shiftMode: "AT" as const,
     launchControl: false,
+    wetSurface,
   };
 
   for (let tick = 1; tick <= maxTicks; tick += 1) {
@@ -138,7 +150,7 @@ export function simulateOpponentDragRun(opponent: Vehicle): OpponentDragRun {
     quarterMileSeconds: state.perfTimer.quarterMileSeconds,
     quarterMileSpeedKmh: state.perfTimer.quarterMileSpeedKmh,
   };
-  cachedRuns.set(opponent.id, result);
+  cachedRuns.set(opponent, { ...cached, [surface]: result });
   return result;
 }
 

@@ -9,7 +9,7 @@ import { buildVehicleChassis } from "./VehicleChassis";
 import type { CameraViewMode, VehicleShellMode } from "./VehicleChassis";
 import type { Vehicle } from "../data/vehicles";
 import type { SpatialAudioFrame } from "../hooks/useEngineAudio";
-import { sampleOpponentAtTime, simulateOpponentDragRun } from "../lib/drag-race";
+import { opponentElapsedSeconds, sampleOpponentAtTime, simulateOpponentDragRun } from "../lib/drag-race";
 import { advanceFlybyPosition, FLYBY_CAMERA_HEIGHT_M, FLYBY_LATERAL_M } from "../lib/flyby";
 import { getEnginePose, getRotaryPose, getTrochoidPoint, STROKE_COLORS, VALVE_EVENTS } from "../lib/kinematics";
 import type { EngineStroke, RotaryGeometry } from "../lib/kinematics";
@@ -21,6 +21,7 @@ export type SceneQuality = "low" | "medium" | "high";
 interface EngineSceneProps {
   vehicle: Vehicle;
   opponentVehicle?: Vehicle | null;
+  opponentStartMs?: number | null;
   readState: () => SimulationState;
   readExhaustFlame: (advanceMs?: number) => number;
   cutaway: boolean;
@@ -305,6 +306,30 @@ function buildEngine(vehicle: Vehicle) {
     bearing.rotation.z = Math.PI / 2;
   }
 
+  // Front Harmonic Crankshaft Damper Pulley & Trigger Wheel (spins 1:1 with crankshaft).
+  const frontCrankPulley = new THREE.Group();
+  frontCrankPulley.position.set(-width * 0.56, 0, 0);
+  group.add(frontCrankPulley);
+  const pulleyRim = new THREE.Mesh(new THREE.TorusGeometry(bore * 0.22, bore * 0.042, 8, 22), ribs);
+  pulleyRim.rotation.y = Math.PI / 2;
+  frontCrankPulley.add(pulleyRim);
+  const pulleyHub = cylinder(frontCrankPulley, bore * 0.11, bore * 0.08, crankMetal, 0, 0, 0);
+  pulleyHub.rotation.z = Math.PI / 2;
+  for (let spoke = 0; spoke < 3; spoke += 1) {
+    const spokeBar = box(frontCrankPulley, bore * 0.045, bore * 0.38, bore * 0.055, rodMetal, 0, 0, 0);
+    spokeBar.rotation.x = (spoke * Math.PI) / 3;
+  }
+  const fuelMistGeometry = new THREE.ConeGeometry(bore * 0.14, bore * 0.34, 12, 1, true);
+  const fuelMistMaterial = new THREE.MeshBasicMaterial({
+    color: 0x7ce8ff,
+    transparent: true,
+    opacity: 0.38,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+
   const isTwoStroke = Boolean(vehicle.twoStroke);
   const camTracks = isTwoStroke ? [] : (!isVEngine && bankSize === 1 ? [0] : [-bore * 0.23, bore * 0.23]);
 
@@ -424,15 +449,19 @@ function buildEngine(vehicle: Vehicle) {
     annotations.add(spark);
     const intakePacket = new THREE.Mesh(flowGeometry, intakeFlow);
     const exhaustPacket = new THREE.Mesh(flowGeometry, exhaustFlow);
-    annotations.add(intakePacket, exhaustPacket);
+    const intakeSide = -exhaustSide;
+    const intakeMist = new THREE.Mesh(fuelMistGeometry, fuelMistMaterial);
+    intakeMist.position.set(x - bore * 0.18, seatY + bore * 0.24, intakeSide * bore * 0.66);
+    intakeMist.rotation.x = intakeSide * 0.52;
+    intakeMist.visible = false;
+    annotations.add(intakePacket, exhaustPacket, intakeMist);
     const number = cylinderNumber(bankIndex * bankSize + index + 1, bore);
     if (number) {
       number.position.set(x, seatY + bore * 0.74, 0);
       annotations.add(number);
     }
-    const intakeSide = -exhaustSide;
     return {
-      x, crank, piston, rod, charge, spark, annotations, intakePacket, exhaustPacket, intakeSide, exhaustSide,
+      x, crank, piston, rod, charge, spark, annotations, intakePacket, exhaustPacket, intakeMist, intakeSide, exhaustSide,
       intake: isTwoStroke ? null : makeValve(bank, x - bore * 0.2, intakeSide * bore * 0.18, intakeMetal),
       exhaust: isTwoStroke ? null : makeValve(bank, x + bore * 0.2, exhaustSide * bore * 0.18, exhaustMetal),
     };
@@ -525,11 +554,14 @@ function buildEngine(vehicle: Vehicle) {
 
   const impeller = vehicle.supercharger ? addSupercharger() : null;
   const rodDirection = new THREE.Vector3();
-  function applyPose(state: SimulationState, crankAngle: number, impellerAngle: number) {
-    const pose = getEnginePose(vehicle, crankAngle, rpmFromRadiansPerSecond(state.engineAngularVelocity), state.vtecEngagement);
+  function applyPose(state: SimulationState, crankAngle: number, impellerAngle: number, referenceRpm = vehicle.physics.referenceRpm) {
+    const currentRpm = rpmFromRadiansPerSecond(state.engineAngularVelocity);
+    const pose = getEnginePose(vehicle, crankAngle, currentRpm, state.vtecEngagement);
+    frontCrankPulley.rotation.x = crankAngle;
     if (impeller) impeller.rotation.z = impellerAngle;
     const moving = state.engineAngularVelocity > 0.1;
     const burning = state.engineOn && state.combustionTorqueNm > 0;
+    const showIntakeMist = state.engineOn && (state.nosInjecting || (currentRpm > referenceRpm * 0.76 && state.throttle > 0.35));
     for (const cam of cams) cam.rotation.x = pose.camAngleRad;
     for (const [index, parts] of cylinders.entries()) {
       const cylinder = pose.cylinders[index];
@@ -556,6 +588,10 @@ function buildEngine(vehicle: Vehicle) {
         / (VALVE_EVENTS.exhaust.closesDegrees - VALVE_EVENTS.exhaust.opensDegrees);
       parts.intakePacket.visible = moving && cylinder.intakeLiftM > 0.0001;
       parts.exhaustPacket.visible = moving && cylinder.exhaustLiftM > 0.0001;
+      parts.intakeMist.visible = showIntakeMist && cylinder.intakeLiftM > 0.0005;
+      if (parts.intakeMist.visible) {
+        parts.intakeMist.scale.setScalar(0.75 + 0.55 * state.throttle + (state.nosInjecting ? 0.35 : 0));
+      }
       parts.intakePacket.position.set(parts.x - bore * 0.16, seatY - bore * intakeProgress * 0.32,
         parts.intakeSide * bore * (0.72 - intakeProgress * 0.62));
       parts.exhaustPacket.position.set(parts.x + bore * 0.16, seatY - bore * (0.29 - exhaustProgress * 0.17),
@@ -573,7 +609,7 @@ function buildEngine(vehicle: Vehicle) {
   return {
     group, cover, applyCutaway, applyPose,
     applyFlame: exhaust.applyFlame, applyExhaustState: exhaust.applyExhaustState, hasTurbo: exhaust.hasTurbo,
-    layout, extraMaterials: Object.values(strokes),
+    layout, extraMaterials: [...Object.values(strokes), fuelMistMaterial],
   };
 }
 
@@ -587,6 +623,7 @@ function targetPixelRatio(quality: SceneQuality): number {
 export default function EngineScene({
   vehicle,
   opponentVehicle = null,
+  opponentStartMs,
   readState,
   readExhaustFlame,
   cutaway,
@@ -600,18 +637,19 @@ export default function EngineScene({
 }: EngineSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const options = useRef({
-    opponentVehicle, readState, readExhaustFlame, cutaway, shellMode, viewMode, paused, visualSpeed, quality, onStrokesChange, onSpatialAudio,
+    vehicle, opponentVehicle, opponentStartMs, readState, readExhaustFlame, cutaway, shellMode, viewMode,
+    paused, visualSpeed, quality, onStrokesChange, onSpatialAudio,
   });
-  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const turbineCount = vehicle.turbocharger ? vehicle.turbocharger.turbineCount ?? 1 : 0;
 
   useEffect(() => {
     options.current = {
-      opponentVehicle, readState, readExhaustFlame, cutaway, shellMode, viewMode, paused, visualSpeed, quality, onStrokesChange, onSpatialAudio,
+      vehicle, opponentVehicle, opponentStartMs, readState, readExhaustFlame, cutaway, shellMode, viewMode,
+      paused, visualSpeed, quality, onStrokesChange, onSpatialAudio,
     };
-    const activeRenderer = rendererRef.current;
-    if (activeRenderer) activeRenderer.setPixelRatio(targetPixelRatio(quality));
-  }, [opponentVehicle, readState, readExhaustFlame, cutaway, shellMode, viewMode, paused, visualSpeed, quality, onStrokesChange, onSpatialAudio]);
+  }, [vehicle, opponentVehicle, opponentStartMs, readState, readExhaustFlame, cutaway, shellMode, viewMode,
+    paused, visualSpeed, quality, onStrokesChange, onSpatialAudio]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -632,9 +670,9 @@ export default function EngineScene({
     const subject = vehicle.geometry.rotary ? "轉子引擎與實車內構"
       : vehicle.supercharger ? "機械增壓引擎與實車內構" : "引擎與實車內構";
     canvas.setAttribute("aria-label", `${vehicle.name} ${subject}與排氣管示意，可旋轉及縮放`);
-    renderer.setPixelRatio(targetPixelRatio(options.current.quality));
+    let lastQuality = options.current.quality;
+    renderer.setPixelRatio(targetPixelRatio(lastQuality));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    rendererRef.current = renderer;
     host.appendChild(canvas);
 
     const scene = new THREE.Scene();
@@ -706,6 +744,7 @@ export default function EngineScene({
     let activeOpponentId: string | null = null;
     let opponentBundle: ReturnType<typeof buildVehicleChassis> | null = null;
     let opponentDummyState: SimulationState | null = null;
+    let opponentSampleSeconds = 0;
 
     function disposeOpponent() {
       if (!opponentBundle) return;
@@ -726,6 +765,7 @@ export default function EngineScene({
       opponentBundle.dispose();
       opponentBundle = null;
       opponentDummyState = null;
+      opponentSampleSeconds = 0;
       activeOpponentId = null;
       chassis.setWideDragStrip(false);
     }
@@ -746,7 +786,16 @@ export default function EngineScene({
       lastTime = timestamp;
       const sceneSeconds = current.paused ? 0 : elapsed * current.visualSpeed;
       totalClockSeconds += sceneSeconds;
-      const state = current.readState();
+      const state = current.paused ? previousState : current.readState();
+      if (current.quality !== lastQuality) {
+        lastQuality = current.quality;
+        const ratio = targetPixelRatio(lastQuality);
+        if (ratio !== renderer.getPixelRatio()) {
+          renderer.setPixelRatio(ratio);
+          slowFrames = 0;
+          dirty = true;
+        }
+      }
 
       // Hot-swap or clear 3D side-by-side drag opponent in adjacent lane.
       const oppVeh = current.opponentVehicle ?? null;
@@ -811,6 +860,8 @@ export default function EngineScene({
       }
 
       if (!current.paused) {
+        const { vehicle: activeVehicle } = current;
+        const { referenceRpm, peakTorqueNm } = activeVehicle.physics;
         const nextAngle = current.visualSpeed === 1 ? state.crankAngleRad
           : (crankAngle + state.engineAngularVelocity * sceneSeconds) % cycleTurn;
         const nextImpeller = current.visualSpeed === 1 ? state.superchargerAngleRad
@@ -820,16 +871,17 @@ export default function EngineScene({
           || state.engineOn !== previousState.engineOn
           || state.vtecEngagement !== previousState.vtecEngagement
           || state.vvaEngagement !== previousState.vvaEngagement
+          || state.throttle !== previousState.throttle
+          || state.nosInjecting !== previousState.nosInjecting
           || Boolean(state.combustionTorqueNm) !== Boolean(previousState.combustionTorqueNm)) {
           crankAngle = nextAngle;
           impellerAngle = nextImpeller;
-          visiblePose = engine.applyPose(state, crankAngle, impellerAngle);
+          visiblePose = engine.applyPose(state, crankAngle, impellerAngle, referenceRpm);
           dirty = true;
         }
-        const rpmNorm = Math.min(1.2, rpmFromRadiansPerSecond(state.engineAngularVelocity) / vehicle.physics.referenceRpm);
-        const maxBoost = vehicle.turbocharger?.maxBoostBar ?? 1;
-        const boostNorm = vehicle.turbocharger ? Math.min(1, state.turboBoostBar / maxBoost) : 0;
-        const torqueNorm = Math.min(1, Math.max(0, state.combustionTorqueNm / vehicle.physics.peakTorqueNm));
+        const rpmNorm = Math.min(1.2, rpmFromRadiansPerSecond(state.engineAngularVelocity) / referenceRpm);
+        const boostNorm = activeVehicle.turbocharger ? Math.min(1, state.turboBoostBar / activeVehicle.turbocharger.maxBoostBar) : 0;
+        const torqueNorm = Math.min(1, Math.max(0, state.combustionTorqueNm / peakTorqueNm));
         const rawThermal = state.engineOn ? rpmNorm * (0.45 * torqueNorm + 0.55 * Math.max(state.throttle, boostNorm)) : 0;
         const targetHeat = Math.min(1, Math.max(0, (rawThermal - 0.30) / 0.62));
         const heatTau = targetHeat > headerHeat ? 1.8 : 3.4;
@@ -850,10 +902,10 @@ export default function EngineScene({
       }
 
       if (opponentBundle && oppVeh && opponentDummyState) {
-        const oppRun = simulateOpponentDragRun(oppVeh);
+        const oppRun = simulateOpponentDragRun(oppVeh, Boolean(state.wetSurface));
         const userFinished = state.perfTimer.quarterMileSeconds !== null;
-        const activeElapsed = userFinished ? state.perfTimer.quarterMileSeconds! : state.perfTimer.elapsedSeconds;
-        const oppSample = sampleOpponentAtTime(oppRun, activeElapsed);
+        if (!current.paused) opponentSampleSeconds = opponentElapsedSeconds(state.perfTimer, current.opponentStartMs, timestamp);
+        const oppSample = sampleOpponentAtTime(oppRun, opponentSampleSeconds);
         const userDist = userFinished ? 400 : Math.min(400, state.perfTimer.distanceM);
         const leadMeters = Math.max(-60, Math.min(60, oppSample.distanceM - userDist));
         const oppMps = oppSample.speedKmh / 3.6;
@@ -861,9 +913,10 @@ export default function EngineScene({
           ...opponentDummyState,
           vehicleSpeed: oppMps,
           wheelAngularVelocity: oppMps / oppVeh.physics.rollingRadiusM,
+          wetSurface: state.wetSurface,
         };
         opponentDummyState = nextOppState;
-        opponentBundle.update(nextOppState, sceneSeconds, "solid", "orbit", 0);
+        if (opponentBundle.update(nextOppState, sceneSeconds, "solid", "orbit", 0)) dirty = true;
         const targetOppX = chassis.vehicleMover.position.x - leadMeters * chassis.sceneUnitsPerMeter * 0.40;
         if (Math.abs(opponentBundle.vehicleMover.position.x - targetOppX) > 0.0005) {
           opponentBundle.vehicleMover.position.x = targetOppX;
@@ -947,13 +1000,16 @@ export default function EngineScene({
           current.onStrokesChange(strokes);
         }
       }
-      const flame = current.readExhaustFlame(sceneSeconds * 1000);
-      if (!current.paused) flameTimeSeconds += sceneSeconds;
-      if (flame > 0 || lastFlame > 0) {
-        engine.applyFlame(flame, flameTimeSeconds);
-        if (!current.paused || flame !== lastFlame) dirty = true;
+      const rawFlame = current.readExhaustFlame(current.paused ? undefined : sceneSeconds * 1000);
+      if (!current.paused) {
+        const flame = Math.max(rawFlame, state.nosInjecting ? 0.68 : 0);
+        flameTimeSeconds += sceneSeconds;
+        if (flame > 0 || lastFlame > 0) {
+          engine.applyFlame(flame, flameTimeSeconds, state.nosInjecting);
+          dirty = true;
+        }
+        lastFlame = flame;
       }
-      lastFlame = flame;
       if (engine.cover.visible === current.cutaway) {
         engine.applyCutaway(current.cutaway);
         dirty = true;
@@ -1061,12 +1117,13 @@ export default function EngineScene({
         flybyPositionM: -5.5,
       });
       environment.dispose();
-      rendererRef.current = null;
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();
     };
-  }, [vehicle]);
+  // Rebuild geometry when the vehicle or its turbine layout changes. Trims are read from options.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vehicle.id, turbineCount]);
 
   return (
     <div className="engine-scene" ref={hostRef}>

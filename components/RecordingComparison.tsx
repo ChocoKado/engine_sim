@@ -18,11 +18,12 @@ function downloadBlob(filename: string, content: string, mimeType: string) {
 }
 
 export function RecordingComparison({
-  vehicleId, replayStatus, recordedRun, onToggleRunRecording, onToggleRunReplay,
+  vehicleId, replayStatus, recordedRun, disabled = false, onToggleRunRecording, onToggleRunReplay,
 }: {
   vehicleId: string;
   replayStatus: ReplayStatus;
   recordedRun: TelemetryRun | null;
+  disabled?: boolean;
   onToggleRunRecording: () => void;
   onToggleRunReplay: () => void;
 }) {
@@ -32,13 +33,13 @@ export function RecordingComparison({
   return (
     <details className="recording-comparison">
       <summary>操作重播・量測與原聲參考</summary>
-      <p>可錄製一段油門、煞車與換檔軌跡，切換不同排氣／進氣音色做同軌重播比較，或匯出 120 Hz 物理紀錄。</p>
+      <p>以 120 Hz 錄製操作並在同一車輛改裝設定下重播，可切換排氣或進氣音色比較。JSON 含完整操作，CSV 的轉速與車速約每秒 40 筆，另記錄換檔。</p>
       <div className="replay-controls" role="group" aria-label="操作軌跡錄製與重播">
         <button
           type="button"
           className="mode-button"
           aria-pressed={replayStatus === "recording"}
-          disabled={replayStatus === "replaying"}
+          disabled={disabled || replayStatus === "replaying"}
           onClick={onToggleRunRecording}
         >
           {replayStatus === "recording" ? "停止錄製" : "錄製操作"}
@@ -47,7 +48,7 @@ export function RecordingComparison({
           type="button"
           className="mode-button"
           aria-pressed={replayStatus === "replaying"}
-          disabled={!recordedRun && replayStatus !== "replaying"}
+          disabled={disabled || replayStatus === "recording" || (!recordedRun && replayStatus !== "replaying")}
           onClick={onToggleRunReplay}
         >
           {replayStatus === "replaying" ? "停止重播" : "同軌重播"}

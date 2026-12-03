@@ -1,4 +1,4 @@
-import { apriliaVehicles, bmwVehicles, ducatiVehicles } from "./european-motorcycles.ts";
+import { apriliaVehicles, bmwVehicles, ducatiVehicles, triumphVehicles } from "./european-motorcycles.ts";
 import { moreKawasakiVehicles, moreYamahaVehicles } from "./expanded-yamaha-kawasaki.ts";
 import { hondaVehicles } from "./honda.ts";
 import { kawasakiVehicles } from "./kawasaki.ts";
@@ -30,9 +30,11 @@ export interface Vehicle {
   readonly turbocharger?: {
     readonly maxBoostBar: number;
     readonly spoolStartRpm?: number;
-    readonly turbineCount?: 1 | 2;
+    readonly turbineCount?: 1 | 2 | 4;
     readonly releaseStyle?: "recirculating" | "external" | "subtle";
+    readonly upgradeTorqueShare?: number;
   };
+  readonly customLaunchRpm?: number;
   readonly geometry: {
     readonly boreM: number;
     readonly strokeM: number;
@@ -455,4 +457,5 @@ export const vehicles = [
   ...suzukiVehicles,
   ...hondaVehicles,
   ...bmwVehicles,
+  ...triumphVehicles,
 ] as const satisfies readonly Vehicle[];

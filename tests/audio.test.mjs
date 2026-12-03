@@ -93,10 +93,28 @@ function captureAudio(vehicle, audioOptions = {}, trackPitch = false, random = (
   }
 
   return {
-    blocks, pulses, pitch, afterfires, emittedAfterfires,
+    blocks, pulses, pitch, afterfires, emittedAfterfires, processor,
     setTuning: (voicing) => processor.port.onmessage({ data: { type: "tuning", voicing } }),
   };
 }
+
+test("a firing pulse and its finite blowdown tail stay in their own exhaust bank", () => {
+  const vehicle = vehicles.find(({ id }) => id === "yamaha-r3");
+  const audio = captureAudio(vehicle, { exhaustBanks: [1, 1] });
+  let otherBankDrives = 0;
+  const renderA = audio.processor.exhaust.render.bind(audio.processor.exhaust);
+  const renderB = audio.processor.otherBank.render.bind(audio.processor.otherBank);
+  audio.processor.exhaust.render = (input) => {
+    assert.equal(input, 0);
+    return renderA(input);
+  };
+  audio.processor.otherBank.render = (input) => {
+    if (input > 0) otherBankDrives += 1;
+    return renderB(input);
+  };
+  audio.blocks(60, { rpm: 4200 });
+  assert.ok(audio.pulses.length > 0 && otherBankDrives > audio.pulses.length);
+});
 
 test("hot throttle lifts can produce different afterfire delays and counts without changing combustion timing", () => {
   const vehicle = vehicles.find(({ id }) => id === "yamaha-r9");

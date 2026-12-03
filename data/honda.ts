@@ -115,7 +115,7 @@ export const hondaVehicles = [
   }),
   defineMotorcycle({
     id: "honda-vtr1000sp1", brand: "Honda", name: "VTR1000SP-1 ’00", version: "2000 歐規・SC45", engine: "90° V2・齒輪驅動凸輪",
-    source: "https://global.honda/jp/news/2000/20000927-cb1300.html",
+    source: "https://hondaclassic.hondaitalia.com/wp-content/download/VTR1000SP_PARTS_CATALOGUE.pdf",
     displacementCc: 999, boreMm: 100, strokeMm: 63.6, firingDegrees: twin270Firing, bankAngleDegrees: 90, curbMassKg: 219,
     gearRatios: [32 / 13, 29 / 16, 30 / 21, 31 / 25, 27 / 25, 25 / 26], primaryRatio: 68 / 40, finalDriveRatio: 40 / 16,
     peakTorqueNm: 103, peakTorqueRpm: 8000, peakPowerPs: 136, peakPowerRpm: 9500,

@@ -125,11 +125,11 @@ const ducatiBase = [
   defineMotorcycle({
     id: "ducati-1199-panigale", brand: "Ducati", name: "1199 Panigale ’12", version: "2012 歐規・Superquadro",
     engine: "90° V2・Superquadro",
-    source: "https://www.ducati.com/ww/en/heritage/models/1199-superleggera",
+    source: "https://mediahouse.ducati.com/ducati-unveil-innovative-1199-panigale-superbike-and-present-exciting-2012-range/?lang=oci",
     displacementCc: 1198, boreMm: 112, strokeMm: 60.8, firingDegrees: twin270Firing, bankAngleDegrees: 90, curbMassKg: 188,
-    gearRatios: [37 / 15, 30 / 16, 27 / 18, 25 / 20, 24 / 22, 23 / 24], primaryRatio: 1.77, finalDriveRatio: 39 / 15,
-    peakTorqueNm: 132, peakTorqueRpm: 9000, peakPowerPs: 195 * 745.6998716 / 735.49875, peakPowerRpm: 10750,
-    referenceRpm: 11500, fuelCutRpm: 11800, rollingRadiusM: 0.322, dragAreaM2: 0.355, exhaustFrequencyHz: 99,
+    gearRatios: [37 / 15, 30 / 16, 27 / 18, 25 / 20, 24 / 22, 23 / 24], primaryRatio: 53 / 30, finalDriveRatio: 39 / 15,
+    peakTorqueNm: 132, peakTorqueRpm: 9000, peakPowerPs: 195, peakPowerRpm: 10750,
+    referenceRpm: 11300, fuelCutRpm: 11500, rollingRadiusM: 0.322, dragAreaM2: 0.355, exhaustFrequencyHz: 99,
   }),
 ];
 
@@ -217,5 +217,17 @@ export const bmwVehicles = [
     gearRatios: [2.647, 2.091, 1.727, 1.500, 1.360, 1.261], primaryRatio: 1.652, finalDriveRatio: 44 / 17,
     peakTorqueNm: 112, peakTorqueRpm: 9750, peakPowerPs: 193, peakPowerRpm: 13000,
     referenceRpm: 14000, fuelCutRpm: 14200, rollingRadiusM: 0.317, dragAreaM2: 0.375, exhaustFrequencyHz: 133,
+  }),
+];
+
+export const triumphVehicles = [
+  defineMotorcycle({
+    id: "triumph-daytona-moto2-765", brand: "Triumph", name: "Daytona Moto2 765", version: "2020 歐規限量版",
+    engine: "120° 直列三缸・Moto2",
+    source: "https://triumph-mediakits.com/en/all-motorcycles/roadsters/2020-daytona-moto2%E2%84%A2-765-limited-edition.html",
+    displacementCc: 765, boreMm: 77.99, strokeMm: 53.4, firingDegrees: [0, 240, 480], curbMassKg: 189,
+    gearRatios: [2.615, 1.950, 1.565, 1.350, 1.217, 1.115], primaryRatio: 1.854, finalDriveRatio: 47 / 16,
+    peakTorqueNm: 80, peakTorqueRpm: 9750, peakPowerPs: 130, peakPowerRpm: 12250,
+    referenceRpm: 13250, fuelCutRpm: 13500, rollingRadiusM: 0.316, dragAreaM2: 0.365, exhaustFrequencyHz: 158,
   }),
 ];

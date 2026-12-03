@@ -12,10 +12,12 @@ function formatLapTime(seconds: number | null): string {
 
 export function TrackHotlapPanel({
   pilot,
+  disabled = false,
   onSelectCircuit,
   onTogglePilot,
 }: {
   pilot: TrackPilotTelemetry;
+  disabled?: boolean;
   onSelectCircuit: (circuitId: TrackCircuit["id"]) => void;
   onTogglePilot: () => void;
 }) {
@@ -44,6 +46,7 @@ export function TrackHotlapPanel({
             type="button"
             className={`mode-button${pilot.active ? " hotlap-active-btn" : ""}`}
             aria-pressed={pilot.active}
+            disabled={disabled}
             onClick={onTogglePilot}
           >
             {pilot.active ? "停止 AI 刷圈" : "啟動 AI 刷圈"}

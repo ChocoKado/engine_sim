@@ -42,6 +42,14 @@ interface RidingControlsProps {
   onToggleTcs?: () => void;
   burnoutEnabled?: boolean;
   onToggleBurnout?: () => void;
+  wetSurfaceEnabled?: boolean;
+  onToggleWetSurface?: () => void;
+  manualBlipEnabled?: boolean;
+  onToggleManualBlip?: () => void;
+  nosShotPs?: number;
+  nosBottlePct?: number;
+  nosActive?: boolean;
+  onNosChange?: (active: boolean) => void;
   onToggleAudio: () => void;
   onShift: (direction: -1 | 1) => void;
   onPedalChange: (pedal: Pedal, opening: number) => void;
@@ -303,6 +311,86 @@ const audioLabels: Record<AudioStatus, string> = {
   unavailable: "重試聲音",
 };
 
+function NosButton({ shotPs, bottlePct, active, onChange }: {
+  shotPs: number;
+  bottlePct: number;
+  active: boolean;
+  onChange: (pressed: boolean) => void;
+}) {
+  const pointers = useRef(new Set<number>());
+  const keys = useRef(new Set<string>());
+  const disabled = bottlePct <= 0;
+
+  useEffect(() => {
+    function clear() {
+      pointers.current.clear();
+      keys.current.clear();
+      onChange(false);
+    }
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (disabled || event.key.toLowerCase() !== "n" || isInteractiveInputTarget(event.target)
+        || event.metaKey || event.ctrlKey || event.altKey) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      keys.current.add("n");
+      onChange(true);
+    }
+    function onKeyUp(event: globalThis.KeyboardEvent) {
+      if (keys.current.delete(event.key.toLowerCase())) onChange(pointers.current.size + keys.current.size > 0);
+    }
+    function onVisibility() {
+      if (document.hidden) clear();
+    }
+    if (disabled) clear();
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", clear);
+    window.addEventListener("orientationchange", clear);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", clear);
+      window.removeEventListener("orientationchange", clear);
+      document.removeEventListener("visibilitychange", onVisibility);
+      clear();
+    };
+  }, [disabled, onChange]);
+
+  function releasePointer({ pointerId }: PointerEvent<HTMLButtonElement>) {
+    if (pointers.current.delete(pointerId)) onChange(pointers.current.size + keys.current.size > 0);
+  }
+
+  return (
+    <button
+      type="button"
+      className="nos-spray-button"
+      aria-pressed={active}
+      disabled={disabled}
+      style={{ "--nos-fill": `${Math.round(bottlePct)}%` } as CSSProperties}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        if (event.pointerType === "touch") event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        pointers.current.add(event.pointerId);
+        onChange(true);
+      }}
+      onPointerUp={releasePointer}
+      onPointerCancel={releasePointer}
+      onLostPointerCapture={releasePointer}
+      onKeyDown={(event) => {
+        if (event.key !== " " && event.key !== "Enter") return;
+        event.preventDefault();
+        keys.current.add(event.key.toLowerCase());
+        onChange(true);
+      }}
+    >
+      <span className="nos-title">⚡ NOS 氮氣全開 (+{shotPs} PS)</span>
+      <span className="nos-meta">按住噴射（鍵盤 N）・瓶壓 {Math.round(bottlePct)}%</span>
+    </button>
+  );
+}
+
 export function RidingControls({
   title, powerOn, pitControls, engineFailed, shiftMode, onToggleEngine, onReset, audioStatus, onToggleAudio,
   volume, onVolumeChange, tuning, onTuningChange, availableTunings,
@@ -313,13 +401,17 @@ export function RidingControls({
   advancedTractionEnabled = false, onToggleAdvancedTraction,
   tcsEnabled = true, onToggleTcs,
   burnoutEnabled = false, onToggleBurnout,
+  wetSurfaceEnabled = false, onToggleWetSurface,
+  manualBlipEnabled = false, onToggleManualBlip,
+  nosShotPs = 0, nosBottlePct = 100, nosActive = false, onNosChange,
   onShift, onPedalChange, resetKey, recordingComparison,
 }: RidingControlsProps) {
   useEffect(() => {
     function onWindowShiftKey(event: globalThis.KeyboardEvent) {
-      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || shiftMode === "AT") return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (isInteractiveInputTarget(event.target)) return;
       const lower = event.key.toLowerCase();
+      if (event.repeat || shiftMode === "AT") return;
       if (lower === "e" || event.key === "]") {
         event.preventDefault();
         onShift(1);
@@ -329,7 +421,9 @@ export function RidingControls({
       }
     }
     window.addEventListener("keydown", onWindowShiftKey);
-    return () => window.removeEventListener("keydown", onWindowShiftKey);
+    return () => {
+      window.removeEventListener("keydown", onWindowShiftKey);
+    };
   }, [onShift, shiftMode]);
 
   return (
@@ -337,7 +431,9 @@ export function RidingControls({
       <div className="control-heading">
         <div>
           <h2 id="controls-title">{title}</h2>
-          <p id="pedal-instruction">上滑加大，放手歸零；鍵盤支援 W/↑ 油門、S/↓ 煞車、Q/E 換檔。</p>
+          <p id="pedal-instruction">
+            上滑加大，放手歸零；鍵盤支援 W/↑ 油門、S/↓ 煞車、Q/E 換檔{nosShotPs > 0 ? "、N 氮氣噴射" : ""}。
+          </p>
         </div>
         <div className="control-actions">
           <button
@@ -361,9 +457,12 @@ export function RidingControls({
           <ShiftButton direction={-1} onShift={onShift} disabled={shiftMode === "AT"} />
           <ShiftButton direction={1} onShift={onShift} disabled={shiftMode === "AT"} />
         </div>
+        {nosShotPs > 0 && onNosChange && (
+          <NosButton shotPs={nosShotPs} bottlePct={nosBottlePct} active={nosActive} onChange={onNosChange} />
+        )}
         <div className="pedal-controls">
-          <PedalButton pedal="brake" label="煞車" onPedalChange={onPedalChange} />
-          <PedalButton pedal="throttle" label="油門" onPedalChange={onPedalChange} />
+          <PedalButton pedal="brake" label="煞車 BRAKE" onPedalChange={onPedalChange} />
+          <PedalButton pedal="throttle" label="油門 THROTTLE" onPedalChange={onPedalChange} />
         </div>
       </div>
       <div className="volume-controls">
@@ -416,7 +515,7 @@ export function RidingControls({
         </div>
       )}
       <div className="mod-effect-toggles" role="group" aria-label="電控與改裝聲浪特效（可複選）">
-        <span className="mod-effect-label">電控／改裝</span>
+        <span className="mod-effect-label">電控／路況</span>
         {onToggleLaunchControl && (
           <button
             type="button"
@@ -424,7 +523,7 @@ export function RidingControls({
             aria-pressed={launchControlEnabled}
             onClick={onToggleLaunchControl}
           >
-            彈射起步 LC{launchRpm ? ` (${launchRpm})` : ""}
+            🚀 彈射 LC{launchRpm ? ` (${launchRpm})` : ""}
           </button>
         )}
         {onToggleAdvancedTraction && (
@@ -434,17 +533,27 @@ export function RidingControls({
             aria-pressed={advancedTractionEnabled}
             onClick={onToggleAdvancedTraction}
           >
-            進階抓地／孤輪
+            🛞 進階抓地／孤輪
           </button>
         )}
-        {advancedTractionEnabled && onToggleTcs && (
+        {(advancedTractionEnabled || wetSurfaceEnabled) && onToggleTcs && (
           <button
             type="button"
             className="mode-button"
             aria-pressed={tcsEnabled}
             onClick={onToggleTcs}
           >
-            TCS 循跡防滑
+            🛡️ TCS 防滑
+          </button>
+        )}
+        {onToggleWetSurface && (
+          <button
+            type="button"
+            className="mode-button"
+            aria-pressed={wetSurfaceEnabled}
+            onClick={onToggleWetSurface}
+          >
+            🌧️ 暴雨濕地
           </button>
         )}
         {onToggleBurnout && (
@@ -454,7 +563,17 @@ export function RidingControls({
             aria-pressed={burnoutEnabled}
             onClick={onToggleBurnout}
           >
-            原地燒胎 (Line-Lock)
+            🔥 原地燒胎
+          </button>
+        )}
+        {shiftMode === "MT" && onToggleManualBlip && (
+          <button
+            type="button"
+            className="mode-button"
+            aria-pressed={manualBlipEnabled}
+            onClick={onToggleManualBlip}
+          >
+            🎯 手動補油挑戰
           </button>
         )}
         {canToggleRotaryPort && onToggleRotaryPort && (

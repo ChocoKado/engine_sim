@@ -54,6 +54,7 @@ const strokeOrder: readonly EngineStroke[] = ["intake", "compression", "power", 
 export function EngineView({
   vehicle,
   opponentVehicle = null,
+  opponentStartMs,
   snapshot,
   readState,
   readExhaustFlame,
@@ -61,6 +62,7 @@ export function EngineView({
 }: {
   vehicle: Vehicle;
   opponentVehicle?: Vehicle | null;
+  opponentStartMs?: number | null;
   snapshot: SimulationState;
   readState: () => SimulationState;
   readExhaustFlame: (advanceMs?: number) => number;
@@ -91,6 +93,7 @@ export function EngineView({
       <EngineScene
         vehicle={vehicle}
         opponentVehicle={opponentVehicle}
+        opponentStartMs={opponentStartMs}
         readState={readState}
         readExhaustFlame={readExhaustFlame}
         cutaway={cutaway}
