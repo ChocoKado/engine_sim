@@ -93,6 +93,8 @@ export interface Vehicle {
     readonly dragAreaM2: number;
     readonly downforceAreaM2?: number;
     readonly maxBrakeAccelerationG?: number;
+    readonly gripMultiplier?: number;
+    readonly coolingMultiplier?: number;
     readonly hybridAssist?: {
       readonly peakPowerKw: number;
       readonly capacityKj: number;

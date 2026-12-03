@@ -1519,8 +1519,19 @@ input, textarea {
 }
 
 /* =========================================================
-   M32 Pixel Car Racer 2D Stage & Unified Ergonomic Cockpit
+   M32–M33 Game Viewport Navigation, 10-Category Garage Shop,
+   Dyno Room & Portrait/Landscape Responsive Racing Cockpit
    ========================================================= */
+html, body {
+  overflow-x: clip;
+  max-width: 100vw;
+}
+
+fieldset, label, select, input, button {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1533,23 +1544,88 @@ input, textarea {
   border: 0;
 }
 
-.racing-console-stack {
+.game-viewport-shell {
+  max-width: 74rem;
+  padding-block: max(.65rem, env(safe-area-inset-top)) max(.85rem, env(safe-area-inset-bottom));
+}
+
+/* Top Game Navigation Bar */
+.game-top-nav {
   display: grid;
-  gap: .75rem;
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-  touch-action: manipulation;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: .45rem .65rem;
+  padding-bottom: .55rem;
+  margin-bottom: .65rem;
+  border-bottom: 1px solid var(--line);
 }
 
-.cockpit-status-inline {
-  margin-top: .18rem;
-  font-size: .76rem;
+.game-brand-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-width: 0;
 }
 
+.game-scene-tabs {
+  grid-column: 1 / -1;
+  order: 3;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .36rem;
+}
+
+.game-scene-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.55rem;
+  padding: .3rem .4rem;
+  border: 1px solid var(--line);
+  border-bottom-width: 3px;
+  border-radius: .46rem;
+  background: linear-gradient(180deg, var(--surface-elev), var(--surface));
+  color: var(--text);
+  font-size: clamp(.74rem, 2.2vw, .86rem);
+  font-weight: 850;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 65ms ease, border-color 110ms ease;
+}
+
+.game-scene-btn:active { transform: translateY(1.5px); }
+
+.game-scene-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: linear-gradient(180deg, var(--accent-dark), #171310);
+  color: var(--accent);
+  box-shadow: 0 0 .75rem rgba(255, 196, 37, 0.24);
+}
+
+.game-scene-race[aria-pressed="true"] {
+  border-color: var(--accent-hot);
+  background: linear-gradient(180deg, rgba(255, 61, 46, 0.28), #1e1014);
+  color: #ffe4e1;
+  box-shadow: 0 0 .85rem rgba(255, 61, 46, 0.34);
+}
+
+@media (min-width: 48rem), (orientation: landscape) and (min-width: 38rem) {
+  .game-top-nav {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .game-scene-tabs {
+    grid-column: auto;
+    order: 0;
+    max-width: 34rem;
+    justify-self: center;
+    width: 100%;
+  }
+}
+
+/* Pixel Stage (Garage / Dyno / Race) */
 .pixel-stage-wrap {
   position: relative;
-  margin-top: .58rem;
+  margin-top: .5rem;
   border: 2px solid var(--line);
   border-radius: .56rem;
   overflow: hidden;
@@ -1562,7 +1638,7 @@ input, textarea {
   width: 100%;
   height: auto;
   aspect-ratio: 320 / 112;
-  max-height: 11.8rem;
+  max-height: 11.2rem;
   object-fit: cover;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
@@ -1570,7 +1646,7 @@ input, textarea {
 
 .pixel-stage-hud {
   position: absolute;
-  inset: .42rem .5rem auto .5rem;
+  inset: .38rem .48rem auto .48rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1579,22 +1655,22 @@ input, textarea {
 }
 
 .pixel-stage-tag {
-  padding: .18rem .48rem;
+  padding: .16rem .46rem;
   border-radius: .32rem;
-  background: rgba(7, 11, 22, 0.78);
+  background: rgba(7, 11, 22, 0.8);
   border: 1px solid rgba(148, 175, 215, 0.25);
   color: #e2e8f0;
-  font: 800 .7rem/1.1 var(--mono);
+  font: 800 .68rem/1.1 var(--mono);
 }
 
 .pixel-cam-btn {
   pointer-events: auto;
-  padding: .22rem .52rem;
+  padding: .2rem .5rem;
   border-radius: .34rem;
   border: 1px solid rgba(148, 175, 215, 0.34);
-  background: rgba(12, 20, 36, 0.84);
+  background: rgba(12, 20, 36, 0.86);
   color: var(--text);
-  font: 750 .72rem/1.1 var(--mono);
+  font: 750 .7rem/1.1 var(--mono);
   cursor: pointer;
 }
 
@@ -1604,12 +1680,410 @@ input, textarea {
   box-shadow: 0 0 .55rem rgba(0, 229, 255, 0.35);
 }
 
+/* =========================================================
+   SCENE 1: GARAGE SHOWROOM & 10-CATEGORY PARTS SHOP
+   ========================================================= */
+.game-garage-layout,
+.game-dyno-layout {
+  display: grid;
+  gap: .75rem;
+  align-items: start;
+}
+
+@media (min-width: 52rem), (orientation: landscape) and (min-width: 38rem) {
+  .game-garage-layout,
+  .game-dyno-layout {
+    grid-template-columns: minmax(0, .94fr) minmax(0, 1.16fr);
+    gap: .8rem;
+  }
+  .garage-showroom-card,
+  .dyno-stage-card {
+    position: sticky;
+    top: .65rem;
+  }
+}
+
+.garage-version-line {
+  display: block;
+  margin-top: .14rem;
+  color: var(--muted);
+  font-size: .74rem;
+}
+.garage-version-line a { color: var(--accent); }
+
+.garage-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .38rem;
+  margin-top: .55rem;
+}
+
+@media (max-width: 380px) {
+  .garage-stats-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.garage-stats-strip > div {
+  display: grid;
+  gap: .14rem;
+  padding: .38rem .46rem;
+  border-radius: .42rem;
+  background: rgba(8, 13, 24, 0.68);
+  border: 1px solid rgba(145, 175, 215, 0.16);
+  min-width: 0;
+}
+
+.garage-stats-strip span {
+  font-size: .68rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.garage-stats-strip strong {
+  font: 850 .82rem/1.15 var(--mono);
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.garage-quick-actions,
+.dyno-footer-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .48rem;
+  margin-top: .6rem;
+}
+
+@media (max-width: 440px) {
+  .garage-quick-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.garage-rev-btn {
+  font-weight: 800;
+  border-color: var(--accent-cyan) !important;
+  color: #e0f7fa !important;
+}
+
+.go-race-cta {
+  min-height: 2.85rem;
+  padding: .45rem .95rem;
+  border: 1.5px solid #80ffbf;
+  border-bottom-width: 4px;
+  border-radius: .5rem;
+  background: linear-gradient(180deg, #00e676, #059669);
+  color: #041f12;
+  font: 900 .92rem/1.1 var(--mono);
+  letter-spacing: .02em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 0 1rem rgba(0, 230, 118, 0.34);
+}
+.go-race-cta:active { transform: translateY(1.5px); }
+
+.garage-bay-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .42rem;
+  margin-bottom: .65rem;
+}
+
+.garage-bay-tab {
+  min-height: 2.55rem;
+  padding: .35rem .5rem;
+  border: 1px solid var(--line);
+  border-bottom-width: 3px;
+  border-radius: .46rem;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: .84rem;
+  font-weight: 850;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.garage-bay-tab[aria-selected="true"] {
+  border-color: var(--accent-cyan);
+  background: rgba(0, 229, 255, 0.14);
+  color: var(--accent-cyan);
+}
+
+/* Overflow-Free Clickable Part Cards inside TuningWorkshopPanel */
+.pcr-workshop-panel {
+  margin-block: 0;
+  padding: .65rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pcr-workshop-summary { min-width: 0; }
+
+.shop-category-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .32rem;
+}
+
+@media (max-width: 400px) {
+  .shop-category-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.shop-tab-btn {
+  min-height: 2.35rem;
+  padding: .28rem .35rem;
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  background: rgba(12, 19, 34, 0.8);
+  color: var(--muted);
+  font-size: .76rem;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.shop-tab-btn[aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent-dark);
+  color: var(--accent);
+}
+
+.shop-tab-body {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+}
+
+.shop-part-group {
+  display: grid;
+  gap: .32rem;
+  min-width: 0;
+}
+
+.shop-part-title {
+  font-size: .75rem;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.shop-part-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .38rem;
+  min-width: 0;
+}
+
+@media (min-width: 36rem) {
+  .shop-part-cards {
+    grid-template-columns: repeat(auto-fit, minmax(8.2rem, 1fr));
+  }
+}
+
+.shop-part-card {
+  display: grid;
+  align-content: space-between;
+  gap: .18rem;
+  min-height: 4.1rem;
+  padding: .42rem .48rem;
+  border: 1px solid var(--line);
+  border-bottom-width: 3px;
+  border-radius: .44rem;
+  background: linear-gradient(160deg, var(--surface-elev), var(--surface));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.shop-part-card[aria-pressed="true"] {
+  border-color: var(--accent-cyan);
+  background: linear-gradient(155deg, rgba(0, 229, 255, 0.2), rgba(14, 26, 46, 0.95));
+  box-shadow: 0 0 .65rem rgba(0, 229, 255, 0.24);
+}
+
+.shop-part-card:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.shop-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem;
+}
+
+.shop-tier-pill {
+  padding: .1rem .32rem;
+  border-radius: .24rem;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--accent);
+  font: 850 .62rem/1.1 var(--mono);
+  font-style: normal;
+}
+
+.shop-part-card[aria-pressed="true"] .shop-tier-pill {
+  background: var(--accent-cyan);
+  color: #041624;
+}
+
+.shop-color-dot {
+  width: .72rem;
+  height: .72rem;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
+}
+
+.shop-card-name {
+  font-size: .78rem;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.shop-card-stat {
+  font: 700 .68rem/1.15 var(--mono);
+  color: var(--muted);
+}
+
+.shop-part-card[aria-pressed="true"] .shop-card-stat {
+  color: #bae6fd;
+}
+
+/* Garage Vehicle Selector */
+.garage-car-selector {
+  display: grid;
+  gap: .55rem;
+  min-width: 0;
+}
+
+.garage-cat-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5.2rem, 1fr));
+  gap: .36rem;
+}
+
+.garage-brand-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .32rem;
+}
+
+.brand-chip {
+  padding: .26rem .58rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(12, 19, 34, 0.78);
+  color: var(--muted);
+  font: 750 .76rem/1.1 var(--mono);
+  cursor: pointer;
+}
+
+.brand-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-dark);
+  color: var(--accent);
+}
+
+.garage-vehicle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .45rem;
+  max-height: 22rem;
+  overflow-y: auto;
+  padding-right: .15rem;
+}
+
+@media (min-width: 40rem) {
+  .garage-vehicle-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.dyno-bench-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: .45rem;
+  margin-top: .5rem;
+}
+
+.aero-scene-wrap {
+  display: grid;
+  gap: .65rem;
+}
+
+/* =========================================================
+   SCENE 3: RACE COCKPIT (PORTRAIT & LANDSCAPE GAME HUD)
+   ========================================================= */
+.racing-console-stack {
+  display: grid;
+  gap: .65rem;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.cockpit-status-inline {
+  margin-top: .14rem;
+  font-size: .74rem;
+}
+
+.race-cockpit-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .45rem .65rem;
+}
+
+.race-submode-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: .28rem;
+  padding: .18rem;
+  border-radius: .46rem;
+  border: 1px solid var(--line);
+  background: rgba(8, 13, 24, 0.75);
+}
+
+.race-submode-btn {
+  padding: .28rem .56rem;
+  border: 1px solid transparent;
+  border-radius: .34rem;
+  background: transparent;
+  color: var(--muted);
+  font-size: .76rem;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.race-submode-btn[aria-selected="true"] {
+  border-color: var(--accent-cyan);
+  background: rgba(0, 229, 255, 0.16);
+  color: var(--accent-cyan);
+}
+
+.cockpit-setup-drawer {
+  margin-top: .5rem;
+  display: grid;
+  gap: .4rem;
+}
+
+.cockpit-setup-drawer .controls-panel {
+  padding: .68rem .78rem;
+  background: rgba(9, 15, 28, 0.92);
+}
+
 /* Unified Hands-On Driving Deck: Gauges + Shifters + NOS + Pedals Together */
 .cockpit-driving-deck {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: .55rem;
-  margin-top: .35rem;
+  gap: .52rem;
+  margin-top: .32rem;
   align-items: stretch;
 }
 
@@ -1618,7 +2092,7 @@ input, textarea {
   order: -1;
   display: grid;
   align-content: start;
-  gap: .45rem;
+  gap: .42rem;
   min-width: 0;
 }
 
@@ -1629,67 +2103,30 @@ input, textarea {
 .deck-wing {
   display: flex;
   flex-direction: column;
-  gap: .48rem;
+  gap: .45rem;
   min-width: 0;
 }
 
 .deck-wing .pedal-button {
   flex: 1;
-  min-height: clamp(6.8rem, 16.5svh, 9.5rem);
+  min-height: clamp(6.6rem, 16svh, 9.2rem);
 }
 
 .deck-wing .nos-spray-button {
   justify-content: center;
   text-align: center;
-  padding: .42rem .55rem;
+  padding: .4rem .5rem;
 }
 
-@media (min-width: 46rem), (min-width: 36rem) and (orientation: landscape) {
-  .cockpit-driving-deck {
-    grid-template-columns: minmax(8.8rem, .64fr) minmax(0, 1.72fr) minmax(8.8rem, .64fr);
-    gap: .72rem;
-  }
-  .deck-wing-left { order: 1; }
-  .deck-gauges-center {
-    grid-column: auto;
-    order: 2;
-  }
-  .deck-wing-right { order: 3; }
-  .deck-wing .shift-button {
-    min-height: 3.45rem;
-  }
-  .deck-wing .pedal-button {
-    min-height: 11.5rem;
-  }
-}
-
-.cockpit-feature-bar {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: .42rem;
-  margin-top: .55rem;
-  padding-top: .55rem;
-  border-top: 1px solid var(--line);
-}
-
-@media (max-width: 420px) {
-  .cockpit-feature-bar {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.cockpit-footer-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: .35rem .85rem;
+.compact-telemetry-strip {
+  margin: .45rem 0 0;
+  padding: .4rem .58rem;
 }
 
 .secondary-settings-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: .55rem 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: .5rem .9rem;
   align-items: center;
 }
 
@@ -1700,9 +2137,9 @@ input, textarea {
 }
 
 .controls-shortcut-hint {
-  margin-top: .22rem;
+  margin-top: .2rem;
   color: var(--muted);
-  font-size: .78rem;
+  font-size: .76rem;
 }
 
 .controls-shortcut-hint code {
@@ -1713,38 +2150,71 @@ input, textarea {
   font-family: var(--mono);
 }
 
-@media (orientation: landscape) and (max-height: 32rem), (orientation: portrait) and (max-height: 42rem) {
-  .site-header-bar { margin-bottom: .45rem; padding-bottom: .4rem; }
-  .vehicle-section { margin-block: 0 .5rem; }
-  .vehicle-card { min-height: 3.4rem; }
-  .panel { padding: .6rem; }
-  .pixel-stage-canvas { max-height: 6.8rem; }
-  .readouts { gap: .38rem; padding: .48rem .58rem; }
+/* Desktop & Phone Landscape 3-Column Sim-Rig Gamepad Layout */
+@media (min-width: 46rem), (min-width: 35rem) and (orientation: landscape) {
+  .cockpit-driving-deck {
+    grid-template-columns: minmax(8.2rem, .62fr) minmax(0, 1.76fr) minmax(8.2rem, .62fr);
+    gap: .65rem;
+  }
+  .deck-wing-left { order: 1; }
+  .deck-gauges-center {
+    grid-column: auto;
+    order: 2;
+  }
+  .deck-wing-right { order: 3; }
+  .deck-wing .shift-button {
+    min-height: 3.35rem;
+  }
+  .deck-wing .pedal-button {
+    min-height: 11rem;
+  }
+}
+
+/* Compact Phone Landscape (e.g. iPhone 844x390 / 932x430): Fit Entire Cockpit on ONE Screen! */
+@media (orientation: landscape) and (max-height: 32rem) {
+  .game-viewport-shell {
+    padding-block: max(.35rem, env(safe-area-inset-top)) max(.4rem, env(safe-area-inset-bottom));
+  }
+  .game-top-nav {
+    padding-bottom: .32rem;
+    margin-bottom: .38rem;
+  }
+  .game-scene-btn { min-height: 2.15rem; font-size: .75rem; }
+  .panel { padding: .52rem .65rem; }
+  .pixel-stage-wrap { margin-top: .32rem; }
+  .pixel-stage-canvas { max-height: 5.2rem; }
+  .shift-light-bar { margin-block: .22rem .28rem; padding: .2rem .4rem; }
+  .readouts {
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, .72fr) minmax(2.7rem, .48fr);
+    align-items: center;
+    gap: .35rem;
+    padding: .42rem .55rem;
+  }
+  .rpm-readout { grid-column: auto; }
   .tach-dial-svg { display: none; }
   .tach-cluster { grid-template-columns: minmax(0, 1fr); }
-  .speed-readout .readout-value { font-size: clamp(2rem, 1.6rem + 2.4vw, 3.6rem); }
-  .gear-readout .readout-value { font-size: clamp(1.75rem, 1.5rem + 1.4vw, 2.8rem); }
-  .deck-wing .shift-button { min-height: 2.75rem; }
-  .deck-wing .pedal-button { min-height: 5.2rem; }
+  .rpm-heading .readout-value { font-size: 1.35rem; }
+  .speed-readout .readout-value { font-size: 1.95rem; }
+  .gear-readout .readout-value { font-size: 1.85rem; }
+  .sub-gauges-row { padding-top: .3rem; gap: .35rem; }
+  .dashboard-feedback { min-block-size: 1.6em; margin-top: .2rem; font-size: .78rem; }
+  .deck-wing .shift-button { min-height: 2.55rem; }
+  .deck-wing .pedal-button { min-height: 6.2rem; }
 }
 
 @media (orientation: portrait) and (max-width: 42rem) {
-  .vehicle-options-scroll { grid-template-rows: auto; }
-  .controls-panel { padding: .7rem; }
-  .control-actions { flex-shrink: 0; }
-  .audio-toggle { min-inline-size: 5.1rem; padding-inline: .35rem; }
-  .deck-wing .pedal-button::before {
-    inset: .75rem auto .75rem .75rem;
-    width: .38rem;
+  .race-submode-pills {
+    width: 100%;
+    order: 3;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .pedal-status { font-size: clamp(1.35rem, 5.8vw, 1.75rem); }
-}
-
-@media (min-width: 35rem) and (orientation: landscape) and (max-height: 32rem) {
-  .console-shell { padding-block: max(.55rem, env(safe-area-inset-top)) max(.55rem, env(safe-area-inset-bottom)); }
-  .vehicle-card { min-height: 2.85rem; }
-  .vehicle-spec { display: none; }
-  .section-heading h2 { font-size: .875rem; }
-  .readouts { grid-template-columns: minmax(0, 1.8fr) minmax(0, .68fr) minmax(2.6rem, .5fr); align-items: stretch; }
-  .rpm-readout { grid-column: auto; align-self: center; }
+  .race-submode-btn { text-align: center; }
+  .control-actions { flex-shrink: 0; }
+  .audio-toggle { min-inline-size: 4.8rem; padding-inline: .35rem; }
+  .deck-wing .pedal-button::before {
+    inset: .72rem auto .72rem .72rem;
+    width: .36rem;
+  }
+  .pedal-status { font-size: clamp(1.3rem, 5.6vw, 1.7rem); }
 }

@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { DragRacePanel } from "../components/DragRacePanel";
 import { LiveDynoChart } from "../components/LiveDynoChart";
 import { OfflineStatus } from "../components/OfflineStatus";
@@ -22,42 +22,54 @@ import type { Vehicle } from "../data/vehicles";
 import { useEngineAudio } from "../hooks/useEngineAudio";
 import { useSimulation } from "../hooks/useSimulation";
 import type { AcousticEnvironment } from "../lib/acoustic-ir";
-import { PIT_ENTRY_LENGTH_M, PIT_EXIT_LENGTH_M, PIT_SPEED_LIMIT_KMH, rpmFromRadiansPerSecond, targetLaunchRpm } from "../lib/simulation";
+import {
+  PIT_ENTRY_LENGTH_M,
+  PIT_EXIT_LENGTH_M,
+  PIT_SPEED_LIMIT_KMH,
+  rpmFromRadiansPerSecond,
+  targetLaunchRpm,
+} from "../lib/simulation";
 import type { SimulationState } from "../lib/simulation";
-import { resolveTransmissionType, TRANSMISSION_LABELS } from "../lib/transmission";
+import { getOverallRatio, resolveTransmissionType, TRANSMISSION_LABELS } from "../lib/transmission";
 import {
   applyTuningBuild,
   computePerformanceRating,
-  isStockBuild,
+  countUpgradedParts,
   nosShotPsFor,
   STOCK_TUNING_BUILD,
 } from "../lib/vehicle-builds";
 import type { TuningBuild } from "../lib/vehicle-builds";
 
 type UiTheme = "redline" | "wangan" | "arcade";
+type GameScene = "garage" | "dyno" | "race" | "aerospace";
+type RaceSubMode = "free" | "drag" | "hotlap";
+type RoadMode = "motorcycle" | "car" | "formula1" | "endurance";
+type GarageBayTab = "parts" | "cars";
+
 const THEME_OPTIONS: readonly { id: UiTheme; label: string }[] = [
-  { id: "redline", label: "🔥 熱血紅線" },
-  { id: "wangan", label: "⚡ 灣岸霓虹" },
-  { id: "arcade", label: "🕹️ 街機像素" },
+  { id: "redline", label: "🔥 紅線" },
+  { id: "wangan", label: "⚡ 灣岸" },
+  { id: "arcade", label: "🕹️ 街機" },
 ];
 
-const simulationModes = {
-  motorcycle: { label: "機車", heading: "騎乘控制台" },
-  car: { label: "汽車", heading: "駕駛控制台" },
-  formula1: { label: "F1", heading: "F1 引擎控制台" },
-  endurance: { label: "耐力賽", heading: "耐力賽引擎控制台" },
-  aircraft: { label: "飛機", heading: "飛機引擎控制台" },
-  space: { label: "航天", heading: "航天引擎控制台" },
-} as const;
-type SimulationMode = keyof typeof simulationModes;
-type RoadMode = "motorcycle" | "car" | "formula1" | "endurance";
-const modeOptions = Object.keys(simulationModes) as SimulationMode[];
+const ROAD_CATEGORIES: readonly { id: RoadMode; label: string }[] = [
+  { id: "motorcycle", label: "🏍️ 機車" },
+  { id: "car", label: "🚗 汽車" },
+  { id: "formula1", label: "🏎️ F1" },
+  { id: "endurance", label: "🏆 耐力賽" },
+];
+
 const roadCatalogs: Record<RoadMode, readonly Vehicle[]> = {
-  motorcycle: vehicles, car: cars, formula1: formulaOneCars, endurance: enduranceCars,
+  motorcycle: vehicles,
+  car: cars,
+  formula1: formulaOneCars,
+  endurance: enduranceCars,
 };
-const AerospaceConsole = dynamic(() => import("../components/AerospaceConsole").then((module) => module.AerospaceConsole), {
-  loading: () => <p className="panel" role="status">載入引擎控制台</p>,
-});
+
+const AerospaceConsole = dynamic(
+  () => import("../components/AerospaceConsole").then((module) => module.AerospaceConsole),
+  { loading: () => <p className="panel" role="status">載入推進台架…</p> },
+);
 
 function polarPoint(cx: number, cy: number, radius: number, deg: number): [number, number] {
   const rad = (deg * Math.PI) / 180;
@@ -203,24 +215,67 @@ interface ShiftBanner {
   grade: "perfect" | "great" | "early" | "revmatch" | "danger";
 }
 
-function DrivingConsole({
+function HoldThrottlePill({
+  label,
+  onHoldChange,
+}: {
+  label: string;
+  onHoldChange: (opening: number) => void;
+}) {
+  const [holding, setHolding] = useState(false);
+  return (
+    <button
+      type="button"
+      className="mode-button garage-rev-btn"
+      aria-pressed={holding}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setHolding(true);
+        onHoldChange(1);
+      }}
+      onPointerUp={() => {
+        setHolding(false);
+        onHoldChange(0);
+      }}
+      onPointerCancel={() => {
+        setHolding(false);
+        onHoldChange(0);
+      }}
+      onLostPointerCapture={() => {
+        setHolding(false);
+        onHoldChange(0);
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+
+function DrivingGameShell({
+  scene,
+  onChangeScene,
   baseVehicle,
   tuningBuild,
   onChangeTuningBuild,
+  vehicleSelector,
 }: {
+  scene: "garage" | "dyno" | "race";
+  onChangeScene: (next: "garage" | "dyno" | "race") => void;
   baseVehicle: Vehicle;
   tuningBuild: TuningBuild;
   onChangeTuningBuild: (next: TuningBuild) => void;
+  vehicleSelector: ReactNode;
 }) {
   const vehicle = useMemo(() => applyTuningBuild(baseVehicle, tuningBuild), [baseVehicle, tuningBuild]);
   const configurationKey = JSON.stringify(tuningBuild);
   const nosShotPs = useMemo(() => nosShotPsFor(vehicle, tuningBuild.nosTier), [vehicle, tuningBuild.nosTier]);
   const piRating = useMemo(() => computePerformanceRating(vehicle, tuningBuild.nosTier), [vehicle, tuningBuild.nosTier]);
+  const upgradedCount = useMemo(() => countUpgradedParts(tuningBuild), [tuningBuild]);
 
-  const [showDyno, setShowDyno] = useState(false);
-  const [showWorkshop, setShowWorkshop] = useState(false);
-  const [showDragPk, setShowDragPk] = useState(false);
-  const [showHotlap, setShowHotlap] = useState(false);
+  const [garageBayTab, setGarageBayTab] = useState<GarageBayTab>("parts");
+  const [raceSubMode, setRaceSubMode] = useState<RaceSubMode>("free");
+  const [showSetupDrawer, setShowSetupDrawer] = useState(false);
   const [dragOpponent, setDragOpponent] = useState<Vehicle | null>(null);
   const [opponentStartMs, setOpponentStartMs] = useState<number | null>();
   const [tuning, setTuning] = useState<TuningProfile>(tuningProfiles[0]);
@@ -250,18 +305,31 @@ function DrivingConsole({
 
   useEffect(() => () => { pendingIgnition.current = null; }, [vehicle.id]);
 
-  const effectiveTuning = useMemo<TuningProfile>(() => ({
-    ...tuning,
-    voicing: {
-      ...tuning.voicing,
-      turboFlutter: canToggleTurboFlutter && turboFlutterEnabled ? 1 : 0,
-      rotaryPort: canToggleRotaryPort && rotaryPortEnabled ? 1 : 0,
-    },
-  }), [canToggleRotaryPort, canToggleTurboFlutter, rotaryPortEnabled, tuning, turboFlutterEnabled]);
+  // Titanium straight-pipe exhaust automatically boosts harmonic bite when default stock voicing is selected!
+  const effectiveTuning = useMemo<TuningProfile>(() => {
+    const exhaustTier = tuningBuild.intakeExhaustTier ?? "stock";
+    const isDefaultVoicing = tuning.id === tuningProfiles[0].id;
+    const baseHarmonics = exhaustTier === "titanium" && isDefaultVoicing
+      ? 1.32
+      : exhaustTier === "sport" && isDefaultVoicing
+        ? 1.14
+        : tuning.voicing.harmonics;
+    return {
+      ...tuning,
+      voicing: {
+        ...tuning.voicing,
+        harmonics: baseHarmonics,
+        turboFlutter: canToggleTurboFlutter && (turboFlutterEnabled || tuningBuild.forcedInductionTier === "goldTurbo" || tuningBuild.forcedInductionTier === "diamondTurbo") ? 1 : 0,
+        rotaryPort: canToggleRotaryPort && rotaryPortEnabled ? 1 : 0,
+      },
+    };
+  }, [canToggleRotaryPort, canToggleTurboFlutter, rotaryPortEnabled, tuning, tuningBuild.forcedInductionTier, tuningBuild.intakeExhaustTier, turboFlutterEnabled]);
+
+  const effectiveAcousticEnv: AcousticEnvironment = scene === "dyno" ? "dyno" : acousticEnv;
 
   const {
     audioStatus, sendAudioState, updateSpatialAudio, toggleAudio, startIgnitionAudio, volume, changeVolume, readExhaustFlame,
-  } = useEngineAudio(vehicle, effectiveTuning, true, acousticEnv);
+  } = useEngineAudio(vehicle, effectiveTuning, true, effectiveAcousticEnv);
   const {
     snapshot, readState, pedalReset, setPedal, shift, setShiftMode, setRoadSpeedLimitDisabled, nosActive, setNosActive,
     toggleEngine, requestPitReturn, resetSimulation,
@@ -281,15 +349,18 @@ function DrivingConsole({
     manualBlipChallenge,
     configurationKey,
   );
-  const { engineAngularVelocity, vehicleSpeed, gear, powerOn, enginePhase, engineWarmth, shiftMode, shift: pendingShift, lastShift, engineFailed,
+
+  const {
+    engineAngularVelocity, vehicleSpeed, gear, powerOn, enginePhase, engineWarmth, shiftMode, shift: pendingShift, lastShift, engineFailed,
     roadSpeedLimitDisabled, hybridEnergyKj, hybridPowerKw, electricEnergyKj, electricPowerKw, turboBoostBar,
-    coolantTempC, nosBottlePct, nosInjecting, rearLockChirp, mechanicalOverRev } = snapshot;
-  const isRace = vehicle.kind === "formula1" || vehicle.kind === "endurance";
+    coolantTempC, nosBottlePct, nosInjecting, rearLockChirp, mechanicalOverRev,
+    pitZone, pitDistanceM, vtecEngagement, vvaEngagement, superchargerAngularVelocity, launchActive, perfTimer,
+    tireSlipRatio, wheelieAngleRad, tcsCut, burnoutActive,
+  } = snapshot;
+
   const hybrid = vehicle.physics.hybridAssist;
   const electric = vehicle.physics.electricDrive;
   const speedKmh = vehicleSpeed * 3.6;
-  const { pitZone, pitDistanceM, vtecEngagement, vvaEngagement, superchargerAngularVelocity, launchActive, perfTimer,
-    tireSlipRatio, wheelieAngleRad, tcsCut, burnoutActive } = snapshot;
   const vva = vehicle.geometry.vva;
   const currentRpm = rpmFromRadiansPerSecond(engineAngularVelocity);
   const impellerRpm = Math.round(rpmFromRadiansPerSecond(superchargerAngularVelocity));
@@ -321,7 +392,7 @@ function DrivingConsole({
       if (mechanicalOverRev || lastShift.endRpm > vehicle.physics.fuelCutRpm * 1.02) {
         nextBanner = { id: Date.now(), label: "⚠️ OVER-REV DANGER!", sub: `退檔機械超轉 ${Math.round(lastShift.endRpm)} RPM!`, grade: "danger" };
       } else if (chirp > 0.15) {
-        nextBanner = { id: Date.now(), label: "退檔反拖", sub: "未補油退檔・後輪反拖尖叫（示意）", grade: "early" };
+        nextBanner = { id: Date.now(), label: "🛞 退檔反拖", sub: "未補油退檔・後輪反拖尖叫（示意）", grade: "early" };
       } else if (lastShift.endRpm >= refRpm * 0.65) {
         nextBanner = { id: Date.now(), label: "🎯 REV-MATCH DOWNSHIFT!", sub: `${lastShift.fromGear}→${lastShift.targetGear} · 精準退檔進甜蜜點`, grade: "revmatch" };
       }
@@ -334,17 +405,6 @@ function DrivingConsole({
     const timer = setTimeout(() => setShiftBanner(null), 1850);
     return () => clearTimeout(timer);
   }, [shiftBanner]);
-
-  const ignitionLabel = enginePhase === "electric" ? (vehicleSpeed > 0.3 ? "電力出站" : "電力待命")
-    : enginePhase === "cranking" ? "啟動中"
-    : nosInjecting ? `⚡ NOS 氮氣全開噴射 (+${nosShotPs} PS)`
-    : burnoutActive ? "🔥 原地燒胎暖胎中"
-    : launchActive ? (vehicle.turbocharger ? "💥 偏時彈射待命" : "🚀 彈射起步待命")
-    : trackPilot.active ? `🏁 AI 賽道刷圈・${trackPilot.zoneName}`
-    : enginePhase === "running" ? (engineWarmth < 0.9 && gear === 0 && snapshot.throttle === 0 ? "暖車中" : "引擎運轉")
-    : "動力關閉";
-  const gears = vehicle.kind ? Array.from({ length: vehicle.gears + 1 }, (_, index) => index)
-    : [1, 0, ...Array.from({ length: Math.max(0, vehicle.gears - 1) }, (_, index) => index + 2)];
 
   function toggleIgnition() {
     if (pendingIgnition.current) return;
@@ -363,35 +423,258 @@ function DrivingConsole({
     void ready.then(startEngine, startEngine);
   }
 
-  const hybridLabel = hybridPowerKw < -0.5
-    ? (snapshot.brake > 0.02 ? "ERS 煞車回充" : "ERS 收油回充")
-    : "ERS 輔助";
-  const electricLabel = electricPowerKw < -0.5
-    ? (snapshot.brake > 0.02 ? "電力煞車回充" : "電力收油回充")
-    : "電力輸出";
+  const ignitionLabel = enginePhase === "electric" ? (vehicleSpeed > 0.3 ? "電力出站" : "電力待命")
+    : enginePhase === "cranking" ? "啟動中"
+    : nosInjecting ? `⚡ NOS 氮氣全開 (+${nosShotPs} PS)`
+    : burnoutActive ? "🔥 原地燒胎暖胎中"
+    : launchActive ? (vehicle.turbocharger ? "💥 偏時彈射待命" : "🚀 彈射起步待命")
+    : trackPilot.active ? `🏁 AI 刷圈・${trackPilot.zoneName}`
+    : enginePhase === "running" ? (engineWarmth < 0.9 && gear === 0 && snapshot.throttle === 0 ? "暖車中" : "引擎運轉")
+    : "動力關閉";
+  const gears = vehicle.kind ? Array.from({ length: vehicle.gears + 1 }, (_, index) => index)
+    : [1, 0, ...Array.from({ length: Math.max(0, vehicle.gears - 1) }, (_, index) => index + 2)];
 
   const coolantPct = Math.min(100, Math.max(5, ((coolantTempC - 20) / 100) * 100));
   const boostPsi = turboBoostBar * 14.5038;
   const maxBoostBar = vehicle.turbocharger?.maxBoostBar ?? 1.5;
+  const topRatio = getOverallRatio(vehicle, vehicle.gears);
+  const theoreticalTopKmh = topRatio > 0
+    ? Math.round(((vehicle.physics.fuelCutRpm * Math.PI) / 30) * (vehicle.physics.rollingRadiusM / topRatio) * 3.6)
+    : 0;
+
+  // SCENE 1: GARAGE SHOWROOM & PARTS SHOP
+  if (scene === "garage") {
+    return (
+      <div className="game-garage-layout" onContextMenu={(e) => e.preventDefault()}>
+        <section className="panel garage-showroom-card" aria-label="車庫展示台">
+          <div className="dashboard-heading">
+            <div className="dashboard-title-group">
+              <span className={`pi-badge pi-tier-${piRating.tier.toLowerCase()}`}>
+                {piRating.tier} {piRating.score}
+              </span>
+              <div>
+                <h2>{vehicle.brand} {vehicle.name}</h2>
+                <small className="garage-version-line">{vehicle.version} · <a href={vehicle.source} target="_blank" rel="noopener noreferrer">原廠資料</a></small>
+              </div>
+            </div>
+            <CockpitHeaderActions
+              powerOn={powerOn}
+              pitControls={pitZone !== null}
+              engineFailed={engineFailed}
+              audioStatus={audioStatus}
+              onToggleAudio={toggleAudio}
+              onToggleEngine={toggleIgnition}
+              onReset={resetSimulation}
+            />
+          </div>
+
+          <PixelStage
+            vehicle={vehicle}
+            tuningBuild={tuningBuild}
+            sceneMode="garage"
+            acousticEnvironment={effectiveAcousticEnv}
+            readState={readState}
+            readExhaustFlame={readExhaustFlame}
+            onSpatialAudio={updateSpatialAudio}
+          />
+
+          <div className="garage-stats-strip">
+            <div><span>峰值馬力</span><strong>{Math.round(vehicle.physics.peakPowerPs)}{nosShotPs > 0 ? `+${nosShotPs}` : ""} PS</strong></div>
+            <div><span>峰值扭力</span><strong>{Math.round(vehicle.physics.peakTorqueNm)} Nm</strong></div>
+            <div><span>裝備車重</span><strong>{vehicle.physics.curbMassKg} kg</strong></div>
+            <div><span>齒比極速</span><strong>{theoreticalTopKmh} km/h</strong></div>
+          </div>
+
+          <div className="garage-quick-actions">
+            <HoldThrottlePill
+              label={powerOn ? `💨 按住空催試聽 (${Math.round(currentRpm)} RPM)` : "💡 先點右上「啟動」可空催試聽排氣"}
+              onHoldChange={(val) => setPedal("throttle", val)}
+            />
+            <button
+              type="button"
+              className="go-race-cta"
+              onClick={() => onChangeScene("race")}
+            >
+              🏁 出發上路 GO RACE!
+            </button>
+          </div>
+        </section>
+
+        <section className="panel garage-bay-card" aria-label="車庫選車與改裝商店">
+          <div className="garage-bay-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={garageBayTab === "parts"}
+              className="garage-bay-tab"
+              onClick={() => setGarageBayTab("parts")}
+            >
+              🔧 改裝零件廠{upgradedCount > 0 ? ` (${upgradedCount})` : ""}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={garageBayTab === "cars"}
+              className="garage-bay-tab"
+              onClick={() => setGarageBayTab("cars")}
+            >
+              🚗 切換車款 (136 台)
+            </button>
+          </div>
+
+          {garageBayTab === "parts" ? (
+            <TuningWorkshopPanel
+              baseVehicle={baseVehicle}
+              tunedVehicle={vehicle}
+              build={tuningBuild}
+              launchRpm={launchRpm}
+              locked={replayStatus !== "idle" || trackPilot.active}
+              onChangeBuild={onChangeTuningBuild}
+            />
+          ) : (
+            vehicleSelector
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  // SCENE 2: DYNO TEST ROOM
+  if (scene === "dyno") {
+    const liveWheelPs = powerOn
+      ? Math.max(0, (snapshot.combustionTorqueNm * engineAngularVelocity + Math.max(0, electricPowerKw + hybridPowerKw) * 1000) / 735.49875)
+      : 0;
+    return (
+      <div className="game-dyno-layout" onContextMenu={(e) => e.preventDefault()}>
+        <section className="panel dyno-stage-card" aria-label="馬力機滾輪測試台">
+          <div className="dashboard-heading">
+            <div className="dashboard-title-group">
+              <span className={`pi-badge pi-tier-${piRating.tier.toLowerCase()}`}>{piRating.tier} {piRating.score}</span>
+              <div>
+                <h2>📈 馬力機房 · {vehicle.name}</h2>
+                <p className="ignition-readout cockpit-status-inline" data-phase={enginePhase}>
+                  <span aria-hidden="true" />{Math.round(currentRpm).toLocaleString("en-US")} RPM · {gear || "N"} 檔 · {Math.round(speedKmh)} km/h
+                </p>
+              </div>
+            </div>
+            <div className="dashboard-actions">
+              <ShiftModeControls mode={shiftMode} onModeChange={setShiftMode} />
+              <CockpitHeaderActions
+                powerOn={powerOn}
+                pitControls={pitZone !== null}
+                engineFailed={engineFailed}
+                audioStatus={audioStatus}
+                onToggleAudio={toggleAudio}
+                onToggleEngine={toggleIgnition}
+                onReset={resetSimulation}
+              />
+            </div>
+          </div>
+
+          <PixelStage
+            vehicle={vehicle}
+            tuningBuild={tuningBuild}
+            sceneMode="dyno"
+            acousticEnvironment="dyno"
+            readState={readState}
+            readExhaustFlame={readExhaustFlame}
+            onSpatialAudio={updateSpatialAudio}
+          />
+          <ShiftLightBar
+            rpm={currentRpm}
+            referenceRpm={vehicle.physics.referenceRpm}
+            limiterCut={snapshot.limiterCut}
+            launchActive={launchActive}
+            engineOn={snapshot.engineOn}
+          />
+
+          <div className="dyno-bench-controls">
+            <button type="button" className="mode-button" disabled={shiftMode === "AT"} onClick={() => shift(-1)}>− 降檔</button>
+            <HoldThrottlePill
+              label={powerOn ? "🔥 按住全油門拉馬力 (WOT PULL)" : "請先點右上「啟動」引擎"}
+              onHoldChange={(val) => setPedal("throttle", val)}
+            />
+            <button type="button" className="mode-button" disabled={shiftMode === "AT"} onClick={() => shift(1)}>+ 升檔</button>
+          </div>
+        </section>
+
+        <section className="panel dyno-chart-card" aria-label="即時馬力與扭力曲線單">
+          <div className="garage-stats-strip">
+            <div><span>即時輸出</span><strong>{Math.round(liveWheelPs)} PS</strong></div>
+            <div><span>峰值馬力</span><strong>{Math.round(vehicle.physics.peakPowerPs)} PS @ {vehicle.physics.peakPowerRpm}</strong></div>
+            <div><span>峰值扭力</span><strong>{Math.round(vehicle.physics.peakTorqueNm)} Nm @ {vehicle.physics.peakTorqueRpm}</strong></div>
+            <div><span>水溫</span><strong>{Math.round(coolantTempC)}°C</strong></div>
+          </div>
+          <LiveDynoChart vehicle={vehicle} snapshot={snapshot} />
+          <div className="dyno-footer-actions">
+            <button type="button" className="mode-button" onClick={() => onChangeScene("garage")}>🔧 回改裝廠微調</button>
+            <button type="button" className="go-race-cta" onClick={() => onChangeScene("race")}>🏁 上賽道實測 →</button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  // SCENE 3: FULL-VIEWPORT RACING COCKPIT (FREE RUN / DRAG PK / CIRCUIT HOTLAP)
+  const hybridLabel = hybridPowerKw < -0.5 ? (snapshot.brake > 0.02 ? "ERS 煞車回充" : "ERS 收油回充") : "ERS 輔助";
+  const electricLabel = electricPowerKw < -0.5 ? (snapshot.brake > 0.02 ? "電力煞車回充" : "電力收油回充") : "電力輸出";
 
   return (
     <div className="racing-console-stack" onContextMenu={(event) => event.preventDefault()}>
-      {/* Unified Pixel Car Racer Cockpit: Pixel Stage + Gauges + Shifter Paddles + NOS + Pedals ALL IN ONE! */}
       <section className="panel dashboard cockpit-arena" aria-labelledby="dashboard-title">
-        <div className="dashboard-heading">
+        <div className="race-cockpit-topbar">
           <div className="dashboard-title-group">
             <span className={`pi-badge pi-tier-${piRating.tier.toLowerCase()}`}>
               {piRating.tier} {piRating.score}
             </span>
             <div>
-              <h2 id="dashboard-title">{vehicle.brand} {vehicle.name}</h2>
+              <h2 id="dashboard-title">{vehicle.name}</h2>
               <p className="ignition-readout cockpit-status-inline" data-phase={enginePhase}>
                 <span aria-hidden="true" />{ignitionLabel}
               </p>
             </div>
           </div>
+
+          <div className="race-submode-pills" role="tablist" aria-label="競速子模式">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={raceSubMode === "free"}
+              className="race-submode-btn"
+              onClick={() => setRaceSubMode("free")}
+            >
+              🛣️ 自由炸街
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={raceSubMode === "drag"}
+              className="race-submode-btn"
+              onClick={() => setRaceSubMode("drag")}
+            >
+              🚦 直線 PK
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={raceSubMode === "hotlap"}
+              className="race-submode-btn"
+              onClick={() => setRaceSubMode("hotlap")}
+            >
+              🗺️ 賽道刷圈
+            </button>
+          </div>
+
           <div className="dashboard-actions">
             <ShiftModeControls mode={shiftMode} onModeChange={setShiftMode} />
+            <button
+              type="button"
+              className="mode-button"
+              aria-pressed={showSetupDrawer}
+              onClick={() => setShowSetupDrawer((prev) => !prev)}
+            >
+              ⚙️ 電控／音訊
+            </button>
             <CockpitHeaderActions
               powerOn={powerOn}
               pitControls={pitZone !== null}
@@ -404,11 +687,79 @@ function DrivingConsole({
           </div>
         </div>
 
+        {showSetupDrawer && (
+          <div className="cockpit-setup-drawer">
+            <RidingControls
+              title="音訊、場景與電控快速設定"
+              shiftMode={shiftMode}
+              volume={volume}
+              onVolumeChange={changeVolume}
+              tuning={tuning}
+              onTuningChange={setTuning}
+              availableTunings={tuningProfiles}
+              acousticEnvironment={acousticEnv}
+              onAcousticEnvironmentChange={setAcousticEnv}
+              canToggleRotaryPort={canToggleRotaryPort}
+              rotaryPortEnabled={rotaryPortEnabled}
+              onToggleRotaryPort={() => setRotaryPortEnabled((prev) => !prev)}
+              canToggleTurboFlutter={canToggleTurboFlutter}
+              turboFlutterEnabled={turboFlutterEnabled}
+              onToggleTurboFlutter={() => setTurboFlutterEnabled((prev) => !prev)}
+              launchControlEnabled={launchControlEnabled}
+              launchRpm={launchRpm}
+              onToggleLaunchControl={() => {
+                setLaunchControlEnabled((prev) => {
+                  if (!prev) setBurnoutMode(false);
+                  return !prev;
+                });
+              }}
+              advancedTractionEnabled={advancedTraction}
+              onToggleAdvancedTraction={() => setAdvancedTraction((prev) => !prev)}
+              tcsEnabled={tcsEnabled}
+              onToggleTcs={() => setTcsEnabled((prev) => !prev)}
+              burnoutEnabled={burnoutMode}
+              onToggleBurnout={() => {
+                setBurnoutMode((prev) => {
+                  if (!prev) setLaunchControlEnabled(false);
+                  return !prev;
+                });
+              }}
+              wetSurfaceEnabled={wetSurface}
+              onToggleWetSurface={() => setWetSurface((prev) => !prev)}
+              manualBlipEnabled={manualBlipChallenge}
+              onToggleManualBlip={() => setManualBlipChallenge((prev) => !prev)}
+              nosShotPs={nosShotPs}
+              recordingComparison={
+                <RecordingComparison
+                  vehicleId={vehicle.id}
+                  replayStatus={replayStatus}
+                  recordedRun={activeRecordedRun}
+                  disabled={trackPilot.active}
+                  onToggleRunRecording={toggleRunRecording}
+                  onToggleRunReplay={toggleRunReplay}
+                />
+              }
+            />
+            {vehicle.physics.speedLimitKmh !== undefined && (
+              <label className="road-limiter">
+                <input
+                  type="checkbox"
+                  checked={roadSpeedLimitDisabled}
+                  onChange={(event) => setRoadSpeedLimitDisabled(event.currentTarget.checked)}
+                />
+                模擬解除 {vehicle.physics.speedLimitKmh} km/h 道路限速
+              </label>
+            )}
+          </div>
+        )}
+
         <PixelStage
           vehicle={vehicle}
-          opponentVehicle={showDragPk ? dragOpponent : null}
-          opponentStartMs={showDragPk ? opponentStartMs : undefined}
-          acousticEnvironment={acousticEnv}
+          tuningBuild={tuningBuild}
+          sceneMode="race"
+          opponentVehicle={raceSubMode === "drag" ? dragOpponent : null}
+          opponentStartMs={raceSubMode === "drag" ? opponentStartMs : undefined}
+          acousticEnvironment={effectiveAcousticEnv}
           readState={readState}
           readExhaustFlame={readExhaustFlame}
           onSpatialAudio={updateSpatialAudio}
@@ -422,7 +773,7 @@ function DrivingConsole({
           engineOn={snapshot.engineOn}
         />
 
-        {showDragPk && (
+        {raceSubMode === "drag" && (
           <DragRacePanel
             key={`${vehicle.id}/${configurationKey}/${wetSurface}`}
             vehicle={vehicle}
@@ -434,6 +785,18 @@ function DrivingConsole({
             readLaunchTimestamp={readDragLaunchTimestamp}
             onOpponentStartChange={setOpponentStartMs}
             onOpponentChange={setDragOpponent}
+          />
+        )}
+
+        {raceSubMode === "hotlap" && (
+          <TrackHotlapPanel
+            pilot={trackPilot}
+            disabled={replayStatus === "recording"}
+            onSelectCircuit={selectTrackCircuit}
+            onTogglePilot={() => {
+              if (!trackPilot.active && !powerOn) void startIgnitionAudio();
+              toggleTrackPilot();
+            }}
           />
         )}
 
@@ -549,76 +912,26 @@ function DrivingConsole({
           </div>
         )}
 
-        <div className="cockpit-feature-bar" role="group" aria-label="改裝與競賽模式面板">
-          <button
-            type="button"
-            className={`mode-button${!isStockBuild(tuningBuild) ? " workshop-tuned-btn" : ""}`}
-            aria-pressed={showWorkshop}
-            onClick={() => setShowWorkshop((prev) => !prev)}
-          >
-            🔧 改裝工坊
-          </button>
-          <button type="button" className="mode-button" aria-pressed={showDragPk} onClick={() => setShowDragPk((prev) => !prev)}>
-            🏁 直線 PK
-          </button>
-          <button type="button" className="mode-button" aria-pressed={showHotlap} onClick={() => setShowHotlap((prev) => !prev)}>
-            🗺️ 賽道刷圈
-          </button>
-          <button type="button" className="mode-button" aria-pressed={showDyno} onClick={() => setShowDyno((prev) => !prev)}>
-            📈 馬力圖
-          </button>
-        </div>
-
-        {showWorkshop && (
-          <TuningWorkshopPanel
-            baseVehicle={baseVehicle}
-            tunedVehicle={vehicle}
-            build={tuningBuild}
-            launchRpm={launchRpm}
-            locked={replayStatus !== "idle" || trackPilot.active}
-            onChangeBuild={onChangeTuningBuild}
-          />
-        )}
-        {showHotlap && (
-          <TrackHotlapPanel
-            pilot={trackPilot}
-            disabled={replayStatus === "recording"}
-            onSelectCircuit={selectTrackCircuit}
-            onTogglePilot={() => {
-              if (!trackPilot.active && !powerOn) void startIgnitionAudio();
-              toggleTrackPilot();
-            }}
-          />
-        )}
-        {showDyno && <LiveDynoChart vehicle={vehicle} snapshot={snapshot} />}
-
-        <dl className="drive-readout">
+        <dl className="drive-readout compact-telemetry-strip">
           <div><dt>變速箱</dt><dd>{TRANSMISSION_LABELS[txType]}</dd></div>
-          <div><dt>峰值馬力</dt><dd>{Math.round(vehicle.physics.peakPowerPs + (nosInjecting ? nosShotPs : 0))} PS</dd></div>
+          <div><dt>馬力</dt><dd>{Math.round(vehicle.physics.peakPowerPs + (nosInjecting ? nosShotPs : 0))} PS</dd></div>
           {(advancedTraction || burnoutMode || wetSurface) && (
             <>
               <div>
-                <dt>{burnoutActive ? "燒胎滑移" : wetSurface ? "濕地滑移" : "輪胎滑移"}</dt>
+                <dt>{burnoutActive ? "燒胎滑移" : wetSurface ? "濕地滑移" : "滑移"}</dt>
                 <dd>{Math.round(tireSlipRatio * 100)}%{tcsCut > 0.05 ? ` · TCS -${Math.round(tcsCut * 72)}%` : ""}</dd>
               </div>
-              {!vehicle.kind && (
-                <div><dt>前輪孤輪</dt><dd>{wheelieDeg > 0 ? `+${wheelieDeg}°` : "貼地"}</dd></div>
-              )}
+              {!vehicle.kind && <div><dt>孤輪</dt><dd>{wheelieDeg > 0 ? `+${wheelieDeg}°` : "貼地"}</dd></div>}
             </>
           )}
           {vehicle.twoStroke && (
-            <div><dt>膨脹室</dt><dd>{currentRpm >= vehicle.twoStroke.powerbandStartRpm ? "開閥共振區" : `${vehicle.twoStroke.powerbandStartRpm} RPM 起`}</dd></div>
+            <div><dt>膨脹室</dt><dd>{currentRpm >= vehicle.twoStroke.powerbandStartRpm ? "開閥共振區" : `${vehicle.twoStroke.powerbandStartRpm} 起`}</dd></div>
           )}
-          {vehicle.geometry.vtec && <div><dt>VTEC</dt><dd>{vtecEngagement >= 0.6 ? "高角度凸輪" : "低角度凸輪"}</dd></div>}
-          {vva && <div><dt>VVA</dt><dd>{vva.switchRpm === null ? "待考" : vvaEngagement >= 0.5 ? "高揚程凸輪" : "低揚程凸輪"}</dd></div>}
-          {vehicle.supercharger && (
-            <div>
-              <dt>{vehicle.supercharger.whineStyle === "roots" ? "魯式增壓" : "增壓葉輪"}</dt>
-              <dd>{impellerRpm.toLocaleString("zh-TW")} RPM</dd>
-            </div>
-          )}
+          {vehicle.geometry.vtec && <div><dt>VTEC</dt><dd>{vtecEngagement >= 0.6 ? "高凸" : "低凸"}</dd></div>}
+          {vva && <div><dt>VVA</dt><dd>{vva.switchRpm === null ? "待考" : vvaEngagement >= 0.5 ? "高揚程" : "低揚程"}</dd></div>}
+          {vehicle.supercharger && <div><dt>增壓轉速</dt><dd>{impellerRpm.toLocaleString("zh-TW")} RPM</dd></div>}
           {hybrid && <>
-            <div><dt>ERS 電量</dt><dd>{Math.round(100 * hybridEnergyKj / hybrid.capacityKj)}%</dd></div>
+            <div><dt>ERS</dt><dd>{Math.round(100 * hybridEnergyKj / hybrid.capacityKj)}%</dd></div>
             <div><dt>{hybridLabel}</dt><dd>{Math.round(Math.abs(hybridPowerKw))} kW</dd></div>
           </>}
           {electric && <>
@@ -628,107 +941,36 @@ function DrivingConsole({
           {(perfTimer.running || perfTimer.zeroTo100Seconds !== null || perfTimer.quarterMileSeconds !== null) && (
             <>
               <div>
-                <dt>0–100 km/h</dt>
-                <dd>{perfTimer.zeroTo100Seconds !== null ? `${perfTimer.zeroTo100Seconds.toFixed(2)} s` : `${perfTimer.elapsedSeconds.toFixed(1)} s…`}</dd>
+                <dt>0–100</dt>
+                <dd>{perfTimer.zeroTo100Seconds !== null ? `${perfTimer.zeroTo100Seconds.toFixed(2)}s` : `${perfTimer.elapsedSeconds.toFixed(1)}s…`}</dd>
               </div>
               {(perfTimer.zeroTo200Seconds !== null || speedKmh >= 100) && (
                 <div>
-                  <dt>0–200 km/h</dt>
-                  <dd>{perfTimer.zeroTo200Seconds !== null ? `${perfTimer.zeroTo200Seconds.toFixed(2)} s` : `${perfTimer.elapsedSeconds.toFixed(1)} s…`}</dd>
+                  <dt>0–200</dt>
+                  <dd>{perfTimer.zeroTo200Seconds !== null ? `${perfTimer.zeroTo200Seconds.toFixed(2)}s` : `${perfTimer.elapsedSeconds.toFixed(1)}s…`}</dd>
                 </div>
               )}
               <div>
-                <dt>0–400 m</dt>
+                <dt>0–400m</dt>
                 <dd>
                   {perfTimer.quarterMileSeconds !== null
-                    ? `${perfTimer.quarterMileSeconds.toFixed(2)} s @ ${Math.round(perfTimer.quarterMileSpeedKmh ?? 0)} km/h`
-                    : `${Math.round(perfTimer.distanceM)} m`}
+                    ? `${perfTimer.quarterMileSeconds.toFixed(2)}s @ ${Math.round(perfTimer.quarterMileSpeedKmh ?? 0)}`
+                    : `${Math.round(perfTimer.distanceM)}m`}
                 </dd>
               </div>
             </>
           )}
         </dl>
-
-        <div className="cockpit-footer-meta">
-          <p className="dashboard-note">傳動與改裝採近似物理模型，計入滾阻、風阻、輪胎摩擦極限與水溫熱衰減。像素車與物理聲浪為合成示意。</p>
-          {vehicle.physics.speedLimitKmh !== undefined && (
-            <label className="road-limiter">
-              <input
-                type="checkbox"
-                checked={roadSpeedLimitDisabled}
-                onChange={(event) => setRoadSpeedLimitDisabled(event.currentTarget.checked)}
-              />
-              模擬解除 {vehicle.physics.speedLimitKmh} km/h 限速
-            </label>
-          )}
-        </div>
-        {((canToggleTurboFlutter && turboFlutterEnabled) || (canToggleRotaryPort && rotaryPortEnabled)) && (
-          <p className="dashboard-note audio-voicing-note">
-            {canToggleRotaryPort && rotaryPortEnabled && canToggleTurboFlutter && turboFlutterEnabled
-              ? "已同時啟用橋式汽口怠速脈衝（Brap）與渦輪收油顫振（Stu-tu-tu）。"
-              : canToggleTurboFlutter && turboFlutterEnabled
-                ? "增壓收油的改裝進氣顫振音色（Stu-tu-tu）。"
-                : "改裝橋式汽口的斷續怠速脈衝音色（Brap）。"}
-          </p>
-        )}
       </section>
-
-      <RidingControls
-        title="音色、場景與電控調校"
-        shiftMode={shiftMode}
-        volume={volume}
-        onVolumeChange={changeVolume}
-        tuning={tuning}
-        onTuningChange={setTuning}
-        availableTunings={tuningProfiles}
-        acousticEnvironment={acousticEnv}
-        onAcousticEnvironmentChange={setAcousticEnv}
-        canToggleRotaryPort={canToggleRotaryPort}
-        rotaryPortEnabled={rotaryPortEnabled}
-        onToggleRotaryPort={() => setRotaryPortEnabled((prev) => !prev)}
-        canToggleTurboFlutter={canToggleTurboFlutter}
-        turboFlutterEnabled={turboFlutterEnabled}
-        onToggleTurboFlutter={() => setTurboFlutterEnabled((prev) => !prev)}
-        launchControlEnabled={launchControlEnabled}
-        launchRpm={launchRpm}
-        onToggleLaunchControl={() => {
-          setLaunchControlEnabled((prev) => {
-            if (!prev) setBurnoutMode(false);
-            return !prev;
-          });
-        }}
-        advancedTractionEnabled={advancedTraction}
-        onToggleAdvancedTraction={() => setAdvancedTraction((prev) => !prev)}
-        tcsEnabled={tcsEnabled}
-        onToggleTcs={() => setTcsEnabled((prev) => !prev)}
-        burnoutEnabled={burnoutMode}
-        onToggleBurnout={() => {
-          setBurnoutMode((prev) => {
-            if (!prev) setLaunchControlEnabled(false);
-            return !prev;
-          });
-        }}
-        wetSurfaceEnabled={wetSurface}
-        onToggleWetSurface={() => setWetSurface((prev) => !prev)}
-        manualBlipEnabled={manualBlipChallenge}
-        onToggleManualBlip={() => setManualBlipChallenge((prev) => !prev)}
-        nosShotPs={nosShotPs}
-        recordingComparison={<RecordingComparison
-          vehicleId={vehicle.id}
-          replayStatus={replayStatus}
-          recordedRun={activeRecordedRun}
-          disabled={trackPilot.active}
-          onToggleRunRecording={toggleRunRecording}
-          onToggleRunReplay={toggleRunReplay}
-        />}
-      />
     </div>
   );
 }
 
 export default function Home() {
   const [theme, setTheme] = useState<UiTheme>("redline");
-  const [mode, setMode] = useState<SimulationMode>("motorcycle");
+  const [gameScene, setGameScene] = useState<GameScene>("race");
+  const [aeroKind, setAeroKind] = useState<"aircraft" | "space">("aircraft");
+  const [roadMode, setRoadMode] = useState<RoadMode>("motorcycle");
   const [brands, setBrands] = useState<Record<RoadMode, Vehicle["brand"]>>({
     motorcycle: vehicles[0].brand,
     car: cars[0].brand,
@@ -737,7 +979,7 @@ export default function Home() {
   });
   const [selectedVehicles, setSelectedVehicles] = useState<Partial<Record<string, Vehicle>>>({});
   const [buildsByVehicle, setBuildsByVehicle] = useState<Record<string, TuningBuild>>({});
-  const roadMode = mode === "aircraft" || mode === "space" ? "motorcycle" : mode;
+
   const brand = brands[roadMode];
   const catalog = roadCatalogs[roadMode];
   const vehicleBrands = [...new Set(catalog.map((vehicle) => vehicle.brand))];
@@ -759,123 +1001,165 @@ export default function Home() {
     const { left, right } = card.getBoundingClientRect();
     if (left < viewport.left) list.scrollLeft += left - viewport.left;
     else if (right > viewport.right) list.scrollLeft += right - viewport.right;
-  }, [activeVehicle.id, mode]);
+  }, [activeVehicle.id, roadMode, gameScene]);
 
-  return (
-    <main className="console-shell" data-theme={theme}>
-      <header className="site-header">
-        <div className="site-header-bar">
-          <strong className="wordmark">engine_sim</strong>
-          <div className="header-right-tools">
-            <div className="theme-switcher" role="group" aria-label="視覺主題">
-              {THEME_OPTIONS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="theme-chip"
-                  aria-pressed={theme === item.id}
-                  onClick={() => setTheme(item.id)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-            <span className="preview-status">近似模型</span>
-            <OfflineStatus />
-          </div>
-        </div>
-        <h1>{simulationModes[mode].heading}</h1>
-      </header>
-      <nav className="simulation-modes" aria-label="模擬類型">
-        {modeOptions.map((option) => (
-          <button key={option} type="button" className="mode-button" aria-pressed={mode === option} onClick={() => setMode(option)}>
-            {simulationModes[option].label}
+  const vehicleSelectorNode = (
+    <div className="garage-car-selector">
+      <div className="garage-cat-bar" role="group" aria-label="車輛分類">
+        {ROAD_CATEGORIES.map((cat) => (
+          <button
+            key={cat.id}
+            type="button"
+            className="mode-button"
+            aria-pressed={roadMode === cat.id}
+            onClick={() => setRoadMode(cat.id)}
+          >
+            {cat.label}
           </button>
         ))}
-      </nav>
-      {mode === "aircraft" || mode === "space" ? (
-        <AerospaceConsole key={mode} category={mode} />
-      ) : (
-        <>
-          <section className="vehicle-section" aria-labelledby="vehicle-title">
-            <div className="section-heading">
-              <div className="vehicle-heading">
-                <h2 id="vehicle-title">選擇車型</h2>
-                <small>{activeVehicle.version}</small>
-              </div>
-              <select
-                className="brand-select"
-                aria-label="車款品牌"
-                value={brand}
-                onChange={(event) => {
-                  const selectedBrand = vehicleBrands.find((option) => option === event.currentTarget.value);
-                  if (selectedBrand) setBrands((previous) => ({ ...previous, [roadMode]: selectedBrand }));
-                }}
-              >
-                {vehicleBrands.map((option) => (
-                  <option key={option} value={option}>{option}</option>
-                ))}
-              </select>
-              <a href={activeVehicle.source} target="_blank" rel="noopener noreferrer">原廠資料</a>
-            </div>
-            {roadMode !== "motorcycle" || brandVehicles.length > 6 ? (
-              <label className="vehicle-model-picker">
-                全部車款
-                <select
-                  className="model-select"
-                  value={activeVehicle.id}
-                  onChange={(event) => {
-                    const vehicle = brandVehicles.find(({ id }) => id === event.currentTarget.value);
-                    if (vehicle) chooseVehicle(vehicle);
-                  }}
-                >
-                  {brandVehicles.map(({ id, name }) => (
-                    <option key={id} value={id}>{name}</option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-            <div
-              key={selectionKey}
-              ref={optionList}
-              className={brandVehicles.length > 6 ? "vehicle-options vehicle-options-scroll" : "vehicle-options"}
-              role="radiogroup"
-              aria-labelledby="vehicle-title"
-            >
-              {brandVehicles.map((vehicle) => {
-                const buildForCard = buildsByVehicle[vehicle.id];
-                const effectiveCardVehicle = buildForCard ? applyTuningBuild(vehicle, buildForCard) : vehicle;
-                const rating = computePerformanceRating(effectiveCardVehicle, buildForCard?.nosTier ?? "none");
-                return (
-                  <label className="vehicle-option" key={vehicle.id}>
-                    <input
-                      type="radio"
-                      name="vehicle"
-                      value={vehicle.id}
-                      checked={activeVehicle.id === vehicle.id}
-                      onChange={() => chooseVehicle(vehicle)}
-                    />
-                    <span className="vehicle-card">
-                      <span className="vehicle-card-top">
-                        <em className={`pi-mini pi-tier-${rating.tier.toLowerCase()}`}>{rating.tier} {rating.score}</em>
-                        <span className="vehicle-hp">{Math.round(effectiveCardVehicle.physics.peakPowerPs)} PS</span>
-                      </span>
-                      <strong>{vehicle.name}</strong>
-                      <span className="vehicle-spec">{vehicle.displacementCc} cc <span aria-hidden="true">/</span> {vehicle.engine}</span>
-                      <span className="radio-indicator" aria-hidden="true" />
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </section>
+      </div>
 
-          <DrivingConsole
-            baseVehicle={activeVehicle}
-            tuningBuild={activeBuild}
-            onChangeTuningBuild={(next) => setBuildsByVehicle((prev) => ({ ...prev, [activeVehicle.id]: next }))}
-          />
-        </>
+      <div className="garage-brand-chips" role="group" aria-label="車款品牌">
+        {vehicleBrands.map((option) => (
+          <button
+            key={option}
+            type="button"
+            className="brand-chip"
+            aria-pressed={brand === option}
+            onClick={() => setBrands((previous) => ({ ...previous, [roadMode]: option }))}
+          >
+            {option}
+          </button>
+        ))}
+      </div>
+
+      <div
+        key={selectionKey}
+        ref={optionList}
+        className="garage-vehicle-grid"
+        role="radiogroup"
+        aria-label="選擇車型"
+      >
+        {brandVehicles.map((vehicle) => {
+          const buildForCard = buildsByVehicle[vehicle.id];
+          const effectiveCardVehicle = buildForCard ? applyTuningBuild(vehicle, buildForCard) : vehicle;
+          const rating = computePerformanceRating(effectiveCardVehicle, buildForCard?.nosTier ?? "none");
+          return (
+            <label className="vehicle-option" key={vehicle.id}>
+              <input
+                type="radio"
+                name="vehicle"
+                value={vehicle.id}
+                checked={activeVehicle.id === vehicle.id}
+                onChange={() => chooseVehicle(vehicle)}
+              />
+              <span className="vehicle-card">
+                <span className="vehicle-card-top">
+                  <em className={`pi-mini pi-tier-${rating.tier.toLowerCase()}`}>{rating.tier} {rating.score}</em>
+                  <span className="vehicle-hp">{Math.round(effectiveCardVehicle.physics.peakPowerPs)} PS</span>
+                </span>
+                <strong>{vehicle.name}</strong>
+                <span className="vehicle-spec">{vehicle.displacementCc} cc · {vehicle.engine}</span>
+                <span className="radio-indicator" aria-hidden="true" />
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return (
+    <main className="console-shell game-viewport-shell" data-theme={theme} data-scene={gameScene}>
+      <header className="game-top-nav">
+        <div className="game-brand-cluster">
+          <strong className="wordmark">engine_sim</strong>
+          <OfflineStatus />
+        </div>
+
+        <nav className="game-scene-tabs" aria-label="遊戲主場景">
+          <button
+            type="button"
+            className="game-scene-btn"
+            aria-pressed={gameScene === "garage"}
+            onClick={() => setGameScene("garage")}
+          >
+            🏠 車庫改裝
+          </button>
+          <button
+            type="button"
+            className="game-scene-btn"
+            aria-pressed={gameScene === "dyno"}
+            onClick={() => setGameScene("dyno")}
+          >
+            📈 馬力機房
+          </button>
+          <button
+            type="button"
+            className="game-scene-btn game-scene-race"
+            aria-pressed={gameScene === "race"}
+            onClick={() => setGameScene("race")}
+          >
+            🏁 出發競速
+          </button>
+          <button
+            type="button"
+            className="game-scene-btn"
+            aria-pressed={gameScene === "aerospace"}
+            onClick={() => setGameScene("aerospace")}
+          >
+            ✈️ 航太台架
+          </button>
+        </nav>
+
+        <div className="header-right-tools">
+          <div className="theme-switcher" role="group" aria-label="視覺主題">
+            {THEME_OPTIONS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="theme-chip"
+                aria-pressed={theme === item.id}
+                onClick={() => setTheme(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </header>
+
+      {gameScene === "aerospace" ? (
+        <div className="aero-scene-wrap">
+          <div className="garage-cat-bar" role="group" aria-label="航太台架類型">
+            <button
+              type="button"
+              className="mode-button"
+              aria-pressed={aeroKind === "aircraft"}
+              onClick={() => setAeroKind("aircraft")}
+            >
+              ✈️ 航空渦扇／螺旋槳
+            </button>
+            <button
+              type="button"
+              className="mode-button"
+              aria-pressed={aeroKind === "space"}
+              onClick={() => setAeroKind("space")}
+            >
+              🚀 火箭液態推進
+            </button>
+          </div>
+          <AerospaceConsole key={aeroKind} category={aeroKind} />
+        </div>
+      ) : (
+        <DrivingGameShell
+          scene={gameScene}
+          onChangeScene={setGameScene}
+          baseVehicle={activeVehicle}
+          tuningBuild={activeBuild}
+          onChangeTuningBuild={(next) => setBuildsByVehicle((prev) => ({ ...prev, [activeVehicle.id]: next }))}
+          vehicleSelector={vehicleSelectorNode}
+        />
       )}
     </main>
   );

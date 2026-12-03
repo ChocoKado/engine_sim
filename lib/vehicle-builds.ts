@@ -1,43 +1,93 @@
 import type { Vehicle } from "../data/vehicles.ts";
 
-export type EcuTier = "stock" | "typeR" | "vxFlux";
-export type ForcedInductionTier = "stock" | "streetBoost" | "goldTurbo";
-export type InternalsTier = "stock" | "forged" | "billet";
-export type WeightTier = "stock" | "stage1" | "stage2";
+export type EcuTier = "stock" | "typeR" | "vxFlux" | "motecM1";
+export type ForcedInductionTier = "stock" | "streetBoost" | "goldTurbo" | "diamondTurbo";
+export type IntakeExhaustTier = "stock" | "sport" | "titanium";
+export type InternalsTier = "stock" | "forged" | "billet" | "strokerRace";
+export type IntercoolerTier = "stock" | "raceCore";
+export type TireCompound = "street" | "semiSlick" | "dragRadial";
+export type WeightTier = "stock" | "stage1" | "stage2" | "tubeChassis";
 export type NosTier = "none" | "shot100" | "demon250";
+
+export type StanceLevel = "stock" | "lowered" | "slammed";
+export type RimStyle = "stock" | "te37Bronze" | "bbsGold" | "dragDish" | "stealthBlack";
+export type PaintPreset = "factory" | "midnightPurple" | "championshipWhite" | "rossoRed" | "cyberCyan" | "matteBlack" | "sakuraPink";
+export type WingStyle = "factory" | "wingless" | "ducktail" | "gtWing";
+
 export type PerformanceClass = "D" | "C" | "B" | "A" | "S" | "R1" | "R2" | "X";
 
 export interface TuningBuild {
   readonly ecuTier: EcuTier;
   readonly forcedInductionTier: ForcedInductionTier;
+  readonly intakeExhaustTier?: IntakeExhaustTier;
   readonly internalsTier: InternalsTier;
+  readonly intercoolerTier?: IntercoolerTier;
+  readonly tireCompound?: TireCompound;
   readonly weightTier: WeightTier;
   readonly nosTier: NosTier;
   readonly finalDriveScale: number;
   readonly boostTrimBar: number;
   readonly customLaunchRpm: number | null;
+  readonly stanceLevel?: StanceLevel;
+  readonly rimStyle?: RimStyle;
+  readonly paintPreset?: PaintPreset;
+  readonly wingStyle?: WingStyle;
 }
 
 export const STOCK_TUNING_BUILD: TuningBuild = {
   ecuTier: "stock",
   forcedInductionTier: "stock",
+  intakeExhaustTier: "stock",
   internalsTier: "stock",
+  intercoolerTier: "stock",
+  tireCompound: "street",
   weightTier: "stock",
   nosTier: "none",
   finalDriveScale: 1,
   boostTrimBar: 0,
   customLaunchRpm: null,
+  stanceLevel: "stock",
+  rimStyle: "stock",
+  paintPreset: "factory",
+  wingStyle: "factory",
 };
 
-export function isStockBuild(build: TuningBuild): boolean {
+export function isStockPerformanceBuild(build: TuningBuild): boolean {
   return build.ecuTier === "stock"
     && build.forcedInductionTier === "stock"
+    && (build.intakeExhaustTier ?? "stock") === "stock"
     && build.internalsTier === "stock"
+    && (build.intercoolerTier ?? "stock") === "stock"
+    && (build.tireCompound ?? "street") === "street"
     && build.weightTier === "stock"
-    && build.nosTier === "none"
     && Math.abs(build.finalDriveScale - 1) < 0.005
     && Math.abs(build.boostTrimBar) < 0.005
     && build.customLaunchRpm === null;
+}
+
+export function isStockBuild(build: TuningBuild): boolean {
+  return isStockPerformanceBuild(build)
+    && build.nosTier === "none"
+    && (build.stanceLevel ?? "stock") === "stock"
+    && (build.rimStyle ?? "stock") === "stock"
+    && (build.paintPreset ?? "factory") === "factory"
+    && (build.wingStyle ?? "factory") === "factory";
+}
+
+export function countUpgradedParts(build: TuningBuild): number {
+  let count = 0;
+  if (build.ecuTier !== "stock") count += 1;
+  if (build.forcedInductionTier !== "stock") count += 1;
+  if ((build.intakeExhaustTier ?? "stock") !== "stock") count += 1;
+  if (build.internalsTier !== "stock") count += 1;
+  if ((build.intercoolerTier ?? "stock") !== "stock") count += 1;
+  if ((build.tireCompound ?? "street") !== "street") count += 1;
+  if (build.weightTier !== "stock") count += 1;
+  if (build.nosTier !== "none") count += 1;
+  if (Math.abs(build.finalDriveScale - 1) >= 0.01 || Math.abs(build.boostTrimBar) >= 0.01 || build.customLaunchRpm !== null) count += 1;
+  if ((build.stanceLevel ?? "stock") !== "stock" || (build.rimStyle ?? "stock") !== "stock"
+    || (build.paintPreset ?? "factory") !== "factory" || (build.wingStyle ?? "factory") !== "factory") count += 1;
+  return count;
 }
 
 export function nosShotPsFor(vehicle: Vehicle, nosTier: NosTier): number {
@@ -54,15 +104,15 @@ export function computePerformanceRating(vehicle: Vehicle, nosTier: NosTier = "n
   score: number;
   tier: PerformanceClass;
 } {
-  const { peakPowerPs, curbMassKg, hybridAssist } = vehicle.physics;
+  const { peakPowerPs, curbMassKg, hybridAssist, gripMultiplier } = vehicle.physics;
   const combinedPs = hybridAssist?.totalPowerCapKw !== undefined
     ? hybridAssist.totalPowerCapKw / 0.73549875
     : peakPowerPs + (hybridAssist?.peakPowerKw ?? 0) / 0.73549875;
   const effectivePs = combinedPs + nosShotPsFor(vehicle, nosTier) * 0.65;
   const pwRatio = effectivePs / Math.max(135, curbMassKg + 75); // PS per kg
-  // High outright power also matters for the game's high-speed classes.
   const topEndBonus = 180 * Math.min(1, Math.max(0, (effectivePs - 750) / 750));
-  const rawScore = Math.round(Math.min(1199, Math.max(120, 145 + pwRatio * 920 + topEndBonus)));
+  const gripBonus = Math.round(((gripMultiplier ?? 1) - 1) * 95);
+  const rawScore = Math.round(Math.min(1199, Math.max(120, 145 + pwRatio * 920 + topEndBonus + gripBonus)));
   const tier: PerformanceClass = rawScore >= 980 ? "X"
     : rawScore >= 840 ? "R2"
     : rawScore >= 700 ? "R1"
@@ -74,22 +124,43 @@ export function computePerformanceRating(vehicle: Vehicle, nosTier: NosTier = "n
 }
 
 export function applyTuningBuild(base: Vehicle, build: TuningBuild): Vehicle {
-  if (isStockBuild({ ...build, nosTier: "none" })) return base;
+  if (isStockPerformanceBuild(build)) return base;
 
-  const ecuRpmAdd = build.ecuTier === "vxFlux" ? 1200 : build.ecuTier === "typeR" ? 600 : 0;
-  const ecuPowerMult = build.ecuTier === "vxFlux" ? 1.09 : build.ecuTier === "typeR" ? 1.045 : 1;
+  const ecuRpmAdd = build.ecuTier === "motecM1" ? 1650
+    : build.ecuTier === "vxFlux" ? 1200
+    : build.ecuTier === "typeR" ? 600 : 0;
+  const ecuPowerMult = build.ecuTier === "motecM1" ? 1.135
+    : build.ecuTier === "vxFlux" ? 1.09
+    : build.ecuTier === "typeR" ? 1.045 : 1;
 
-  const fiPowerMult = build.forcedInductionTier === "goldTurbo" ? 1.46
+  const fiPowerMult = build.forcedInductionTier === "diamondTurbo" ? 1.64
+    : build.forcedInductionTier === "goldTurbo" ? 1.46
     : build.forcedInductionTier === "streetBoost" ? 1.23 : 1;
-  const fiTorqueMult = build.forcedInductionTier === "goldTurbo" ? 1.44
+  const fiTorqueMult = build.forcedInductionTier === "diamondTurbo" ? 1.60
+    : build.forcedInductionTier === "goldTurbo" ? 1.44
     : build.forcedInductionTier === "streetBoost" ? 1.22 : 1;
 
-  const internalsPowerMult = build.internalsTier === "billet" ? 1.22
+  const intakeExh = build.intakeExhaustTier ?? "stock";
+  const exhaustPowerMult = intakeExh === "titanium" ? 1.115 : intakeExh === "sport" ? 1.055 : 1;
+  const exhaustWeightCutKg = intakeExh === "titanium" ? (base.kind ? 12 : 5) : intakeExh === "sport" ? (base.kind ? 5 : 2) : 0;
+
+  const internalsPowerMult = build.internalsTier === "strokerRace" ? 1.31
+    : build.internalsTier === "billet" ? 1.22
     : build.internalsTier === "forged" ? 1.11 : 1;
-  const inertiaScale = build.internalsTier === "billet" ? 0.70
+  const inertiaScale = build.internalsTier === "strokerRace" ? 0.64
+    : build.internalsTier === "billet" ? 0.70
     : build.internalsTier === "forged" ? 0.84 : 1;
 
-  const weightScale = build.weightTier === "stage2" ? 0.86
+  const hasBoost = Boolean(base.turbocharger || base.supercharger || build.forcedInductionTier !== "stock");
+  const icTier = build.intercoolerTier ?? "stock";
+  const coolingMult = icTier === "raceCore" ? 1.48 : 1;
+  const icPowerMult = icTier === "raceCore" ? (hasBoost ? 1.065 : 1.025) : 1;
+
+  const tire = build.tireCompound ?? "street";
+  const gripMult = tire === "dragRadial" ? 1.32 : tire === "semiSlick" ? 1.15 : 1;
+
+  const weightScale = build.weightTier === "tubeChassis" ? 0.79
+    : build.weightTier === "stage2" ? 0.86
     : build.weightTier === "stage1" ? 0.93 : 1;
 
   // Build effective turbocharger / supercharger config.
@@ -97,34 +168,43 @@ export function applyTuningBuild(base: Vehicle, build: TuningBuild): Vehicle {
   let nextSupercharger = base.supercharger;
   let boostTrimMult = 1;
   if (nextSupercharger && build.forcedInductionTier !== "stock") {
-    const ratioBoost = build.forcedInductionTier === "goldTurbo" ? 1.24 : 1.12;
+    const ratioBoost = build.forcedInductionTier === "diamondTurbo" ? 1.34
+      : build.forcedInductionTier === "goldTurbo" ? 1.24 : 1.12;
     nextSupercharger = {
       ...nextSupercharger,
       driveRatio: Number((nextSupercharger.driveRatio * ratioBoost).toFixed(2)),
-      audioGain: Math.min(0.36, nextSupercharger.audioGain * 1.16),
+      audioGain: Math.min(0.38, nextSupercharger.audioGain * 1.20),
     };
   } else if (build.forcedInductionTier !== "stock" || (nextTurbo && build.boostTrimBar !== 0)) {
     const baseBar = nextTurbo?.maxBoostBar ?? 0;
-    const fiAddBar = build.forcedInductionTier === "goldTurbo"
-      ? (nextTurbo ? 0.95 : 1.25)
-      : build.forcedInductionTier === "streetBoost"
-        ? (nextTurbo ? 0.45 : 0.65)
-        : 0;
-    const defaultBar = Math.max(0.2, Math.min(3.5, baseBar + fiAddBar));
-    const effectiveBar = Math.max(0.2, Math.min(3.5, defaultBar + build.boostTrimBar));
+    const fiAddBar = build.forcedInductionTier === "diamondTurbo"
+      ? (nextTurbo ? 1.35 : 1.65)
+      : build.forcedInductionTier === "goldTurbo"
+        ? (nextTurbo ? 0.95 : 1.25)
+        : build.forcedInductionTier === "streetBoost"
+          ? (nextTurbo ? 0.45 : 0.65)
+          : 0;
+    const defaultBar = Math.max(0.2, Math.min(3.8, baseBar + fiAddBar));
+    const effectiveBar = Math.max(0.2, Math.min(3.8, defaultBar + build.boostTrimBar));
     boostTrimMult = 1 + (effectiveBar - defaultBar) * 0.20;
     const boostTorqueMult = fiTorqueMult * boostTrimMult;
+    const highTierTurbo = build.forcedInductionTier === "goldTurbo" || build.forcedInductionTier === "diamondTurbo";
     nextTurbo = {
       maxBoostBar: Number(effectiveBar.toFixed(2)),
       spoolStartRpm: nextTurbo?.spoolStartRpm ?? Math.round(base.physics.referenceRpm * 0.34),
-      turbineCount: nextTurbo?.turbineCount ?? (build.forcedInductionTier === "goldTurbo" && base.displacementCc >= 2400 ? 2 : 1),
-      releaseStyle: build.forcedInductionTier === "goldTurbo" ? "external" : (nextTurbo?.releaseStyle ?? "recirculating"),
+      turbineCount: nextTurbo?.turbineCount ?? (highTierTurbo && base.displacementCc >= 2400 ? 2 : 1),
+      releaseStyle: highTierTurbo ? "external" : (nextTurbo?.releaseStyle ?? "recirculating"),
       upgradeTorqueShare: boostTorqueMult > 1 ? 1 - 1 / boostTorqueMult : undefined,
     };
   }
 
-  const totalPowerMult = ecuPowerMult * fiPowerMult * internalsPowerMult * boostTrimMult;
-  const totalTorqueMult = (1 + (ecuPowerMult - 1) * 0.6) * fiTorqueMult * (1 + (internalsPowerMult - 1) * 0.75) * boostTrimMult;
+  const totalPowerMult = ecuPowerMult * fiPowerMult * exhaustPowerMult * internalsPowerMult * icPowerMult * boostTrimMult;
+  const totalTorqueMult = (1 + (ecuPowerMult - 1) * 0.6)
+    * fiTorqueMult
+    * (1 + (exhaustPowerMult - 1) * 0.85)
+    * (1 + (internalsPowerMult - 1) * 0.78)
+    * icPowerMult
+    * boostTrimMult;
 
   const nextRefRpm = base.physics.referenceRpm + ecuRpmAdd;
   const nextFuelCutRpm = base.physics.fuelCutRpm + ecuRpmAdd;
@@ -135,16 +215,28 @@ export function applyTuningBuild(base: Vehicle, build: TuningBuild): Vehicle {
   const nextGearFuelCut = base.physics.gearFuelCutRpm && ecuRpmAdd > 0
     ? Object.fromEntries(Object.entries(base.physics.gearFuelCutRpm).map(([g, cut]) => [g, (cut ?? base.physics.fuelCutRpm) + ecuRpmAdd]))
     : base.physics.gearFuelCutRpm;
-  const { hybridAssist } = base.physics;
+  const { hybridAssist, maxDriveAccelerationG } = base.physics;
+  const rawMass = Math.round(base.physics.curbMassKg * weightScale) - exhaustWeightCutKg;
+
+  // Upgraded Titanium/Sport exhaust also sharpens acoustic pulse & body resonance!
+  const nextAudio = intakeExh === "stock" ? base.audio : {
+    ...base.audio,
+    pulseDecayMs: Number((base.audio.pulseDecayMs * (intakeExh === "titanium" ? 0.86 : 0.93)).toFixed(2)),
+    exhaustBody: {
+      ...base.audio.exhaustBody,
+      gain: Number(Math.min(0.95, base.audio.exhaustBody.gain * (intakeExh === "titanium" ? 1.18 : 1.09)).toFixed(3)),
+    },
+  };
 
   return {
     ...base,
+    audio: nextAudio,
     turbocharger: nextTurbo,
     supercharger: nextSupercharger,
     customLaunchRpm: build.customLaunchRpm ?? undefined,
     physics: {
       ...base.physics,
-      curbMassKg: weightScale === 1 ? base.physics.curbMassKg : Math.max(95, Math.round(base.physics.curbMassKg * weightScale)),
+      curbMassKg: weightScale === 1 && exhaustWeightCutKg === 0 ? base.physics.curbMassKg : Math.max(90, rawMass),
       finalDriveRatio: nextFinalDrive,
       peakPowerPs: nextPeakPowerPs,
       peakPowerRpm: nextPeakPowerRpm,
@@ -155,6 +247,11 @@ export function applyTuningBuild(base: Vehicle, build: TuningBuild): Vehicle {
       speedLimitKmh: build.ecuTier !== "stock" ? undefined : base.physics.speedLimitKmh,
       engineInertiaKgM2: base.physics.engineInertiaKgM2 * inertiaScale,
       clutchCapacityNm: base.physics.clutchCapacityNm * Math.max(1, totalTorqueMult),
+      maxDriveAccelerationG: maxDriveAccelerationG !== undefined && gripMult !== 1
+        ? Number((maxDriveAccelerationG * gripMult).toFixed(3))
+        : maxDriveAccelerationG,
+      gripMultiplier: gripMult !== 1 ? gripMult : undefined,
+      coolingMultiplier: coolingMult !== 1 ? coolingMult : undefined,
       hybridAssist: hybridAssist?.totalPowerCapKw !== undefined && totalPowerMult !== 1
         ? { ...hybridAssist, totalPowerCapKw: hybridAssist.totalPowerCapKw * totalPowerMult }
         : hybridAssist,

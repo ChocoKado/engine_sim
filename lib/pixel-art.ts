@@ -1,4 +1,5 @@
 import type { Vehicle } from "../data/vehicles.ts";
+import type { TuningBuild } from "./vehicle-builds.ts";
 
 export type PixelArchetype =
   | "modernBike"
@@ -20,13 +21,18 @@ export interface PixelVehicleSpec {
   readonly highlightHex: string;
   readonly accentHex: string;
   readonly rimHex: string;
+  readonly rimLipHex: string;
   readonly caliperHex: string;
+  readonly rideDropPx: number;
   readonly hasFrontIntercooler: boolean;
   readonly hasBlowerScoop: boolean;
   readonly hasHoodScoop: boolean;
   readonly hasHalo: boolean;
   readonly hasBigWing: boolean;
   readonly hasHoopWing: boolean;
+  readonly hasDucktail: boolean;
+  readonly hasTitaniumTip: boolean;
+  readonly hasDragSlicks: boolean;
   readonly isOpenTop: boolean;
   readonly lengthPx: number;
   readonly wheelRadiusPx: number;
@@ -68,6 +74,16 @@ const WEDGE_HYPER_IDS = new Set([
   "chevrolet-corvette-c8",
   "lexus-lfa",
 ]);
+
+const PAINT_PRESET_HEX: Record<NonNullable<TuningBuild["paintPreset"]>, string | null> = {
+  factory: null,
+  midnightPurple: "#5b21b6",
+  championshipWhite: "#f4f6fb",
+  rossoRed: "#dc1f26",
+  cyberCyan: "#06b6d4",
+  matteBlack: "#1e2430",
+  sakuraPink: "#ec4899",
+};
 
 function clampByte(n: number): number {
   return Math.max(0, Math.min(255, Math.round(n)));
@@ -168,28 +184,60 @@ export function resolvePixelArchetype(vehicle: Vehicle): PixelArchetype {
   return "jdmAero";
 }
 
-export function resolvePixelVehicleSpec(vehicle: Vehicle): PixelVehicleSpec {
+export function resolvePixelVehicleSpec(vehicle: Vehicle, build?: TuningBuild): PixelVehicleSpec {
   const archetype = resolvePixelArchetype(vehicle);
   const isBike = !vehicle.kind;
-  const { body, accent, rim } = resolveBasePaint(vehicle);
+  const basePaint = resolveBasePaint(vehicle);
+  const customBody = build?.paintPreset ? PAINT_PRESET_HEX[build.paintPreset] : null;
+  const body = customBody ?? basePaint.body;
+
+  const rimStyle = build?.rimStyle ?? "stock";
+  const rimHex = rimStyle === "te37Bronze" ? "#b45309"
+    : rimStyle === "bbsGold" ? "#eab308"
+    : rimStyle === "dragDish" ? "#94a3b8"
+    : rimStyle === "stealthBlack" ? "#334155"
+    : basePaint.rim;
+  const rimLipHex = rimStyle === "dragDish" || rimStyle === "bbsGold" ? "#f8fafc" : rimHex;
+
+  const stance = build?.stanceLevel ?? "stock";
+  const rideDropPx = isBike
+    ? (stance === "slammed" ? 2 : stance === "lowered" ? 1 : 0)
+    : (stance === "slammed" ? 3 : stance === "lowered" ? 2 : 0);
+
+  const defaultBigWing = Boolean(
+    archetype === "enduranceProto" || archetype === "formula1"
+    || /gt3|gt4|sto|svj|gtr|gt-r|22b|type-r/i.test(vehicle.id),
+  );
+  const defaultHoopWing = /supra-a80|rx-7|nsx/i.test(vehicle.id);
+  const wingPref = build?.wingStyle ?? "factory";
+  const canCustomWing = !isBike && archetype !== "formula1";
+  const hasBigWing = canCustomWing && wingPref !== "factory" ? wingPref === "gtWing" : defaultBigWing;
+  const hasHoopWing = canCustomWing && wingPref !== "factory" ? false : defaultHoopWing;
+  const hasDucktail = canCustomWing && wingPref === "ducktail";
+
   return {
     archetype,
     isBike,
     bodyHex: body,
     shadeHex: adjustHex(body, -42),
     highlightHex: adjustHex(body, 38),
-    accentHex: accent,
-    rimHex: rim,
+    accentHex: basePaint.accent,
+    rimHex,
+    rimLipHex,
     caliperHex: vehicle.brand === "Porsche" ? "#facc15" : "#ef4444",
-    hasFrontIntercooler: Boolean(vehicle.kind === "car" && vehicle.turbocharger && vehicle.turbocharger.maxBoostBar >= 0.85),
+    rideDropPx,
+    hasFrontIntercooler: Boolean(
+      vehicle.kind === "car"
+      && ((vehicle.turbocharger && vehicle.turbocharger.maxBoostBar >= 0.85) || build?.intercoolerTier === "raceCore"),
+    ),
     hasBlowerScoop: Boolean(vehicle.supercharger?.whineStyle === "roots"),
     hasHoodScoop: vehicle.id === "subaru-impreza-22b-sti",
     hasHalo: MODERN_HALO_F1_IDS.has(vehicle.id),
-    hasBigWing: Boolean(
-      archetype === "enduranceProto" || archetype === "formula1"
-      || /gt3|gt4|sto|svj|gtr|gt-r|22b|type-r/i.test(vehicle.id),
-    ),
-    hasHoopWing: /supra-a80|rx-7|nsx/i.test(vehicle.id),
+    hasBigWing,
+    hasHoopWing,
+    hasDucktail,
+    hasTitaniumTip: build?.intakeExhaustTier === "titanium",
+    hasDragSlicks: build?.tireCompound === "dragRadial",
     isOpenTop: vehicle.id === "porsche-carrera-gt",
     lengthPx: isBike ? 56 : archetype === "formula1" || archetype === "enduranceProto" ? 96 : 88,
     wheelRadiusPx: isBike ? 9 : archetype === "formula1" ? 10 : 9,

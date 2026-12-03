@@ -10,6 +10,9 @@ import { resolvePixelVehicleSpec } from "../lib/pixel-art";
 import type { PixelVehicleSpec } from "../lib/pixel-art";
 import { rpmFromRadiansPerSecond } from "../lib/simulation";
 import type { SimulationState } from "../lib/simulation";
+import type { TuningBuild } from "../lib/vehicle-builds";
+
+export type PixelSceneMode = "garage" | "dyno" | "race";
 
 const STAGE_W = 320;
 const STAGE_H = 112;
@@ -41,30 +44,33 @@ function drawPixelWheel(
   r: number,
   angleRad: number,
   rimColor: string,
+  rimLipColor: string,
   caliperColor: string,
   discGlow: number,
+  dragSlick: boolean,
 ) {
   const x = Math.round(cx);
   const y = Math.round(cy);
-  // Pixelated circular tire + rim + spokes + brake rotor glow!
+  const innerRimSq = dragSlick ? (r - 3) * (r - 3) : (r - 2) * (r - 2);
+  const spokeOuterSq = dragSlick ? (r - 4) * (r - 4) : (r - 3) * (r - 3);
+
   for (let dy = -r; dy <= r; dy += 1) {
     for (let dx = -r; dx <= r; dx += 1) {
       const distSq = dx * dx + dy * dy;
       if (distSq > r * r + 1) continue;
-      if (distSq >= (r - 2) * (r - 2)) {
-        // Tire rubber with subtle tread highlight
-        ctx.fillStyle = (dx + dy) % 3 === 0 ? "#1e242d" : "#0e1218";
+      if (distSq >= innerRimSq) {
+        // Tire sidewall (with yellow sidewall lettering flash on Mickey Drag Slicks!)
+        const slickLetter = dragSlick && distSq >= (r - 2) * (r - 2) && Math.abs(Math.sin(Math.atan2(dy, dx) - angleRad)) > 0.92;
+        ctx.fillStyle = slickLetter ? "#fde047" : (dx + dy) % 3 === 0 ? "#1e242d" : "#0d1117";
         ctx.fillRect(x + dx, y + dy, 1, 1);
-      } else if (distSq >= (r - 3) * (r - 3)) {
-        // Outer lip of alloy wheel
-        ctx.fillStyle = rimColor;
+      } else if (distSq >= spokeOuterSq) {
+        ctx.fillStyle = rimLipColor;
         ctx.fillRect(x + dx, y + dy, 1, 1);
       } else {
-        // Dark wheel well + glowing brake disc + rotating spokes!
         const spokeAngle = Math.atan2(dy, dx) - angleRad;
-        const spoke = Math.abs(Math.sin(spokeAngle * 2.5)) < 0.28;
+        const spoke = Math.abs(Math.sin(spokeAngle * 3)) < 0.27;
         if (distSq <= 2) {
-          ctx.fillStyle = "#e2e8f0";
+          ctx.fillStyle = "#f1f5f9";
         } else if (spoke) {
           ctx.fillStyle = rimColor;
         } else if (discGlow > 0.08 && distSq <= (r - 3.5) ** 2) {
@@ -72,7 +78,7 @@ function drawPixelWheel(
         } else if (dx === -2 && dy >= -1 && dy <= 1) {
           ctx.fillStyle = caliperColor;
         } else {
-          ctx.fillStyle = "#171d26";
+          ctx.fillStyle = "#151b24";
         }
         ctx.fillRect(x + dx, y + dy, 1, 1);
       }
@@ -80,10 +86,6 @@ function drawPixelWheel(
   }
 }
 
-/**
- * Draws a right-facing (`+X` forward, `-X` tailpipe) Pixel Car Racer side-profile sprite
- * anchored around rear tire contact `(rearAxleX, groundY)`.
- */
 function drawPixelVehicle(
   ctx: CanvasRenderingContext2D,
   spec: PixelVehicleSpec,
@@ -105,84 +107,79 @@ function drawPixelVehicle(
   const r = spec.wheelRadiusPx;
   const wheelbase = spec.isBike ? 36 : spec.archetype === "formula1" || spec.archetype === "enduranceProto" ? 58 : 52;
   const frontAxleX = wheelbase;
+  const drop = spec.rideDropPx;
 
-  // Ground drop shadow (stays flat on asphalt even during wheelies!)
-  pxRect(ctx, -10, -1, wheelbase + 20, 2, "rgba(4, 7, 14, 0.68)");
+  // Ground drop shadow
+  pxRect(ctx, -11, -1, wheelbase + 22, 2, "rgba(4, 7, 14, 0.72)");
 
-  // Pivot around rear contact patch for motorcycle wheelies, launch squat, and brake dive!
   if (Math.abs(pitchDeg) > 0.15) {
     ctx.rotate((-pitchDeg * Math.PI) / 180);
   }
 
   let tailTipX = -14;
-  let exhaustY = -7;
+  let exhaustY = -7 + drop;
+
+  // Shift chassis body down by `drop` (`stanceLevel` lowered / slammed!) while wheels remain on ground!
+  ctx.save();
+  ctx.translate(0, drop);
 
   if (spec.isBike) {
     const isClassic = spec.archetype === "classicBike";
     tailTipX = -11;
-    exhaustY = -9;
+    exhaustY = -9 + drop;
 
-    // Gold USD front fork & swingarm + gold chain
     pxRect(ctx, 2, -r - 1, 14, 3, "#64748b");
     pxRect(ctx, 2, -r + 1, 12, 1, "#eab308");
     for (let s = 0; s < 12; s += 1) {
       pxRect(ctx, frontAxleX - s * 0.65, -r - s * 1.45, 2, 2, s > 5 ? "#eab308" : "#cbd5e1");
     }
 
-    // Engine block + radiator + exhaust pipe + upswept canister
     pxRect(ctx, 13, -r - 8, 13, 9, "#334155");
     pxRect(ctx, 15, -r - 6, 9, 5, "#94a3b8");
-    pxRect(ctx, 27, -r - 9, 3, 9, "#1e293b"); // Radiator
-    pxRect(ctx, 14, -5, 14, 2, "#d97706"); // Header pipe
-    pxRect(ctx, -9, -11, 13, 3, "#cbd5e1"); // Muffler can
+    pxRect(ctx, 27, -r - 9, 3, 9, "#1e293b");
+    pxRect(ctx, 14, -5, 14, 2, "#d97706");
+    // Muffler canister (burnt-blue titanium when titanium exhaust equipped!)
+    pxRect(ctx, -9, -11, 13, 3, spec.hasTitaniumTip ? "#38bdf8" : "#cbd5e1");
+    if (spec.hasTitaniumTip) pxRect(ctx, -9, -11, 4, 3, "#a855f7");
     pxRect(ctx, -10, -11, 2, 3, "#0f172a");
 
-    // Sculpted fairing, fuel tank & upswept tail cowl with 1px pixel outline
     pxRect(ctx, 21, -r - 13, 21, 10, "#090d16");
     pxRect(ctx, 22, -r - 12, 19, 8, spec.bodyHex);
     pxRect(ctx, 24, -r - 12, 15, 2, spec.highlightHex);
     pxRect(ctx, 23, -r - 6, 14, 2, spec.accentHex);
-    // Nose cone & bubble windscreen + bright LED headlight
     pxRect(ctx, 37, -r - 16, 9, 6, spec.bodyHex);
     pxRect(ctx, 35, -r - 19, 7, 3, "#7dd3fc");
     pxRect(ctx, 45, -r - 13, 2, 3, isClassic ? "#fde047" : "#f0f9ff");
-    // Fuel tank + rider seat + upswept tail
     pxRect(ctx, 14, -r - 16, 12, 5, spec.bodyHex);
     pxRect(ctx, 15, -r - 16, 9, 1, spec.highlightHex);
     pxRect(ctx, 5, -r - 13, 10, 3, "#111827");
     pxRect(ctx, -8, -r - (isClassic ? 15 : 17), 14, 4, spec.bodyHex);
     pxRect(ctx, -9, -r - (isClassic ? 14 : 16), 2, 2, "#ff2a38");
 
-    // Tucked-in Pixel Rider (helmet + visor + racing suit + boot)
-    pxRect(ctx, 11, -r - 22, 15, 7, "#1e293b"); // Torso in racing leathers
+    pxRect(ctx, 11, -r - 22, 15, 7, "#1e293b");
     pxRect(ctx, 13, -r - 21, 10, 2, spec.accentHex);
-    pxRect(ctx, 25, -r - 25, 8, 7, spec.bodyHex); // Aerodynamic Helmet
-    pxRect(ctx, 30, -r - 23, 3, 3, "#38bdf8"); // Tinted Visor
-    pxRect(ctx, 10, -r - 14, 5, 7, "#0f172a"); // Leg & knee slider
+    pxRect(ctx, 25, -r - 25, 8, 7, spec.bodyHex);
+    pxRect(ctx, 30, -r - 23, 3, 3, "#38bdf8");
+    pxRect(ctx, 10, -r - 14, 5, 7, "#0f172a");
   } else if (spec.archetype === "formula1") {
     tailTipX = -18;
-    exhaustY = -10;
-    // Flat carbon floor + sculpted sidepod + airbox + front/rear multi-element wings
+    exhaustY = -10 + drop;
     pxRect(ctx, -15, -5, wheelbase + 32, 3, "#0b0f17");
     pxRect(ctx, -12, -13, wheelbase + 22, 8, spec.bodyHex);
     pxRect(ctx, 6, -14, 30, 3, spec.highlightHex);
     pxRect(ctx, 10, -10, 24, 3, spec.accentHex);
-    // Tall airbox & shark fin
     pxRect(ctx, 8, -21, 16, 8, spec.bodyHex);
     pxRect(ctx, -8, -19, 17, 5, spec.shadeHex);
-    // Driver helmet + Modern Halo
     pxRect(ctx, 25, -18, 6, 5, "#facc15");
     if (spec.hasHalo) {
       pxRect(ctx, 22, -19, 14, 2, "#1e293b");
       pxRect(ctx, 34, -18, 2, 5, "#1e293b");
     }
-    // High Rear Wing + Low Swept Front Wing
     pxRect(ctx, -17, -23, 8, 12, spec.accentHex);
     pxRect(ctx, -18, -24, 10, 3, spec.bodyHex);
     pxRect(ctx, wheelbase + 9, -7, 11, 3, spec.accentHex);
     pxRect(ctx, -17, -9, 2, 3, wetBlink ? "#ff1e2e" : "#7f1d1d");
   } else {
-    // Pixel Car Racer Authentic Side-Profile Coupe / Supercar / Proto!
     const isProto = spec.archetype === "enduranceProto";
     const isWedge = spec.archetype === "wedgeHyper";
     const isPorsche = spec.archetype === "porscheFastback";
@@ -198,35 +195,29 @@ function drawPixelVehicle(
     const sillY = -4;
     const beltY = sillY - bodyH;
     tailTipX = bodyLeft - 2;
-    exhaustY = -6;
+    exhaustY = -6 + drop;
 
-    // 1. Black 1px Outer Silhouette + Carbon Splitter/Diffuser Skirts
     pxRect(ctx, bodyLeft - 1, beltY - 1, bodyW + 2, bodyH + 2, "#070a12");
     pxRect(ctx, bodyLeft - 2, -5, bodyW + 4, 2, "#111827");
 
-    // 2. Main Lower Body Paint + Shade Skirt + Beltline Specular Highlight
     pxRect(ctx, bodyLeft, beltY, bodyW, bodyH, spec.bodyHex);
     pxRect(ctx, bodyLeft + 2, beltY, bodyW - 5, 2, spec.highlightHex);
     pxRect(ctx, bodyLeft, sillY - 3, bodyW, 3, spec.shadeHex);
-    // Tapered front nose bevel
     pxRect(ctx, bodyLeft + bodyW - 4, beltY, 4, 3, "#070a12");
     pxRect(ctx, bodyLeft + bodyW - 3, beltY + 2, 3, bodyH - 3, spec.bodyHex);
 
-    //Mazda 787B / Livery accent stripe
     if (isProto || isMuscle) {
       pxRect(ctx, bodyLeft + 8, beltY + 4, bodyW - 18, 3, spec.accentHex);
     }
 
-    // 3. Greenhouse Roofline & Tinted Pixel Cabin Windows!
     if (!spec.isOpenTop) {
       const cabinLeft = isProto ? 12 : isWedge ? 10 : isPorsche ? 4 : 7;
       const cabinW = isProto ? 26 : isWedge ? 31 : isPorsche ? 34 : isGtr || isRally ? 33 : 31;
       const cabinH = isProto ? 7 : isWedge ? 7 : isPorsche ? 8 : 9;
       const roofY = beltY - cabinH;
 
-      // Stepped pixel A-pillar & C-pillar fastback slope
       for (let row = 0; row < cabinH; row += 1) {
-        const t = row / cabinH; // 0 at roof top -> 1 at beltline
+        const t = row / cabinH;
         const leftInset = isPorsche || isWedge ? Math.round((1 - t) * 11) : Math.round((1 - t) * 7);
         const rightInset = Math.round((1 - t) * (isProto || isWedge ? 9 : 7));
         const rx = cabinLeft + leftInset;
@@ -234,23 +225,19 @@ function drawPixelVehicle(
         pxRect(ctx, rx - 1, roofY + row, rw + 2, 1, "#070a12");
         pxRect(ctx, rx, roofY + row, rw, 1, row < 2 ? spec.highlightHex : spec.bodyHex);
         if (row >= 2 && row <= cabinH - 2 && rw > 6) {
-          // Tinted glass window + B-pillar + diagonal pixel reflection!
           pxRect(ctx, rx + 2, roofY + row, rw - 4, 1, "#1e3a5f");
           pxRect(ctx, rx + rw - 6 - row, roofY + row, 2, 1, "#7dd3fc");
           if (!isProto) pxRect(ctx, rx + Math.floor(rw * 0.48), roofY + row, 2, 1, "#0b0f19");
         }
       }
     } else {
-      // Carrera GT Open-Top Targa Windshield + Roll Hoops!
       for (let row = 0; row < 6; row += 1) {
         pxRect(ctx, 31 + row, beltY - 6 + row, 5, 1, "#7dd3fc");
       }
       pxRect(ctx, 13, beltY - 5, 5, 5, "#cbd5e1");
     }
 
-    // 4. Model-Specific Pixel Aero, Scoops, Intercooler & Lights!
     if (spec.hasBlowerScoop) {
-      // Gleaming Chrome Roots Supercharger Bug-Catcher!
       pxRect(ctx, 36, beltY - 6, 11, 6, "#cbd5e1");
       pxRect(ctx, 45, beltY - 5, 3, 4, "#ef4444");
     } else if (spec.hasHoodScoop) {
@@ -259,25 +246,25 @@ function drawPixelVehicle(
     }
 
     if (spec.hasFrontIntercooler) {
-      // PCR Signature Front-Mount Intercooler (FMIC) silver core!
-      pxRect(ctx, bodyLeft + bodyW - 6, -9, 5, 4, "#cbd5e1");
-      pxRect(ctx, bodyLeft + bodyW - 5, -8, 3, 1, "#64748b");
+      pxRect(ctx, bodyLeft + bodyW - 6, -9, 5, 4, "#e2e8f0");
+      pxRect(ctx, bodyLeft + bodyW - 5, -8, 3, 1, "#38bdf8");
     }
 
     if (spec.hasBigWing) {
-      const wingH = isProto ? 11 : 9;
+      const wingH = isProto ? 11 : 10;
       pxRect(ctx, bodyLeft + 2, beltY - wingH, 2, wingH, "#0f172a");
-      pxRect(ctx, bodyLeft - 2, beltY - wingH - 2, 9, 3, spec.accentHex);
-      pxRect(ctx, bodyLeft - 2, beltY - wingH - 3, 3, 5, spec.bodyHex);
+      pxRect(ctx, bodyLeft - 3, beltY - wingH - 2, 10, 3, spec.accentHex);
+      pxRect(ctx, bodyLeft - 3, beltY - wingH - 3, 3, 5, spec.bodyHex);
     } else if (spec.hasHoopWing) {
       pxRect(ctx, bodyLeft + 1, beltY - 5, 2, 5, spec.bodyHex);
       pxRect(ctx, bodyLeft - 1, beltY - 6, 7, 2, spec.highlightHex);
+    } else if (spec.hasDucktail) {
+      pxRect(ctx, bodyLeft - 2, beltY - 4, 5, 4, spec.bodyHex);
+      pxRect(ctx, bodyLeft - 2, beltY - 4, 3, 1, spec.highlightHex);
     }
 
-    // Pixel Headlights (`+X` nose) & Iconic Taillights (`-X` tail)
     pxRect(ctx, bodyLeft + bodyW - 3, beltY + 3, 3, 3, isMuscle ? "#fde047" : "#e0f2fe");
     if (isGtr) {
-      // Twin GT-R red pixel rings!
       pxRect(ctx, bodyLeft, beltY + 2, 2, 3, "#ff1e2e");
       pxRect(ctx, bodyLeft + 3, beltY + 2, 2, 3, "#ff1e2e");
     } else if (isPorsche) {
@@ -289,26 +276,29 @@ function drawPixelVehicle(
       pxRect(ctx, bodyLeft - 1, -7, 2, 2, "#ff1e2e");
     }
 
-    // Carved black pixel wheel-arch wells around both axles
     for (const ax of [0, frontAxleX]) {
-      for (let dy = -r - 2; dy <= 0; dy += 1) {
+      for (let dy = -r - 2 - drop; dy <= 0; dy += 1) {
         for (let dx = -r - 2; dx <= r + 2; dx += 1) {
-          if (dx * dx + dy * dy <= (r + 2) * (r + 2)) {
+          if (dx * dx + (dy + drop) * (dy + drop) <= (r + 2) * (r + 2)) {
             ctx.fillStyle = "#070a11";
             ctx.fillRect(ax + dx, dy, 1, 1);
           }
         }
       }
     }
-    // Dual chrome exhaust tip
-    pxRect(ctx, bodyLeft - 2, -7, 3, 2, "#cbd5e1");
+    // Exhaust tip (burnt-blue titanium cannon vs chrome tip!)
+    if (spec.hasTitaniumTip) {
+      pxRect(ctx, bodyLeft - 4, -7, 5, 3, "#38bdf8");
+      pxRect(ctx, bodyLeft - 4, -7, 2, 3, "#a855f7");
+    } else {
+      pxRect(ctx, bodyLeft - 2, -7, 3, 2, "#cbd5e1");
+    }
   }
+  ctx.restore();
 
-  // Spinning Pixel Wheels + Brake Rotor Glow
-  drawPixelWheel(ctx, 0, -r, r, rearAngle, spec.rimHex, spec.caliperHex, discGlow * 0.7);
-  drawPixelWheel(ctx, frontAxleX, -r, r, frontAngle, spec.rimHex, spec.caliperHex, discGlow);
+  drawPixelWheel(ctx, 0, -r, r, rearAngle, spec.rimHex, spec.rimLipHex, spec.caliperHex, discGlow * 0.7, spec.hasDragSlicks);
+  drawPixelWheel(ctx, frontAxleX, -r, r, frontAngle, spec.rimHex, spec.rimLipHex, spec.caliperHex, discGlow, false);
 
-  // Jagged Pixel Exhaust Flame / Electric Cyan NOS Jet!
   const jetStrength = Math.max(flameStrength, nosInjecting ? 0.92 : 0);
   if (jetStrength > 0.06) {
     const len = Math.round((nosInjecting ? 14 : 8) + jetStrength * 16 + ((Date.now() >> 5) % 4));
@@ -325,6 +315,8 @@ function drawPixelVehicle(
 
 export function PixelStage({
   vehicle,
+  tuningBuild,
+  sceneMode = "race",
   opponentVehicle = null,
   opponentStartMs,
   acousticEnvironment = "open",
@@ -333,6 +325,8 @@ export function PixelStage({
   onSpatialAudio,
 }: {
   vehicle: Vehicle;
+  tuningBuild?: TuningBuild;
+  sceneMode?: PixelSceneMode;
   opponentVehicle?: Vehicle | null;
   opponentStartMs?: number | null;
   acousticEnvironment?: AcousticEnvironment;
@@ -343,7 +337,7 @@ export function PixelStage({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [flybyMode, setFlybyMode] = useState(false);
 
-  const playerSpec = useMemo(() => resolvePixelVehicleSpec(vehicle), [vehicle]);
+  const playerSpec = useMemo(() => resolvePixelVehicleSpec(vehicle, tuningBuild), [vehicle, tuningBuild]);
   const opponentSpec = useMemo(
     () => (opponentVehicle ? resolvePixelVehicleSpec(opponentVehicle) : null),
     [opponentVehicle],
@@ -353,8 +347,21 @@ export function PixelStage({
     [opponentVehicle],
   );
 
+  useEffect(() => {
+    if (sceneMode !== "race" && flybyMode) {
+      setFlybyMode(false);
+      onSpatialAudio?.({
+        cameraFrontRear: 0,
+        stereoPan: 0,
+        flybyActive: false,
+        flybyPositionM: -5.5,
+      });
+    }
+  }, [flybyMode, onSpatialAudio, sceneMode]);
+
   const liveRefs = useRef({
     vehicle,
+    sceneMode,
     playerSpec,
     opponentSpec,
     opponentRun,
@@ -367,6 +374,7 @@ export function PixelStage({
   });
   liveRefs.current = {
     vehicle,
+    sceneMode,
     playerSpec,
     opponentSpec,
     opponentRun,
@@ -415,6 +423,7 @@ export function PixelStage({
 
       const {
         vehicle: curVeh,
+        sceneMode: mode,
         playerSpec: pSpec,
         opponentSpec: oSpec,
         opponentRun: oRun,
@@ -427,27 +436,28 @@ export function PixelStage({
       } = liveRefs.current;
 
       const state = getState();
-      const speedMps = state.vehicleSpeed;
+      const inGarage = mode === "garage";
+      const inDyno = mode === "dyno" || (env === "dyno" && !oSpec && !isFlyby && mode === "race");
+      const speedMps = inGarage ? 0 : state.vehicleSpeed;
       const rpm = rpmFromRadiansPerSecond(state.engineAngularVelocity);
       const flame = getFlame(dt * 1000);
 
-      // Update wheel angles & suspension pitch
       const radius = Math.max(0.24, curVeh.physics.rollingRadiusM);
-      const frontOmega = state.burnoutActive ? 0 : speedMps / radius;
-      const rearOmega = state.wheelAngularVelocity;
+      const frontOmega = inGarage || state.burnoutActive ? 0 : speedMps / radius;
+      const rearOmega = inGarage ? 0 : state.wheelAngularVelocity;
       frontWheelRad = (frontWheelRad + frontOmega * dt) % (Math.PI * 2);
       rearWheelRad = (rearWheelRad + rearOmega * dt) % (Math.PI * 2);
 
-      const accelG = Math.max(-1.6, Math.min(1.6, (speedMps - lastSpeedMps) / Math.max(0.008, dt) / 9.81));
+      const accelG = inGarage ? 0 : Math.max(-1.6, Math.min(1.6, (speedMps - lastSpeedMps) / Math.max(0.008, dt) / 9.81));
       lastSpeedMps = speedMps;
-      const wheelieDeg = (state.wheelieAngleRad * 180) / Math.PI;
+      const wheelieDeg = inGarage ? 0 : (state.wheelieAngleRad * 180) / Math.PI;
       const targetPitch = wheelieDeg > 1 ? wheelieDeg : accelG * (pSpec.isBike ? 2.6 : 1.7);
       smoothPitchDeg += (targetPitch - smoothPitchDeg) * (1 - Math.exp(-dt / 0.08));
 
-      const targetBrake = state.brake > 0.05 && speedMps > 2 ? Math.min(1, state.brake * (speedMps / 28)) : 0;
+      const targetBrake = !inGarage && state.brake > 0.05 && speedMps > 2 ? Math.min(1, state.brake * (speedMps / 28)) : 0;
       brakeGlow += (targetBrake - brakeGlow) * (1 - Math.exp(-dt / (targetBrake > brakeGlow ? 0.22 : 0.9)));
 
-      if (isFlyby) {
+      if (isFlyby && mode === "race") {
         flybyPosM = advanceFlybyPosition(flybyPosM, speedMps, dt);
         sendSpatial?.({
           cameraFrontRear: flybyPosM < 0 ? -0.75 : 0.85,
@@ -455,19 +465,60 @@ export function PixelStage({
           flybyActive: true,
           flybyPositionM: flybyPosM,
         });
-      } else {
+      } else if (!inGarage && !inDyno) {
         worldScrollM += speedMps * dt;
       }
 
       const scrollPx = isFlyby ? 0 : worldScrollM * 18;
-      const isDyno = env === "dyno" && !oSpec && !isFlyby;
-      const isTunnel = env === "tunnel";
+      const isTunnel = !inGarage && !inDyno && env === "tunnel";
 
-      // 1. Pixel Sky / Tunnel / Dyno Garage Backdrop
-      if (isTunnel) {
+      // 1. Scene Backdrop: PCR Garage Showroom vs Dyno Room vs Tunnel vs Wangan Night Highway!
+      if (inGarage) {
+        // Authentic Pixel Car Racer Tuning Garage Showroom!
+        pxRect(ctx, 0, 0, STAGE_W, ROAD_TOP_Y, "#141926");
+        for (let y = 10; y < ROAD_TOP_Y; y += 12) {
+          pxRect(ctx, 0, y, STAGE_W, 1, "#1e2638");
+        }
+        // Overhead shop fluorescent light fixture + soft light cone
+        pxRect(ctx, 96, 4, 128, 4, "#e0f2fe");
+        pxRect(ctx, 92, 8, 136, 4, "rgba(186, 230, 253, 0.24)");
+        pxRect(ctx, 78, 12, 164, 66, "rgba(56, 189, 248, 0.05)");
+        // Blue Two-Post Hydraulic Lift Columns behind vehicle!
+        pxRect(ctx, 136, 18, 9, ROAD_TOP_Y - 18, "#1d4ed8");
+        pxRect(ctx, 138, 18, 2, ROAD_TOP_Y - 18, "#60a5fa");
+        pxRect(ctx, 186, 18, 9, ROAD_TOP_Y - 18, "#1d4ed8");
+        pxRect(ctx, 188, 18, 2, ROAD_TOP_Y - 18, "#60a5fa");
+        // Neon Wall Banner + Tool Chest + Spare Rim Rack!
+        pxRect(ctx, 16, 18, 66, 20, "#0b0f1a");
+        pxRect(ctx, 18, 20, 62, 16, "#172033");
+        pxRect(ctx, 22, 24, 24, 3, "#ff3d2e");
+        pxRect(ctx, 22, 29, 46, 3, "#00e5ff");
+        // Red Snap-On style pixel tool chest
+        pxRect(ctx, 22, 46, 42, 32, "#dc2626");
+        pxRect(ctx, 25, 50, 36, 4, "#cbd5e1");
+        pxRect(ctx, 25, 57, 36, 4, "#cbd5e1");
+        pxRect(ctx, 25, 64, 36, 4, "#cbd5e1");
+        // Spare rims rack on right wall + NOS blue bottles!
+        pxRect(ctx, 242, 26, 56, 52, "#1f2937");
+        pxRect(ctx, 244, 48, 52, 3, "#475569");
+        drawPixelWheel(ctx, 257, 38, 7, 0, "#eab308", "#fef08a", "#ef4444", 0, false);
+        drawPixelWheel(ctx, 281, 38, 7, 0.5, "#38bdf8", "#e0f2fe", "#ef4444", 0, false);
+        pxRect(ctx, 250, 56, 8, 20, "#0284c7"); // NOS Bottle 1
+        pxRect(ctx, 252, 53, 4, 3, "#eab308");
+        pxRect(ctx, 264, 56, 8, 20, "#0284c7"); // NOS Bottle 2
+        pxRect(ctx, 266, 53, 4, 3, "#eab308");
+        // Checkered Garage Showroom Tiles!
+        pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, STAGE_H - ROAD_TOP_Y, "#161d2b");
+        pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, 2, "#38bdf8");
+        for (let ty = ROAD_TOP_Y + 2; ty < STAGE_H; ty += 8) {
+          for (let tx = 0; tx < STAGE_W; tx += 16) {
+            const odd = ((tx / 16) + Math.floor((ty - ROAD_TOP_Y) / 8)) % 2 === 0;
+            pxRect(ctx, tx, ty, 16, 8, odd ? "#1e2738" : "#131926");
+          }
+        }
+      } else if (isTunnel) {
         pxRect(ctx, 0, 0, STAGE_W, ROAD_TOP_Y, "#12131c");
         pxRect(ctx, 0, 0, STAGE_W, 14, "#090a10");
-        // Scrolling concrete tunnel ribs & glowing sodium-amber ceiling lights!
         const tunnelOffset = Math.floor(scrollPx * 0.65) % 64;
         for (let x = -tunnelOffset; x < STAGE_W + 64; x += 64) {
           pxRect(ctx, x, 14, 4, ROAD_TOP_Y - 14, "#1b1e2b");
@@ -475,31 +526,41 @@ export function PixelStage({
           pxRect(ctx, x + 18, 10, 26, 3, "rgba(255, 183, 3, 0.22)");
         }
         pxRect(ctx, 0, ROAD_TOP_Y - 8, STAGE_W, 8, "#1f2433");
-      } else if (isDyno) {
-        pxRect(ctx, 0, 0, STAGE_W, ROAD_TOP_Y, "#171c28");
-        for (let y = 8; y < ROAD_TOP_Y - 12; y += 10) {
-          pxRect(ctx, 0, y, STAGE_W, 1, "#22293a");
+        pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, STAGE_H - ROAD_TOP_Y, "#181e29");
+        const dashOffset = Math.floor(scrollPx) % 36;
+        for (let dx = -dashOffset; dx < STAGE_W + 36; dx += 36) {
+          pxRect(ctx, dx, ROAD_TOP_Y + 16, 18, 2, "#eab308");
         }
-        // PCR Garage Tool Cabinets, Lift Post, Banner & Cooling Blower
-        pxRect(ctx, 18, 22, 56, 18, "#0f172a");
-        pxRect(ctx, 20, 24, 52, 14, "#1e293b");
-        pxRect(ctx, 24, 28, 44, 4, "#ff3d2e");
-        pxRect(ctx, 26, 46, 36, 32, "#b91c1c");
-        pxRect(ctx, 28, 50, 32, 5, "#cbd5e1");
-        pxRect(ctx, 28, 58, 32, 5, "#cbd5e1");
-        pxRect(ctx, 248, 52, 26, 26, "#334155"); // Front cooling fan box
-        pxRect(ctx, 244, 56, 4, 18, "#38bdf8");
+      } else if (inDyno) {
+        pxRect(ctx, 0, 0, STAGE_W, ROAD_TOP_Y, "#141a28");
+        for (let y = 8; y < ROAD_TOP_Y - 12; y += 10) {
+          pxRect(ctx, 0, y, STAGE_W, 1, "#1f283d");
+        }
+        pxRect(ctx, 16, 20, 62, 20, "#0b1120");
+        pxRect(ctx, 18, 22, 58, 16, "#172554");
+        pxRect(ctx, 22, 26, 50, 4, "#ffc425");
+        pxRect(ctx, 24, 46, 38, 32, "#b91c1c");
+        pxRect(ctx, 26, 51, 34, 4, "#cbd5e1");
+        pxRect(ctx, 26, 59, 34, 4, "#cbd5e1");
+        pxRect(ctx, 250, 50, 28, 28, "#334155");
+        pxRect(ctx, 245, 54, 5, 20, "#38bdf8");
+
+        pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, STAGE_H - ROAD_TOP_Y, "#151b26");
+        pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, 2, "#f59e0b");
+        const rollerSpin = Math.floor(rearWheelRad * 3) % 5;
+        const wb = pSpec.isBike ? 36 : pSpec.archetype === "formula1" || pSpec.archetype === "enduranceProto" ? 58 : 52;
+        for (const rx of [122, 122 + wb]) {
+          pxRect(ctx, rx - 10, PLAYER_GROUND_Y - 1, 20, 6, "#475569");
+          pxRect(ctx, rx - 8 + rollerSpin, PLAYER_GROUND_Y, 5, 4, "#e2e8f0");
+        }
       } else {
-        // Wangan Midnight Starry Sky + Parallax City Skyline + Highway Lamps!
+        // Wangan Midnight Sky + Parallax Skyline + Road
         pxRect(ctx, 0, 0, STAGE_W, 28, "#070b18");
         pxRect(ctx, 0, 28, STAGE_W, 26, "#0d162c");
         pxRect(ctx, 0, 54, STAGE_W, ROAD_TOP_Y - 54, "#162240");
         for (let s = 0; s < 18; s += 1) {
-          const sx = (s * 53 + 11) % STAGE_W;
-          const sy = (s * 17 + 5) % 34;
-          pxRect(ctx, sx, sy, 1, 1, s % 3 === 0 ? "#bae6fd" : "#64748b");
+          pxRect(ctx, (s * 53 + 11) % STAGE_W, (s * 17 + 5) % 34, 1, 1, s % 3 === 0 ? "#bae6fd" : "#64748b");
         }
-        // Parallax buildings
         const cityScroll = Math.floor(scrollPx * 0.08);
         for (let b = -1; b < 14; b += 1) {
           const idx = ((b + Math.floor(cityScroll / 28)) % 14 + 14) % 14;
@@ -513,7 +574,6 @@ export function PixelStage({
             }
           }
         }
-        // Highway lamp posts + guardrail
         const lampScroll = Math.floor(scrollPx * 0.45) % 88;
         for (let lx = -lampScroll; lx < STAGE_W + 88; lx += 88) {
           pxRect(ctx, lx, 30, 2, ROAD_TOP_Y - 30, "#334155");
@@ -522,27 +582,11 @@ export function PixelStage({
         }
         pxRect(ctx, 0, ROAD_TOP_Y - 6, STAGE_W, 3, "#64748b");
         pxRect(ctx, 0, ROAD_TOP_Y - 3, STAGE_W, 3, "#1e293b");
-      }
-
-      // 2. Pixel Asphalt Road / Dyno Floor / 2-Lane Drag Strip
-      pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, STAGE_H - ROAD_TOP_Y, state.wetSurface ? "#0d1522" : "#181e29");
-      pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, 2, "#475569");
-      if (isDyno) {
-        for (let tx = 0; tx < STAGE_W; tx += 16) {
-          pxRect(ctx, tx, ROAD_TOP_Y + 2, 8, STAGE_H - ROAD_TOP_Y - 2, tx % 32 === 0 ? "#1e2636" : "#151b26");
-        }
-        // Steel Dyno Rollers under rear & front wheels!
-        const rollerSpin = Math.floor(rearWheelRad * 3) % 4;
-        for (const rx of [112, 112 + (pSpec.isBike ? 36 : 52)]) {
-          pxRect(ctx, rx - 9, PLAYER_GROUND_Y - 1, 18, 5, "#475569");
-          pxRect(ctx, rx - 7 + rollerSpin, PLAYER_GROUND_Y, 4, 3, "#cbd5e1");
-        }
-      } else {
+        pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, STAGE_H - ROAD_TOP_Y, state.wetSurface ? "#0d1522" : "#181e29");
         const dashOffset = Math.floor(scrollPx) % 36;
         for (let dx = -dashOffset; dx < STAGE_W + 36; dx += 36) {
           pxRect(ctx, dx, oSpec ? ROAD_TOP_Y + 13 : ROAD_TOP_Y + 16, 18, 2, oSpec ? "#f8fafc" : "#eab308");
         }
-        // Red & white racing kerbs on top edge
         const kerbOffset = Math.floor(scrollPx) % 24;
         for (let kx = -kerbOffset; kx < STAGE_W + 24; kx += 24) {
           pxRect(ctx, kx, ROAD_TOP_Y, 12, 2, "#dc2626");
@@ -550,16 +594,18 @@ export function PixelStage({
         }
       }
 
-      // 3. Position Vehicles & Render Opponent (Far Lane) + Player (Near Lane)
-      const idleJitterY = state.engineOn && speedMps < 1.5 && (curVeh.geometry.rotary || rpm > curVeh.physics.idleRpm * 1.4)
+      // 2. Render Opponent (in Race Drag PK) + Player Pixel Vehicle
+      const idleJitterY = state.engineOn && speedMps < 1.5 && (curVeh.geometry.rotary || rpm > curVeh.physics.idleRpm * 1.35)
         ? Math.round(Math.sin(nowMs * 0.055) * 0.65)
         : 0;
-      const playerRearX = isFlyby
+      const playerRearX = isFlyby && mode === "race"
         ? Math.round(STAGE_W * 0.5 + flybyPosM * 4.2)
-        : oSpec ? 88 : 112;
-      const wetBlink = Boolean(state.wetSurface && Math.sin(nowMs * 0.03) > 0);
+        : inGarage || inDyno
+          ? (pSpec.isBike ? 138 : 122)
+          : oSpec ? 88 : 112;
+      const wetBlink = Boolean(!inGarage && state.wetSurface && Math.sin(nowMs * 0.03) > 0);
 
-      if (oSpec && oRun && !isFlyby) {
+      if (mode === "race" && oSpec && oRun && !isFlyby) {
         const userDistM = state.perfTimer.quarterMileSeconds !== null ? 400 : state.perfTimer.distanceM;
         const oppElapsed = opponentElapsedSeconds(state.perfTimer, oppStart, nowMs);
         const oppSample = sampleOpponentAtTime(oRun, oppElapsed);
@@ -581,8 +627,7 @@ export function PixelStage({
         );
       }
 
-      // Wet road specular reflection under player car
-      if (state.wetSurface && !isDyno) {
+      if (mode === "race" && state.wetSurface && !inDyno) {
         pxRect(ctx, playerRearX - 10, PLAYER_GROUND_Y + 2, pSpec.lengthPx - 12, 4, "rgba(56, 189, 248, 0.14)");
         pxRect(ctx, playerRearX - 14, PLAYER_GROUND_Y + 2, 5, 3, "rgba(255, 36, 50, 0.32)");
       }
@@ -602,10 +647,10 @@ export function PixelStage({
         1,
       );
 
-      // 4. Pixel Tire Smoke / 2-Stroke Blue Haze / Wet Spray & Speed Lines!
+      // 3. Pixel Particles (Smoke / Haze / Spray) + Rain / Speed Lines
       const twoStrokeEmit = curVeh.twoStroke && state.engineOn ? 0.45 : 0;
-      const slipEmit = state.burnoutActive ? 1 : state.tireSlipRatio > 0.15 ? 0.75 : 0;
-      const wetEmit = state.wetSurface && speedMps > 6 ? 0.65 : 0;
+      const slipEmit = inGarage ? 0 : (state.burnoutActive ? 1 : state.tireSlipRatio > 0.15 ? 0.75 : 0);
+      const wetEmit = mode === "race" && state.wetSurface && speedMps > 6 ? 0.65 : 0;
       const emit = Math.max(twoStrokeEmit, slipEmit, wetEmit);
       smokeAccum += dt;
       if (emit > 0.1 && smokeAccum >= (state.burnoutActive ? 0.025 : 0.05) && particles.length < 42) {
@@ -641,15 +686,14 @@ export function PixelStage({
       }
       ctx.globalAlpha = 1;
 
-      // Pixel rain streaks & high-speed NOS / top-speed anime speed lines!
-      if (state.wetSurface && !isDyno) {
+      if (mode === "race" && state.wetSurface && !inDyno) {
         for (let rIdx = 0; rIdx < 16; rIdx += 1) {
           const rx = ((rIdx * 47 - Math.floor(nowMs * 0.25)) % STAGE_W + STAGE_W) % STAGE_W;
-          const ry = ((rIdx * 29 + Math.floor(nowMs * 0.38)) % STAGE_H);
+          const ry = (rIdx * 29 + Math.floor(nowMs * 0.38)) % STAGE_H;
           pxRect(ctx, rx, ry, 2, 5, "rgba(147, 197, 253, 0.42)");
         }
       }
-      if (state.nosInjecting || speedMps * 3.6 > 220) {
+      if (mode === "race" && (state.nosInjecting || speedMps * 3.6 > 220)) {
         const streakColor = state.nosInjecting ? "rgba(0, 240, 255, 0.55)" : "rgba(255, 255, 255, 0.28)";
         for (let k = 0; k < 6; k += 1) {
           const sy = 14 + ((k * 17) % (STAGE_H - 22));
@@ -665,8 +709,22 @@ export function PixelStage({
     return () => cancelAnimationFrame(rafId);
   }, []);
 
+  const badgeText = sceneMode === "garage"
+    ? "🏠 GARAGE 改裝整備廠"
+    : sceneMode === "dyno"
+      ? "📈 DYNO 滾輪馬力機房"
+      : flybyMode
+        ? "📡 343 m/s 場邊追焦"
+        : opponentVehicle
+          ? `🏁 VS ${opponentVehicle.name}`
+          : acousticEnvironment === "dyno"
+            ? "🔧 DYNO 馬力機房"
+            : acousticEnvironment === "tunnel"
+              ? "🚇 隧道炸街"
+              : "🌃 灣岸夜道";
+
   return (
-    <div className="pixel-stage-wrap">
+    <div className="pixel-stage-wrap" data-scene={sceneMode}>
       <canvas
         ref={canvasRef}
         width={STAGE_W}
@@ -675,38 +733,30 @@ export function PixelStage({
         aria-label={`${vehicle.brand} ${vehicle.name} 像素動態畫面`}
       />
       <div className="pixel-stage-hud">
-        <span className="pixel-stage-tag">
-          {flybyMode
-            ? "📡 343 m/s 場邊追焦"
-            : opponentVehicle
-              ? `🏁 VS ${opponentVehicle.name}`
-              : acousticEnvironment === "dyno"
-                ? "🔧 DYNO 馬力機房"
-                : acousticEnvironment === "tunnel"
-                  ? "🚇 隧道炸街"
-                  : "🌃 灣岸夜道"}
-        </span>
-        <button
-          type="button"
-          className="pixel-cam-btn"
-          aria-pressed={flybyMode}
-          onClick={() => {
-            setFlybyMode((prev) => {
-              const next = !prev;
-              if (!next) {
-                onSpatialAudio?.({
-                  cameraFrontRear: 0,
-                  stereoPan: 0,
-                  flybyActive: false,
-                  flybyPositionM: -5.5,
-                });
-              }
-              return next;
-            });
-          }}
-        >
-          {flybyMode ? "🎥 返回跟車" : "🎥 場邊追焦"}
-        </button>
+        <span className="pixel-stage-tag">{badgeText}</span>
+        {sceneMode === "race" && (
+          <button
+            type="button"
+            className="pixel-cam-btn"
+            aria-pressed={flybyMode}
+            onClick={() => {
+              setFlybyMode((prev) => {
+                const next = !prev;
+                if (!next) {
+                  onSpatialAudio?.({
+                    cameraFrontRear: 0,
+                    stereoPan: 0,
+                    flybyActive: false,
+                    flybyPositionM: -5.5,
+                  });
+                }
+                return next;
+              });
+            }}
+          >
+            {flybyMode ? "🎥 返回跟車" : "🎥 場邊追焦"}
+          </button>
+        )}
       </div>
     </div>
   );

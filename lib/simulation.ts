@@ -347,9 +347,10 @@ const AWD_CAR_IDS = new Set([
 ]);
 
 function peakTireMu(vehicle: Vehicle): number {
-  if (vehicle.kind === "formula1" || vehicle.kind === "endurance") return 1.62;
-  if (vehicle.kind === "car") return AWD_CAR_IDS.has(vehicle.id) ? 1.26 : 0.88;
-  return 1.16;
+  const gripMult = vehicle.physics.gripMultiplier ?? 1;
+  if (vehicle.kind === "formula1" || vehicle.kind === "endurance") return 1.62 * gripMult;
+  if (vehicle.kind === "car") return (AWD_CAR_IDS.has(vehicle.id) ? 1.26 : 0.88) * gripMult;
+  return 1.16 * gripMult;
 }
 
 export function stepSimulation(state: SimulationState, input: SimulationInput, vehicle: Vehicle): SimulationState {
@@ -470,7 +471,7 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
   const thermalLoad = engineOn
     ? (rpm / Math.max(3000, physics.referenceRpm)) * (0.25 + 0.75 * throttle) * (burnoutHold ? 2.2 : 1) + (nosInjecting ? 0.65 : 0)
     : 0;
-  const airflowCool = 0.22 + 1.45 * unitInterval(roadSpeed / 34);
+  const airflowCool = (0.22 + 1.45 * unitInterval(roadSpeed / 34)) * (physics.coolingMultiplier ?? 1);
   const targetTempC = Math.min(120, baseWarmTemp + Math.max(0, thermalLoad - 0.30 * airflowCool) * 26);
   const tempTau = targetTempC > state.coolantTempC ? 7.8 : (4.2 / airflowCool);
   const nextCoolantTempC = !powerOn && state.coolantTempC > 28
