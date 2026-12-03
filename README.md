@@ -14,6 +14,8 @@
 
 「操作重播・量測與原聲參考」可錄製 120 Hz 操作，在同一改裝設定下切換音色做同軌重播。JSON 包含完整輸入，CSV 的轉速與車速約 40 Hz，另記錄換檔。重點車款附原廠／賽事測速錨點、CC0 參考試聽與原聲連結。 [錄音與量測來源](docs/SOURCES.md#m23m26-物理聲學合成同軌重播與擴充車款)
 
+道路物理與操作錄製在獨立 Web Worker 執行。正式站首次連線載入並顯示「可離線」後，可在斷網時重新開啟同一頁使用模擬器、3D 與內建聲音。快取依網站版本更新，需以 `npm run build` 產生正式版資源。 [手機驗收清單](docs/MOBILE_QA.md)
+
 「耐力賽」提供 Cadillac V-Series.R、Porsche 963、BMW M Hybrid V8、Acura ARX-06、499P、GR010 Hybrid 和 Valkyrie AMR-LMH。按「出站待命」後依車型出站。回站前降到 60 km/h 以下，進入維修區後到指定位置煞停。 [完整計畫書](PLAN.md) · [車速核對表](data/SPEED_AUDIT.csv)
 
 模型以指定版本的原廠規格為基礎。跨市場傳動、近似斷油點與實測缺項列在來源。後輪採純滾動，車速納入煞車、滾阻與風阻。3D 幾何、聲浪、完整動力曲線及故障閾值採近似。 [車款清單](data/MODEL_CATALOG.csv) · [來源與模擬車速](docs/SOURCES.md)

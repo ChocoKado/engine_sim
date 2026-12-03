@@ -40,7 +40,7 @@ export function DragRacePanel({
   currentSpeedKmh: number;
   wetSurface: boolean;
   nosTier: Parameters<typeof computePerformanceRating>[1];
-  onPrepareRace: () => boolean;
+  onPrepareRace: () => Promise<boolean>;
   readLaunchTimestamp: () => number | null;
   onOpponentStartChange: (timestamp: number | null | undefined) => void;
   onOpponentChange?: (opponent: Vehicle) => void;
@@ -54,6 +54,7 @@ export function DragRacePanel({
   const [treeMessage, setTreeMessage] = useState<string | null>(null);
   const greenTimestampRef = useRef<number | null>(null);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const startingRequest = useRef<object | null>(null);
 
   function clearTreeTimers() {
     for (const id of timersRef.current) clearTimeout(id);
@@ -63,6 +64,7 @@ export function DragRacePanel({
   useEffect(() => {
     function cancelHiddenRace() {
       if (!document.hidden) return;
+      startingRequest.current = null;
       clearTreeTimers();
       greenTimestampRef.current = null;
       setTreeStage("idle");
@@ -73,6 +75,7 @@ export function DragRacePanel({
     document.addEventListener("visibilitychange", cancelHiddenRace);
     return () => {
       document.removeEventListener("visibilitychange", cancelHiddenRace);
+      startingRequest.current = null;
       clearTreeTimers();
       onOpponentStartChange(undefined);
     };
@@ -117,8 +120,14 @@ export function DragRacePanel({
     setTreeMessage(rt < 0.18 ? `完美起跑 RT ${rt.toFixed(3)} s` : `起跑反應 RT ${rt.toFixed(3)} s`);
   }, [currentSpeedKmh, perfTimer, onOpponentStartChange, reactionTimeS, readLaunchTimestamp, treeStage]);
 
-  function startChristmasTree() {
-    if (!onPrepareRace()) {
+  async function startChristmasTree() {
+    if (startingRequest.current) return;
+    const request = {};
+    startingRequest.current = request;
+    const ready = await onPrepareRace();
+    if (startingRequest.current !== request) return;
+    startingRequest.current = null;
+    if (!ready) {
       setTreeMessage("請先煞停並結束錄製、重播或 AI 刷圈，再重新排位。");
       return;
     }

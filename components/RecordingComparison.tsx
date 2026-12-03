@@ -2,6 +2,7 @@
 
 import { calibrationProfiles, extraAudioReferences } from "../data/calibration-profiles";
 import type { ReplayStatus } from "../hooks/useSimulation";
+import { offlineAssetUrl } from "../lib/offline-assets";
 import { formatTelemetryCsv, formatTelemetryJson } from "../lib/telemetry-recorder";
 import type { TelemetryRun } from "../lib/telemetry-recorder";
 
@@ -85,7 +86,7 @@ export function RecordingComparison({
           {profile.bundledSampleSrc && (
             <>
               <p>{profile.bundledSampleNote}</p>
-              <audio controls preload="none" src={profile.bundledSampleSrc} aria-label="Supra 測功機參考錄音" />
+              <audio controls preload="none" src={offlineAssetUrl(profile.bundledSampleSrc)} aria-label="Supra 測功機參考錄音" />
             </>
           )}
           {profile.referenceUrl && profile.referenceLabel && (

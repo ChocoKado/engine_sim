@@ -7,6 +7,7 @@ import { aerospaceEngines } from "../data/aerospace";
 import type { AerospaceCategory, AerospaceEngine, AerospaceKind } from "../data/aerospace";
 import { advanceAerospace, INITIAL_AEROSPACE_INPUT, INITIAL_AEROSPACE_STATE } from "../lib/aerospace";
 import type { AerospaceInput, AerospaceState } from "../lib/aerospace";
+import { offlineAssetUrl } from "../lib/offline-assets";
 import styles from "./AerospaceConsole.module.css";
 
 const Scene = dynamic(() => import("./AerospaceScene").then((module) => module.AerospaceScene), {
@@ -86,7 +87,7 @@ function useBenchAudio(kind: AerospaceKind, propellerBlades?: number) {
         const gain = context.createGain();
         gain.gain.value = 0;
         gain.connect(context.destination);
-        const ready = context.audioWorklet.addModule("/aerospace-sound-processor.js").then(() => {
+        const ready = context.audioWorklet.addModule(offlineAssetUrl("/aerospace-sound-processor.js")).then(() => {
           const node = new AudioWorkletNode(context, "aerospace-sound", {
             numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { kind, propellerBlades },
           });

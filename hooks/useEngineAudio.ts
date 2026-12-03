@@ -8,6 +8,7 @@ import type { SimulationState } from "../lib/simulation";
 import { rpmFromRadiansPerSecond } from "../lib/simulation";
 import { VALVE_EVENTS } from "../lib/kinematics";
 import { RecordedEngineMixer } from "../lib/recorded-engine";
+import { offlineAssetUrl } from "../lib/offline-assets";
 import type { RecordingKind } from "../lib/recorded-engine";
 import { getOverallRatio, resolveTransmissionType } from "../lib/transmission";
 
@@ -523,7 +524,7 @@ export function useEngineAudio(
       activeEnvironment: acousticEnvRef.current,
       moduleLoaded: false,
       recordingsByVehicle: new Map(),
-      moduleReady: context.audioWorklet.addModule("/engine-sound-processor.js").then(() => {
+      moduleReady: context.audioWorklet.addModule(offlineAssetUrl("/engine-sound-processor.js")).then(() => {
         created.moduleLoaded = true;
       }),
     };

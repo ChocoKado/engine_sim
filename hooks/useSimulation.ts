@@ -1,25 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Vehicle } from "../data/vehicles";
-import {
-  advanceSimulation,
-  createSimulationState,
-  FIXED_STEP_SECONDS,
-  INITIAL_PERFORMANCE_TIMER,
-  INITIAL_SIMULATION_INPUT,
-  PIT_SPEED_LIMIT_KMH,
-  stepSimulation,
-} from "../lib/simulation";
+import { createSimulationState, FIXED_STEP_SECONDS } from "../lib/simulation";
 import type { SimulationInput, SimulationState } from "../lib/simulation";
-import { stepReplayTick, TelemetryRecorder } from "../lib/telemetry-recorder";
+import { SimulationSession } from "../lib/simulation-session";
+import type { ReplayStatus, SimulationCommand, SimulationUpdate } from "../lib/simulation-session";
+import type { SimulationWorkerRequest } from "../lib/simulation-worker-protocol";
 import type { TelemetryRun } from "../lib/telemetry-recorder";
-import { computeTrackPilotStep, INITIAL_TRACK_PILOT, TRACK_CIRCUITS } from "../lib/track-circuit";
-import type { TrackCircuit, TrackPilotTelemetry } from "../lib/track-circuit";
-import { enqueueShift } from "../lib/transmission";
+import { INITIAL_TRACK_PILOT } from "../lib/track-circuit";
+import type { TrackCircuit } from "../lib/track-circuit";
+
+export type { ReplayStatus } from "../lib/simulation-session";
 
 const READOUT_INTERVAL_MS = 50;
-const MAX_FRAME_SECONDS = 0.1;
-
-export type ReplayStatus = "idle" | "recording" | "replaying";
+const WORKER_START_TIMEOUT_MS = 5000;
 
 export function useSimulation(
   vehicle: Vehicle,
@@ -34,453 +27,225 @@ export function useSimulation(
   manualBlipChallenge = false,
   configurationKey = "stock",
 ) {
+  const configuration = useMemo(() => ({
+    vehicle,
+    configurationKey,
+    settings: {
+      rotaryLope, launchControl, advancedTraction, tcsEnabled, burnoutMode, wetSurface, nosShotPs, manualBlipChallenge,
+    },
+  }), [vehicle, configurationKey, rotaryLope, launchControl, advancedTraction, tcsEnabled, burnoutMode, wetSurface, nosShotPs, manualBlipChallenge]);
+  const latestConfiguration = useRef(configuration);
   const [snapshot, setSnapshot] = useState(() => createSimulationState(vehicle));
   const state = useRef(snapshot);
-  const input = useRef<SimulationInput>({
-    ...INITIAL_SIMULATION_INPUT,
-    shiftMode: snapshot.shiftMode,
-    rotaryLope,
-    launchControl,
-    advancedTraction,
-    tcsEnabled,
-    burnoutMode,
-    wetSurface,
-    nosShotPs,
-    manualBlipChallenge,
-  });
   const [pedalReset, setPedalReset] = useState(0);
-  const [nosActive, setNosPressed] = useState(false);
+  const [nosActive, setNosActiveSnapshot] = useState(false);
   const [replayStatus, setReplayStatus] = useState<ReplayStatus>("idle");
-  const [recordedRuns, setRecordedRuns] = useState<Partial<Record<string, { configurationKey: string; run: TelemetryRun }>>>({});
-  const [trackPilot, setTrackPilot] = useState<TrackPilotTelemetry>(INITIAL_TRACK_PILOT);
-  const trackPilotRef = useRef<TrackPilotTelemetry & { shiftCooldown: number }>({
-    ...INITIAL_TRACK_PILOT,
-    shiftCooldown: 0,
-  });
-  const recorder = useRef(new TelemetryRecorder());
-  const replayCursor = useRef<{ run: TelemetryRun; index: number } | null>(null);
+  const [activeRecordedRun, setActiveRecordedRun] = useState<TelemetryRun | null>(null);
+  const [trackPilot, setTrackPilot] = useState(INITIAL_TRACK_PILOT);
+  const dispatchRef = useRef<((command: SimulationCommand) => void) | null>(null);
+  const pendingDrag = useRef(new Map<number, (ready: boolean) => void>());
+  const nextRequestId = useRef(0);
   const dragLaunchTimestamp = useRef<number | null>(null);
+  const onFrameRef = useRef(onFrame);
   const readState = useCallback(() => state.current, []);
   const readDragLaunchTimestamp = useCallback(() => dragLaunchTimestamp.current, []);
-
-  const setNosActive = useCallback((active: boolean) => {
-    const pressed = active && !replayCursor.current && !trackPilotRef.current.active && (input.current.nosShotPs ?? 0) > 0;
-    if (input.current.nosActive === pressed) return;
-    input.current = { ...input.current, nosActive: pressed };
-    setNosPressed(pressed);
-  }, []);
-
-  const syncLiveInput = useCallback((current: SimulationState) => {
-    input.current = {
-      ...input.current,
-      engineOn: current.powerOn,
-      shiftMode: current.shiftMode,
-      roadSpeedLimitDisabled: current.roadSpeedLimitDisabled,
-      throttle: 0,
-      brake: 0,
-      pitReturn: false,
-    };
-    setNosActive(false);
-  }, [setNosActive]);
-
-  const stopReplay = useCallback((current: SimulationState) => {
-    replayCursor.current = null;
-    syncLiveInput(current);
-    setReplayStatus("idle");
-  }, [syncLiveInput]);
-
-  const stopReplayOrRecording = useCallback(() => {
-    if (recorder.current.isRecording) recorder.current.cancel();
-    if (replayCursor.current) replayCursor.current = null;
-    if (trackPilotRef.current.active) {
-      trackPilotRef.current = { ...trackPilotRef.current, active: false };
-      setTrackPilot((prev) => ({ ...prev, active: false }));
-    }
-    setReplayStatus("idle");
-  }, []);
+  const dispatch = useCallback((command: SimulationCommand) => dispatchRef.current?.(command), []);
 
   useEffect(() => {
-    input.current = {
-      ...input.current,
-      rotaryLope,
-      launchControl,
-      advancedTraction,
-      tcsEnabled,
-      burnoutMode,
-      wetSurface,
-      nosShotPs,
-      manualBlipChallenge,
-    };
-    if (nosShotPs <= 0) setNosActive(false);
-  }, [rotaryLope, launchControl, advancedTraction, tcsEnabled, burnoutMode, wetSurface, nosShotPs, manualBlipChallenge, setNosActive]);
+    onFrameRef.current = onFrame;
+  }, [onFrame]);
 
   useEffect(() => {
-    if (state.current.vehicleId !== vehicle.id) {
-      stopReplayOrRecording();
-      const initial = createSimulationState(vehicle);
-      state.current = initial;
-      dragLaunchTimestamp.current = null;
-      setNosPressed(false);
-      input.current = {
-        ...INITIAL_SIMULATION_INPUT,
-        shiftMode: initial.shiftMode,
-        rotaryLope: input.current.rotaryLope,
-        launchControl: input.current.launchControl,
-        advancedTraction: input.current.advancedTraction,
-        tcsEnabled: input.current.tcsEnabled,
-        burnoutMode: input.current.burnoutMode,
-        wetSurface: input.current.wetSurface,
-        nosActive: false,
-        nosShotPs: input.current.nosShotPs,
-        manualBlipChallenge: input.current.manualBlipChallenge,
-      };
-      trackPilotRef.current = {
-        ...INITIAL_TRACK_PILOT,
-        circuitId: trackPilotRef.current.circuitId,
-        shiftCooldown: 0,
-      };
-      setTrackPilot({ ...INITIAL_TRACK_PILOT, circuitId: trackPilotRef.current.circuitId });
-      setSnapshot(initial);
-      setPedalReset((version) => version + 1);
+    const initialConfiguration = latestConfiguration.current;
+    const queued: SimulationCommand[] = [];
+    let worker: Worker | undefined;
+    let fallback: SimulationSession | undefined;
+    let startupTimer: ReturnType<typeof setTimeout> | undefined;
+    let fallbackTimer: ReturnType<typeof setInterval> | undefined;
+    let workerReady = false;
+    let lastTimestamp: number | undefined;
+    let lastPublished = -Infinity;
+    let lastCircuit = INITIAL_TRACK_PILOT.circuitId;
+    let lastPilotActive = false;
+
+    function discardPendingDrag() {
+      for (const resolve of pendingDrag.current.values()) resolve(false);
+      pendingDrag.current.clear();
     }
 
-    let frameId = 0;
-    let previousFrame: number | undefined;
-    let remainderSeconds = 0;
-    let lastPublished = 0;
+    function receive(update: SimulationUpdate) {
+      if (update.prepared) {
+        const { requestId, ready } = update.prepared;
+        pendingDrag.current.get(requestId)?.(ready && update.state.vehicleId === latestConfiguration.current.vehicle.id);
+        pendingDrag.current.delete(requestId);
+      }
+      const next = update.state;
+      if (next.vehicleId !== latestConfiguration.current.vehicle.id) return;
 
-    function update(timestamp: number) {
-      if (document.hidden) return;
+      const previous = state.current;
+      state.current = next;
+      dragLaunchTimestamp.current = update.dragLaunchTimestamp;
+      setPedalReset(update.pedalReset);
+      setNosActiveSnapshot(update.nosActive);
+      setReplayStatus(update.replayStatus);
+      if (update.activeRecordedRun !== undefined) setActiveRecordedRun(update.activeRecordedRun);
 
-      if (previousFrame !== undefined) {
-        const elapsedSeconds = Math.max(0, Math.min(MAX_FRAME_SECONDS, (timestamp - previousFrame) / 1000));
-        const previousState = state.current;
-        const activeReplay = replayCursor.current;
-        const recording = recorder.current.isRecording;
-        const pilot = trackPilotRef.current;
-
-        if (activeReplay) {
-          const accumulated = remainderSeconds + elapsedSeconds;
-          const steps = Math.floor((accumulated + 1e-12) / FIXED_STEP_SECONDS);
-          remainderSeconds = Math.max(0, accumulated - steps * FIXED_STEP_SECONDS);
-          let current = previousState;
-          for (let step = 0; step < steps; step += 1) {
-            const tick = activeReplay.run.ticks[activeReplay.index];
-            if (!tick) {
-              stopReplay(current);
-              setPedalReset((version) => version + 1);
-              break;
-            }
-            current = stepReplayTick(current, tick, vehicle);
-            activeReplay.index += 1;
-          }
-          state.current = current;
-        } else if (pilot.active) {
-          const circuit = TRACK_CIRCUITS.find((c) => c.id === pilot.circuitId) ?? TRACK_CIRCUITS[0];
-          const accumulated = remainderSeconds + elapsedSeconds;
-          const steps = Math.floor((accumulated + 1e-12) / FIXED_STEP_SECONDS);
-          remainderSeconds = Math.max(0, accumulated - steps * FIXED_STEP_SECONDS);
-          let current = previousState;
-          let lapDist = pilot.lapDistanceM;
-          let lapTime = pilot.currentLapSeconds;
-          let lapNum = pilot.lapNumber;
-          let lastLap = pilot.lastLapSeconds;
-          let bestLap = pilot.bestLapSeconds;
-          let cooldown = pilot.shiftCooldown;
-          let zoneName = pilot.zoneName;
-
-          for (let step = 0; step < steps; step += 1) {
-            if (current.pitZone === "box" || current.pitZone === "exit") {
-              current = { ...current, pitZone: "track", pitDistanceM: 0 };
-            }
-            cooldown = Math.max(0, cooldown - FIXED_STEP_SECONDS);
-            const cmd = computeTrackPilotStep(circuit, lapDist, vehicle, current, cooldown);
-            zoneName = cmd.zoneName;
-            if (cmd.shiftDirection !== 0) {
-              current = enqueueShift({ ...current, shiftMode: "MT" }, cmd.shiftDirection);
-              cooldown = cmd.shiftDirection < 0 ? 0.22 : 0.16;
-            }
-            const stepInput: SimulationInput = {
-              ...input.current,
-              engineOn: true,
-              shiftMode: "MT",
-              throttle: cmd.throttle,
-              brake: cmd.brake,
-              launchControl: false,
-              burnoutMode: false,
-              nosActive: false,
-            };
-            const prevSpeed = current.vehicleSpeed;
-            current = stepSimulation(current, stepInput, vehicle);
-            const distAdvance = (prevSpeed + current.vehicleSpeed) * 0.5 * FIXED_STEP_SECONDS;
-            const prevMod = lapDist % circuit.lengthM;
-            lapDist += distAdvance;
-            lapTime += FIXED_STEP_SECONDS;
-            if (prevMod + distAdvance >= circuit.lengthM && lapTime > 12) {
-              lastLap = lapTime;
-              bestLap = bestLap === null ? lapTime : Math.min(bestLap, lapTime);
-              lapTime = 0;
-              lapNum += 1;
-            }
-          }
-          trackPilotRef.current = {
-            active: true,
-            circuitId: pilot.circuitId,
-            lapNumber: lapNum,
-            lapDistanceM: lapDist,
-            currentLapSeconds: lapTime,
-            lastLapSeconds: lastLap,
-            bestLapSeconds: bestLap,
-            zoneName,
-            shiftCooldown: cooldown,
-          };
-          state.current = current;
-        } else if (recording) {
-          const accumulated = remainderSeconds + elapsedSeconds;
-          const steps = Math.floor((accumulated + 1e-12) / FIXED_STEP_SECONDS);
-          remainderSeconds = Math.max(0, accumulated - steps * FIXED_STEP_SECONDS);
-          let current = previousState;
-          for (let step = 0; step < steps; step += 1) {
-            const stepInput = input.current;
-            current = stepSimulation(current, stepInput, vehicle);
-            const stillRecording = recorder.current.recordStep(stepInput, current);
-            if (!stillRecording) {
-              const finished = recorder.current.stop(current);
-              if (finished) setRecordedRuns((prev) => ({ ...prev, [vehicle.id]: { configurationKey, run: finished } }));
-              setReplayStatus("idle");
-              break;
-            }
-          }
-          state.current = current;
-        } else {
-          const next = advanceSimulation(previousState, input.current, vehicle, elapsedSeconds, remainderSeconds);
-          state.current = next.state;
-          remainderSeconds = next.remainderSeconds;
-        }
-
-        const nextState = state.current;
-        const frameTimeMs = timestamp - remainderSeconds * 1000;
-        if (!activeReplay && !pilot.active && previousState.vehicleSpeed <= 0.08 && nextState.vehicleSpeed > 0.08) {
-          const elapsedSinceLaunch = !previousState.perfTimer.running && nextState.perfTimer.running
-            ? Math.max(0, nextState.perfTimer.elapsedSeconds - FIXED_STEP_SECONDS)
-            : 0;
-          dragLaunchTimestamp.current ??= frameTimeMs - elapsedSinceLaunch * 1000;
-        }
-        if (!replayCursor.current && nextState.pitZone !== previousState.pitZone) {
-          if (nextState.pitZone === "box") {
-            input.current = { ...input.current, engineOn: false, throttle: 0, brake: 0, pitReturn: false };
-            setNosActive(false);
-            setPedalReset((version) => version + 1);
-          } else {
-            input.current = { ...input.current, pitReturn: false };
-          }
-        }
-        if (nextState !== previousState) onFrame(nextState, frameTimeMs);
-
-        const commandApplied = nextState.gear !== previousState.gear ||
-          nextState.enginePhase !== previousState.enginePhase ||
-          nextState.pitZone !== previousState.pitZone ||
-          nextState.shiftMode !== previousState.shiftMode ||
-          nextState.shift?.phase !== previousState.shift?.phase ||
-          nextState.engineFailed !== previousState.engineFailed;
-        if (nextState !== previousState && (commandApplied || timestamp - lastPublished >= READOUT_INTERVAL_MS)) {
-          setSnapshot(nextState);
-          if (trackPilotRef.current.active) {
-            const { shiftCooldown: _sc, ...telemetry } = trackPilotRef.current;
-            setTrackPilot(telemetry);
-          }
-          lastPublished = timestamp;
-        }
+      const stateChanged = next.vehicleId !== previous.vehicleId
+        || next.gear !== previous.gear
+        || next.enginePhase !== previous.enginePhase
+        || next.pitZone !== previous.pitZone
+        || next.shiftMode !== previous.shiftMode
+        || next.shift?.phase !== previous.shift?.phase
+        || next.engineFailed !== previous.engineFailed;
+      if (lastTimestamp !== update.timestampMs || stateChanged) {
+        onFrameRef.current(next, update.timestampMs);
+        lastTimestamp = update.timestampMs;
       }
 
-      previousFrame = timestamp;
-      frameId = requestAnimationFrame(update);
+      const pilotChanged = lastPilotActive !== update.trackPilot.active || lastCircuit !== update.trackPilot.circuitId;
+      const now = performance.now();
+      if (stateChanged || pilotChanged || update.prepared || now - lastPublished >= READOUT_INTERVAL_MS) {
+        setSnapshot(next);
+        if (pilotChanged || update.trackPilot.active) setTrackPilot(update.trackPilot);
+        lastPublished = now;
+        lastPilotActive = update.trackPilot.active;
+        lastCircuit = update.trackPilot.circuitId;
+      }
+    }
+
+    function tickFallback() {
+      if (!fallback) return;
+      const timestamp = performance.now();
+      fallback.advance(timestamp);
+      receive(fallback.readUpdate(timestamp));
+    }
+
+    function setFallbackClock(visible: boolean) {
+      clearInterval(fallbackTimer);
+      if (visible) fallbackTimer = setInterval(tickFallback, 2 * FIXED_STEP_SECONDS * 1000);
+    }
+
+    function dispatchFallback(command: SimulationCommand) {
+      if (!fallback) return;
+      const timestamp = performance.now();
+      fallback.dispatch(command, timestamp);
+      if (command.type === "visibility") setFallbackClock(command.visible);
+      if (command.type !== "pedal") receive(fallback.readUpdate(timestamp));
+    }
+
+    function startFallback() {
+      clearTimeout(startupTimer);
+      worker?.terminate();
+      worker = undefined;
+      if (workerReady) discardPendingDrag();
+      const start = workerReady ? latestConfiguration.current : initialConfiguration;
+      const previous = state.current.vehicleId === start.vehicle.id ? state.current : undefined;
+      fallback = new SimulationSession(start.vehicle, start.configurationKey, start.settings, previous);
+      dispatchFallback({ type: "visibility", visible: !document.hidden });
+      for (const command of queued.splice(0)) dispatchFallback(command);
+    }
+
+    dispatchRef.current = (command) => {
+      if (worker?.onmessage && workerReady) {
+        worker.postMessage({ type: "command", command } satisfies SimulationWorkerRequest);
+      } else if (worker) {
+        queued.push(command);
+      } else {
+        dispatchFallback(command);
+      }
+    };
+
+    try {
+      const physicsWorker = new Worker(new URL("../workers/simulation.worker.ts", import.meta.url), {
+        type: "module",
+        name: "engine-sim-physics",
+      });
+      worker = physicsWorker;
+      physicsWorker.onmessage = ({ data }: MessageEvent<SimulationUpdate>) => {
+        if (worker !== physicsWorker) return;
+        if (!workerReady) {
+          workerReady = true;
+          clearTimeout(startupTimer);
+          for (const command of queued.splice(0)) dispatchRef.current?.(command);
+        }
+        receive(data);
+      };
+      physicsWorker.onerror = (event) => {
+        event.preventDefault();
+        if (worker === physicsWorker) startFallback();
+      };
+      physicsWorker.onmessageerror = () => {
+        if (worker === physicsWorker) startFallback();
+      };
+      startupTimer = setTimeout(startFallback, WORKER_START_TIMEOUT_MS);
+      physicsWorker.postMessage({
+        type: "start",
+        ...initialConfiguration,
+        pageTimeOrigin: performance.timeOrigin,
+        visible: !document.hidden,
+      } satisfies SimulationWorkerRequest);
+    } catch {
+      startFallback();
     }
 
     function syncVisibility() {
-      cancelAnimationFrame(frameId);
-      previousFrame = undefined;
-      remainderSeconds = 0;
-      if (!document.hidden) frameId = requestAnimationFrame(update);
+      dispatch({ type: "visibility", visible: !document.hidden });
     }
-
     document.addEventListener("visibilitychange", syncVisibility);
-    syncVisibility();
+
     return () => {
+      dispatchRef.current = null;
       document.removeEventListener("visibilitychange", syncVisibility);
-      cancelAnimationFrame(frameId);
+      clearTimeout(startupTimer);
+      clearInterval(fallbackTimer);
+      worker?.terminate();
+      worker = undefined;
+      discardPendingDrag();
     };
-  }, [vehicle, configurationKey, onFrame, setNosActive, stopReplay, stopReplayOrRecording]);
+  }, [dispatch]);
+
+  useEffect(() => {
+    if (latestConfiguration.current === configuration) return;
+    latestConfiguration.current = configuration;
+    if (state.current.vehicleId !== vehicle.id) {
+      state.current = createSimulationState(vehicle);
+      dragLaunchTimestamp.current = null;
+      setSnapshot(state.current);
+      setReplayStatus("idle");
+      setActiveRecordedRun(null);
+      setNosActiveSnapshot(false);
+    }
+    dispatch({ type: "configure", ...configuration });
+  }, [configuration, dispatch, vehicle]);
 
   const setPedal = useCallback((pedal: "brake" | "throttle", opening: number) => {
-    const value = Number.isFinite(opening) ? Math.min(1, Math.max(0, opening)) : 0;
-    if (value > 0) {
-      if (replayCursor.current) stopReplay(state.current);
-      if (trackPilotRef.current.active) {
-        syncLiveInput(state.current);
-        trackPilotRef.current = { ...trackPilotRef.current, active: false };
-        setTrackPilot((prev) => ({ ...prev, active: false }));
-      }
-    }
-    if (input.current[pedal] !== value) input.current = { ...input.current, [pedal]: value };
-  }, [stopReplay, syncLiveInput]);
+    dispatch({ type: "pedal", pedal, opening });
+  }, [dispatch]);
+  const setNosActive = useCallback((active: boolean) => dispatch({ type: "nos", active }), [dispatch]);
+  const toggleEngine = useCallback(() => dispatch({ type: "ignition" }), [dispatch]);
+  const shift = useCallback((direction: -1 | 1) => dispatch({ type: "shift", direction }), [dispatch]);
 
-  function selectTrackCircuit(circuitId: TrackCircuit["id"]) {
-    const circuit = TRACK_CIRCUITS.find((c) => c.id === circuitId) ?? TRACK_CIRCUITS[0];
-    const resetPilot = {
-      ...INITIAL_TRACK_PILOT,
-      active: trackPilotRef.current.active,
-      circuitId: circuit.id,
-      zoneName: circuit.zones[0].name,
-      shiftCooldown: 0,
-    };
-    trackPilotRef.current = resetPilot;
-    const { shiftCooldown: _sc, ...telemetry } = resetPilot;
-    setTrackPilot(telemetry);
-  }
-
-  function toggleTrackPilot() {
-    if (recorder.current.isRecording) return;
-    if (replayCursor.current) stopReplay(state.current);
-    const nextActive = !trackPilotRef.current.active;
-    const circuit = TRACK_CIRCUITS.find((c) => c.id === trackPilotRef.current.circuitId) ?? TRACK_CIRCUITS[0];
-    if (nextActive) {
-      setNosActive(false);
-      if (!state.current.engineOn) {
-        state.current = {
-          ...state.current,
-          powerOn: true,
-          enginePhase: "running",
-          engineOn: true,
-          engineWarmth: Math.max(0.85, state.current.engineWarmth),
-          gear: Math.max(1, state.current.gear),
-          pitZone: state.current.pitZone ? "track" : null,
-        };
-      }
-      input.current = { ...input.current, engineOn: true };
-    } else {
-      syncLiveInput(state.current);
-      setPedalReset((version) => version + 1);
-    }
-    const updated = {
-      ...trackPilotRef.current,
-      active: nextActive,
-      zoneName: nextActive ? trackPilotRef.current.zoneName : circuit.zones[0].name,
-      shiftCooldown: 0,
-    };
-    trackPilotRef.current = updated;
-    const { shiftCooldown: _sc, ...telemetry } = updated;
-    setTrackPilot(telemetry);
-  }
-
-  function shift(direction: -1 | 1) {
-    if (replayCursor.current) return;
-    if (input.current.shiftMode === "MT") {
-      const beforeLen = state.current.shiftQueue.length;
-      state.current = enqueueShift(state.current, direction);
-      if (state.current.shiftQueue.length > beforeLen) recorder.current.recordShift(direction);
-    }
-  }
-
-  function setShiftMode(shiftMode: SimulationInput["shiftMode"]) {
-    if (replayCursor.current) return;
-    input.current = { ...input.current, shiftMode };
-  }
-
-  function setRoadSpeedLimitDisabled(roadSpeedLimitDisabled: boolean) {
-    if (replayCursor.current) return;
-    input.current = { ...input.current, roadSpeedLimitDisabled };
-  }
-
-  const toggleEngine = useCallback(() => {
-    if (replayCursor.current) stopReplay(state.current);
-    setNosActive(false);
-    const current = input.current;
-    input.current = { ...current, engineOn: !current.engineOn, throttle: 0, brake: 0 };
-    setPedalReset((version) => version + 1);
-  }, [setNosActive, stopReplay]);
-
-  function requestPitReturn() {
-    if (replayCursor.current) return;
-    if (state.current.pitZone !== "track" || state.current.vehicleSpeed * 3.6 > PIT_SPEED_LIMIT_KMH) return;
-    input.current = { ...input.current, throttle: 0, pitReturn: true };
-    setNosActive(false);
-    setPedalReset((version) => version + 1);
-  }
-
-  function resetSimulation() {
-    stopReplayOrRecording();
-    setNosActive(false);
-    dragLaunchTimestamp.current = null;
-    const {
-      roadSpeedLimitDisabled, rotaryLope: rl, launchControl: lc, advancedTraction: at,
-      tcsEnabled: tcs, wetSurface: ws, nosShotPs: ns, manualBlipChallenge: mb,
-    } = input.current;
-    const initial = { ...createSimulationState(vehicle), roadSpeedLimitDisabled };
-    state.current = initial;
-    input.current = {
-      ...INITIAL_SIMULATION_INPUT,
-      shiftMode: initial.shiftMode,
-      roadSpeedLimitDisabled,
-      rotaryLope: rl,
-      launchControl: lc,
-      advancedTraction: at,
-      tcsEnabled: tcs,
-      burnoutMode: false,
-      wetSurface: ws,
-      nosActive: false,
-      nosShotPs: ns,
-      manualBlipChallenge: mb,
-    };
-    setSnapshot(initial);
-    setPedalReset((version) => version + 1);
-  }
-
-  function toggleRunRecording() {
-    if (replayCursor.current || trackPilotRef.current.active) return;
-    if (recorder.current.isRecording) {
-      const finished = recorder.current.stop(state.current);
-      if (finished) setRecordedRuns((prev) => ({ ...prev, [vehicle.id]: { configurationKey, run: finished } }));
-      setReplayStatus("idle");
-      return;
-    }
-    recorder.current.start(vehicle, state.current);
-    setReplayStatus("recording");
-  }
-
-  const savedRun = recordedRuns[vehicle.id];
-  const activeRecordedRun = savedRun?.configurationKey === configurationKey ? savedRun.run : null;
-
-  function toggleRunReplay() {
-    if (replayCursor.current) {
-      stopReplay(state.current);
-      setPedalReset((version) => version + 1);
-      return;
-    }
-    if (recorder.current.isRecording || trackPilotRef.current.active) return;
-    const run = activeRecordedRun;
-    if (!run || run.ticks.length === 0) return;
-    setNosActive(false);
-    state.current = run.initialState;
-    setSnapshot(run.initialState);
-    setPedalReset((version) => version + 1);
-    replayCursor.current = { run, index: 0 };
-    setReplayStatus("replaying");
-  }
-
-  function prepareDragRace(): boolean {
-    if (replayCursor.current || recorder.current.isRecording || trackPilotRef.current.active || state.current.vehicleSpeed > 0.08) return false;
-    dragLaunchTimestamp.current = null;
-    state.current = { ...state.current, perfTimer: INITIAL_PERFORMANCE_TIMER };
-    setSnapshot(state.current);
-    return true;
+  function prepareDragRace(): Promise<boolean> {
+    if (!dispatchRef.current) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const requestId = ++nextRequestId.current;
+      pendingDrag.current.set(requestId, resolve);
+      dispatch({ type: "prepareDrag", requestId });
+    });
   }
 
   return {
-    snapshot, readState, pedalReset, setPedal, shift, setShiftMode, setRoadSpeedLimitDisabled, nosActive, setNosActive,
-    toggleEngine, requestPitReturn, resetSimulation,
-    replayStatus, activeRecordedRun, toggleRunRecording, toggleRunReplay,
-    trackPilot, selectTrackCircuit, toggleTrackPilot,
+    snapshot, readState, pedalReset, setPedal, shift, nosActive, setNosActive, toggleEngine,
+    setShiftMode: (mode: SimulationInput["shiftMode"]) => dispatch({ type: "shiftMode", mode }),
+    setRoadSpeedLimitDisabled: (disabled: boolean) => dispatch({ type: "speedLimit", disabled }),
+    requestPitReturn: () => dispatch({ type: "pitReturn" }),
+    resetSimulation: () => dispatch({ type: "reset" }),
+    replayStatus, activeRecordedRun,
+    toggleRunRecording: () => dispatch({ type: "record" }),
+    toggleRunReplay: () => dispatch({ type: "replay" }),
+    trackPilot,
+    selectTrackCircuit: (circuitId: TrackCircuit["id"]) => dispatch({ type: "trackCircuit", circuitId }),
+    toggleTrackPilot: () => dispatch({ type: "trackPilot" }),
     prepareDragRace, readDragLaunchTimestamp,
   };
 }

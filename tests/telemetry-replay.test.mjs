@@ -62,7 +62,9 @@ test("M24 telemetry recorder replays identical 120 Hz RPM, gear and speed trajec
   assert.equal(lines.length, run.samples.length + 1);
   const parsedJson = JSON.parse(formatTelemetryJson(run));
   assert.equal(parsedJson.vehicleId, "yamaha-r3");
-  assert.equal(parsedJson.samples.length, run.samples.length);
+  assert.deepEqual(parsedJson.samples, run.samples);
+  assert.deepEqual(parsedJson.ticks, run.ticks);
+  assert.deepEqual(simulateReplayRun(parsedJson, vehicle).at(-1), liveStates.at(-1));
 });
 
 test("F1 cars under full AT braking reach first gear before stopping and never keep downshifting at 0 km/h", () => {

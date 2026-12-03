@@ -6,6 +6,7 @@ import type { CSSProperties } from "react";
 import { DragRacePanel } from "../components/DragRacePanel";
 import { EngineView } from "../components/EngineView";
 import { LiveDynoChart } from "../components/LiveDynoChart";
+import { OfflineStatus } from "../components/OfflineStatus";
 import { RecordingComparison } from "../components/RecordingComparison";
 import { RidingControls, ShiftModeControls } from "../components/RidingControls";
 import { ShiftLightBar } from "../components/ShiftLightBar";
@@ -769,6 +770,7 @@ export default function Home() {
               ))}
             </div>
             <span className="preview-status">近似模型</span>
+            <OfflineStatus />
           </div>
         </div>
         <h1>{simulationModes[mode].heading}</h1>

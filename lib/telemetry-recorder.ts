@@ -178,13 +178,5 @@ export function formatTelemetryCsv(run: TelemetryRun): string {
 }
 
 export function formatTelemetryJson(run: TelemetryRun): string {
-  return JSON.stringify({
-    version: run.version,
-    vehicleId: run.vehicleId,
-    vehicleName: run.vehicleName,
-    vehicleVersion: run.vehicleVersion,
-    stepSeconds: run.stepSeconds,
-    durationSeconds: run.durationSeconds,
-    samples: run.samples,
-  }, null, 2);
+  return JSON.stringify(run, null, 2);
 }
