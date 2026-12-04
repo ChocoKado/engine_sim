@@ -79,6 +79,23 @@ export const enduranceCars: readonly Vehicle[] = [
   }),
   ...leMansHypercars,
   defineCar({
+    kind: "endurance", id: "porsche-919-hybrid", brand: "Porsche", name: "919 Hybrid ’16", version: "2016 Le Mans 冠軍・LMP1-H",
+    engine: "90° 單渦輪 V4・8MJ 混合動力", displacementCc: 1996,
+    source: "https://newsroom.porsche.com/en/motorsports/porsche-motorsport-fia-wec-919-hybrid-technology-12611.html",
+    cylinderDimensionsMm: [90, 78.44, 138], bankAngleDegrees: 90, firingDegrees: [0, 180, 360, 540],
+    exhaustBanks: [0, 1, 0, 1], exhaustFrequencyHz: 138, pulseDecayMs: 5.8,
+    turbocharger: { maxBoostBar: 2.1, spoolStartRpm: 3400, releaseStyle: "subtle" },
+    physics: {
+      // Porsche LMP1 2016: 875 kg minimum weight, ~500 hp (368 kW) 2.0L V4 + 294 kW (400 hp) front MGU-K pit launch & regen.
+      curbMassKg: 875, gearRatios: [3.48, 2.54, 1.98, 1.61, 1.35, 1.16, 0.96], finalDriveRatio: 3.42,
+      peakTorqueNm: 515, peakTorqueRpm: 6700, peakPowerPs: 655, peakPowerRpm: 8900,
+      idleRpm: 1850, referenceRpm: 9000, fuelCutRpm: 9300, lowRpmTorqueRatio: 0.28,
+      engineInertiaKgM2: 0.095, wheelInertiaKgM2: 5.8, rollingRadiusM: 0.345, dragAreaM2: 0.78,
+      downforceAreaM2: 3.12, maxDriveAccelerationG: 1.28, maxBrakeAccelerationG: 1.52, drivelineEfficiency: 0.93,
+      electricDrive: { motorPowerKw: 294, launchTorqueNm: 1850, batteryCapacityKwh: 2.22, engineStartKmh: 36 },
+    },
+  }),
+  defineCar({
     kind: "endurance", id: "mazda-787b", brand: "Mazda", name: "787B ’91", version: "1991 Le Mans 冠軍・Group C・5MT",
     transmissionType: "manual",
     engine: "R26B 自然進氣周邊汽口四轉子", displacementCc: 2616,

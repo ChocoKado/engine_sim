@@ -467,6 +467,15 @@ GR Supra 車型基準採較柔和的卸壓聲。選「進氣・渦輪顫振」�
   - **Subaru Impreza 22B-STi ’98（GC8改 日規限量版・5MT）**：2,212 cc 水平對臥四缸渦輪（`96.9 × 75.0 mm`），280 PS／6,000 RPM、37.0 kgf·m／3,200 RPM，五速手排 `3.083..0.825`、終傳 `4.444`，車重 1,270 kg。模擬日規限速取 180 km/h，`runnerImbalance = 0.42` 為不等長排氣頭段聲學近似。[Subaru 1998 技術規格](https://www.subaru.co.jp/news/archives/98_1_3/3_16_1.html) · [STI Heritage](https://www.sti.jp/brand/heritage/1998/impreza-22b/)
   - **Bugatti Chiron ’16（歐規・7DCT・Top Speed）**：8.0L 四渦輪 W16，1,500 PS／6,700 RPM、車重 1,995 kg。模型依 2016 發表資料取 1,600 Nm／2,000–6,000 RPM，並選用 Top Speed Key 模式 `420 km/h`。原廠一般模式 `380 km/h`，各檔齒比、增壓與道路負載採近似。[Bugatti 2016 發表資料](https://newsroom.bugatti.com/en/press-releases/geneva-international-motor-show-2016) · [Bugatti 技術規格表](https://newsroom.bugatti.com/api/en/press-releases/pdf/bugatti-eb110-vs-chiron-super-sports-and-hyper-sports-cars-compared#page=4)
 
+## M34–M36 免實車聲學指紋、齒比掉轉實測核對、錦標賽生涯與三款傳奇新車（2026-12-05）
+
+- **M34 免實車離線階次指紋與外放防破音聽感校準**：不使用未授權音檔，依曲軸／行星齒輪／偏心軸運動學階次校準 `YZF-R3`（`180°/540°` 掃除脈衝落差與 `0.5×/1.5×` 半階抖動）、`Ninja H2`（`9.18×` 離心增壓軸頻＋急收油 `3.4 kHz` 蝸殼喘振啾聲）、`GR Supra`（`3.0×` 直六主階＋內建 CC0 測功機片段同響度對照）與 `RX-7 Spirit R`（`13B` 原廠雙轉子怠速微幅掃氣脈動 vs 橋式汽口 Brap 斷奏）；`lib/acoustic-calibration.ts` 與 `hooks/useEngineAudio.ts` 新增「均衡預設／手機外放防破音（`135 Hz` 高通＋`230 Hz` 體感基頻補償＋峰值限幅）／耳機重低音」三段輸出保護。
+- **M35 原廠齒比掉轉與公開實測核對**：`lib/gear-drop-audit.ts` 與馬力機房 `GearDropAuditPanel.tsx` 依各車初級減速比、各檔齒比、終傳比與有效滾動半徑精算紅線車速、升檔落點掉轉百分比、入彎退檔補油目標轉速及安全退檔上限車速，並並排標示年式、市場、電子限速狀態與公開實測（MotoStatz、Young Machine GPS、Car and Driver、FIA F1／WEC 官方 Speed Trap PDF）之模擬誤差百分比；缺同版公開儀器資料處明示 `unknown`／待補實測。
+- **M36 錦標賽賞金經濟與三款跨世代代表新車（陸上共 139 款）**：`lib/career-mode.ts` 的 `D–X` 八級淘汰賽賞金與改裝零件售價為街機遊戲平衡設定（支援頂部一鍵切換「賞金生涯／自由沙盒」）。新增三款代表車型：
+  - **Suzuki GSX-R750 ’96（歐規 SRAD・GR7DB）**：749 cc 短衝程直列四缸（`72.0 × 46.0 mm`），歐規 128 PS／12,000 RPM、80.4 Nm／10,000 RPM，初級 `71/41`、終傳 `43/16`、六檔 `38/14..27/22`；乾重 179 kg 折算裝備重量約 199 kg（C 級近似），75 秒平路模擬 267.8 km/h。[Suzuki Global Digital Archive](https://www.globalsuzuki.com/motorcycle/smgs/digital-archive/2_bike/ss_017.html)
+  - **Team Lotus 98T ’86（1986 F1 賽季）**：1,492 cc Renault EF15B 90° 雙渦輪氣動汽門彈簧 V6（`86.0 × 42.8 mm`），FIA 最低車重 540 kg、六速 Hewland 手排；正賽增壓約 900 bhp（912 PS）設定，齒比與空力依 1986 賽季高速賽道近似，75 秒模擬 345.1 km/h。[Classic Team Lotus](https://classicteamlotus.co.uk/en/cars/1986-type-98t/)
+  - **Porsche 919 Hybrid ’16（2016 Le Mans 冠軍・LMP1-H）**：1,996 cc 90° 單渦輪 V4（約 500 PS）搭配 8 MJ 級距前軸 294 kW（400 PS）MGU-K 電力出站與動能回收，車重 875 kg、七速序列箱；綜合賽道輸出、齒比與低風阻空力依 2016 勒芒尾速校準近似，75 秒模擬 346.4 km/h。[Porsche Newsroom](https://newsroom.porsche.com/en/motorsports/porsche-motorsport-fia-wec-919-hybrid-technology-12611.html)
+
 ## 4. 開發者引用習慣
 
 每新增或修改一筆真實規格，請保存來源 URL、核對日、年式/地區/型號、原始值、單位、證據等級（A/B/C/D），以及對應的設定檔/測試；找不到資料就填 `unknown` 而不是猜。

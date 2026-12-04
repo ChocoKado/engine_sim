@@ -32,6 +32,22 @@ export const formulaOneCars: readonly Vehicle[] = [
     },
   }),
   defineCar({
+    kind: "formula1", id: "lotus-98t", brand: "Team Lotus", name: "98T", version: "1986 賽季",
+    engine: "Renault EF15B 90° 雙渦輪 V6", displacementCc: 1492,
+    source: "https://classicteamlotus.co.uk/en/cars/1986-type-98t/",
+    turbocharger: { maxBoostBar: 2.9, spoolStartRpm: 5500, turbineCount: 2, releaseStyle: "external" },
+    // Classic Team Lotus lists ~900 bhp in race trim (~4.0 bar absolute) with 6-speed Hewland manual gearbox.
+    cylinderDimensionsMm: [86, 42.8, 102], firingDegrees: v6, bankAngleDegrees: 90, exhaustBanks: v6Banks,
+    exhaustFrequencyHz: 136, pulseDecayMs: 5.8,
+    physics: {
+      curbMassKg: 540, gearRatios: [3.42, 2.52, 1.98, 1.64, 1.38, 1.18], finalDriveRatio: 3.58,
+      peakTorqueNm: 595, peakTorqueRpm: 9500, peakPowerPs: 900 * hpToPs, peakPowerRpm: 11000,
+      idleRpm: 2400, referenceRpm: 12200, fuelCutRpm: 12500, lowRpmTorqueRatio: 0.18,
+      engineInertiaKgM2: 0.085, wheelInertiaKgM2: 5.8, rollingRadiusM: 0.332, dragAreaM2: 1.09,
+      downforceAreaM2: 2.65, maxDriveAccelerationG: 1.25, maxBrakeAccelerationG: 1.45, drivelineEfficiency: 0.91,
+    },
+  }),
+  defineCar({
     kind: "formula1", id: "mclaren-mp4-4", brand: "McLaren", name: "MP4/4", version: "1988 賽季",
     engine: "Honda RA168E 80° 雙渦輪 V6", displacementCc: 1494,
     source: "https://global.honda/en/F1/machine/1988_McLarenHondaMP44/",

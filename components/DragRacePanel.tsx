@@ -12,6 +12,7 @@ import {
   simulateOpponentDragRun,
 } from "../lib/drag-race";
 import type { CatalogOpponent } from "../lib/drag-race";
+import { calculateQuickDragReward } from "../lib/career-mode";
 import type { PerformanceTimer } from "../lib/simulation";
 import { computePerformanceRating } from "../lib/vehicle-builds";
 
@@ -34,6 +35,7 @@ export function DragRacePanel({
   readLaunchTimestamp,
   onOpponentStartChange,
   onOpponentChange,
+  onEarnCash,
 }: {
   vehicle: Vehicle;
   perfTimer: PerformanceTimer;
@@ -44,6 +46,7 @@ export function DragRacePanel({
   readLaunchTimestamp: () => number | null;
   onOpponentStartChange: (timestamp: number | null | undefined) => void;
   onOpponentChange?: (opponent: Vehicle) => void;
+  onEarnCash?: (cashEarned: number, won: boolean) => void;
 }) {
   const defaultOpponent = useMemo(() => pickDefaultOpponent(vehicle), [vehicle]);
   const [opponentId, setOpponentId] = useState<string>(defaultOpponent.id);
@@ -52,6 +55,8 @@ export function DragRacePanel({
   const [treeStage, setTreeStage] = useState<TreeStage>("idle");
   const [reactionTimeS, setReactionTimeS] = useState<number | null>(null);
   const [treeMessage, setTreeMessage] = useState<string | null>(null);
+  const [lastRewardCash, setLastRewardCash] = useState<number | null>(null);
+  const settledRunRef = useRef<string | null>(null);
   const greenTimestampRef = useRef<number | null>(null);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const startingRequest = useRef<object | null>(null);
@@ -133,6 +138,7 @@ export function DragRacePanel({
     }
     clearTreeTimers();
     setReactionTimeS(null);
+    setLastRewardCash(null);
     greenTimestampRef.current = null;
     onOpponentStartChange(null);
     setTreeStage("prestage");
@@ -180,6 +186,17 @@ export function DragRacePanel({
   const totalUserQuarter = bothHaveQuarter ? perfTimer.quarterMileSeconds! + (reactionTimeS ?? 0) : null;
   const totalOppQuarter = bothHaveQuarter ? opponentRun.quarterMileSeconds! + (reactionTimeS !== null ? OPPONENT_REACTION_SECONDS : 0) : null;
   const timeDelta = totalUserQuarter !== null && totalOppQuarter !== null ? totalUserQuarter - totalOppQuarter : null;
+
+  useEffect(() => {
+    if (treeStage === "foul" || timeDelta === null || !onEarnCash) return;
+    const key = `${opponentEntry.vehicle.id}:${perfTimer.quarterMileSeconds?.toFixed(4)}:${greenTimestampRef.current ?? "free"}`;
+    if (settledRunRef.current === key) return;
+    settledRunRef.current = key;
+    const won = timeDelta <= 0;
+    const { cashEarned } = calculateQuickDragReward(won, oppRating.score, reactionTimeS);
+    setLastRewardCash(cashEarned);
+    onEarnCash(cashEarned, won);
+  }, [onEarnCash, oppRating.score, opponentEntry.vehicle.id, perfTimer.quarterMileSeconds, reactionTimeS, timeDelta, treeStage]);
 
   return (
     <div className="drag-race-panel" role="region" aria-label="0–400 公尺直線加速聖誕樹 PK">
@@ -305,10 +322,10 @@ export function DragRacePanel({
         ) : timeDelta !== null ? (
           <strong className="drag-verdict" data-win={timeDelta <= 0 ? "true" : "false"}>
             {timeDelta < -0.005
-              ? `🏆 WINNER 衝線勝出！領先 ${Math.abs(timeDelta).toFixed(3)} s`
+              ? `🏆 WINNER 衝線勝出！領先 ${Math.abs(timeDelta).toFixed(3)} s${lastRewardCash ? ` · 💰 +$${lastRewardCash.toLocaleString("en-US")}` : ""}`
               : timeDelta > 0.005
-                ? `惜敗 +${timeDelta.toFixed(3)} s — 去「🔧 改裝工坊」調密齒比／大渦輪／NOS 再戰！`
-                : "⚡ PHOTO FINISH 平手！"}
+                ? `惜敗 +${timeDelta.toFixed(3)} s${lastRewardCash ? ` (+$${lastRewardCash} 津貼)` : ""} — 去「🔧 改裝工坊」調密齒比／大渦輪／NOS 再戰！`
+                : `⚡ PHOTO FINISH 平手！${lastRewardCash ? ` · 💰 +$${lastRewardCash.toLocaleString("en-US")}` : ""}`}
           </strong>
         ) : perfTimer.running || userDistM > 0.5 ? (
           <strong className="drag-verdict" data-win={gapM >= 0 ? "true" : "false"}>

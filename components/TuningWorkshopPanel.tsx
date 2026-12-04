@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import type { Vehicle } from "../data/vehicles";
+import { getPartPrice, isPartOwnedOrFree, purchaseOrEquipPart } from "../lib/career-mode";
+import type { CareerState, PartSlot } from "../lib/career-mode";
 import { getOverallRatio } from "../lib/transmission";
 import {
   computePerformanceRating,
@@ -120,12 +122,18 @@ const WING_CHOICES: readonly PartChoice<WingStyle>[] = [
 
 function PartRow<T extends string>({
   title,
+  slot,
+  vehicleId,
+  career,
   current,
   choices,
   disabled,
   onSelect,
 }: {
   title: string;
+  slot: PartSlot;
+  vehicleId: string;
+  career?: CareerState;
   current: T;
   choices: readonly PartChoice<T>[];
   disabled: boolean;
@@ -137,17 +145,28 @@ function PartRow<T extends string>({
       <div className="shop-part-cards" role="group" aria-label={title}>
         {choices.map((item) => {
           const active = item.value === current;
+          const price = getPartPrice(slot, item.value);
+          const owned = !career || isPartOwnedOrFree(career, vehicleId, slot, item.value);
+          const canAfford = !career || owned || career.cash >= price;
+          const priceLabel = price <= 0
+            ? "原廠"
+            : career?.mode === "sandbox"
+              ? "沙盒免費"
+              : owned
+                ? "✓ 已購"
+                : `$${price.toLocaleString("en-US")}`;
           return (
             <button
               key={item.value}
               type="button"
-              className="shop-part-card"
+              className={`shop-part-card ${!canAfford ? "shop-card-unaffordable" : ""}`}
               aria-pressed={active}
               disabled={disabled}
               onClick={() => onSelect(item.value)}
             >
               <span className="shop-card-top">
                 <em className="shop-tier-pill">{item.tag}</em>
+                <span className={`shop-price-pill ${owned && price > 0 ? "owned" : ""}`}>{priceLabel}</span>
                 {item.swatch && (
                   <span className="shop-color-dot" style={{ backgroundColor: item.swatch }} aria-hidden="true" />
                 )}
@@ -168,6 +187,9 @@ export function TuningWorkshopPanel({
   build,
   launchRpm,
   locked,
+  career,
+  onChangeCareer,
+  onGoTournament,
   onChangeBuild,
 }: {
   baseVehicle: Vehicle;
@@ -175,9 +197,30 @@ export function TuningWorkshopPanel({
   build: TuningBuild;
   launchRpm: number;
   locked: boolean;
+  career?: CareerState;
+  onChangeCareer?: (next: CareerState) => void;
+  onGoTournament?: () => void;
   onChangeBuild: (next: TuningBuild) => void;
 }) {
   const [tab, setTab] = useState<ShopTab>("power");
+  const [shopNotice, setShopNotice] = useState<string | null>(null);
+
+  function equipSlot<K extends keyof TuningBuild & PartSlot>(slot: K, value: NonNullable<TuningBuild[K]>) {
+    if (career && onChangeCareer) {
+      const res = purchaseOrEquipPart(career, baseVehicle.id, slot, String(value));
+      if (!res.ok) {
+        setShopNotice(`💰 賞金不足！還差 $${res.shortfall.toLocaleString("en-US")}（可去「🏆 錦標賽」賺賞金，或切頂部「🔓 自由沙盒」免金幣試裝）`);
+        return;
+      }
+      if (res.costPaid > 0) {
+        onChangeCareer(res.nextCareer);
+        setShopNotice(`✅ 已購入零件 (-$${res.costPaid.toLocaleString("en-US")}) 並安裝至 ${baseVehicle.name}！`);
+      } else {
+        setShopNotice(null);
+      }
+    }
+    onChangeBuild({ ...build, [slot]: value });
+  }
   const baseRating = computePerformanceRating(baseVehicle, "none");
   const tunedRating = computePerformanceRating(tunedVehicle, build.nosTier);
   const topRatio = getOverallRatio(tunedVehicle, tunedVehicle.gears);
@@ -217,6 +260,14 @@ export function TuningWorkshopPanel({
       </div>
 
       {locked && <p className="drag-race-sub">結束錄製、重播或 AI 刷圈後可更換改裝零件。</p>}
+      {shopNotice && (
+        <div className="shop-wallet-notice" role="status">
+          <span>{shopNotice}</span>
+          {onGoTournament && shopNotice.includes("賞金不足") && (
+            <button type="button" className="mode-button" onClick={onGoTournament}>🏆 前往錦標賽賺賞金</button>
+          )}
+        </div>
+      )}
 
       <div className="shop-category-tabs" role="tablist" aria-label="改裝廠分類">
         <button
@@ -261,31 +312,43 @@ export function TuningWorkshopPanel({
         <div className="shop-tab-body">
           <PartRow
             title="💻 ECU 行車電腦（轉速上限／供油點火／解限速）"
+            slot="ecuTier"
+            vehicleId={baseVehicle.id}
+            career={career}
             current={build.ecuTier}
             choices={ECU_CHOICES}
             disabled={locked}
-            onSelect={(ecuTier) => onChangeBuild({ ...build, ecuTier })}
+            onSelect={(ecuTier) => equipSlot("ecuTier", ecuTier)}
           />
           <PartRow
             title="🐌 渦輪／機械增壓套件（NA 可外掛渦輪！）"
+            slot="forcedInductionTier"
+            vehicleId={baseVehicle.id}
+            career={career}
             current={build.forcedInductionTier}
             choices={FI_CHOICES}
             disabled={locked}
-            onSelect={(forcedInductionTier) => onChangeBuild({ ...build, forcedInductionTier })}
+            onSelect={(forcedInductionTier) => equipSlot("forcedInductionTier", forcedInductionTier)}
           />
           <PartRow
             title="🎺 高流量進氣＆全段排氣管（連動聲浪共鳴與燒藍鈦尾管）"
+            slot="intakeExhaustTier"
+            vehicleId={baseVehicle.id}
+            career={career}
             current={build.intakeExhaustTier ?? "stock"}
             choices={EXHAUST_CHOICES}
             disabled={locked}
-            onSelect={(intakeExhaustTier) => onChangeBuild({ ...build, intakeExhaustTier })}
+            onSelect={(intakeExhaustTier) => equipSlot("intakeExhaustTier", intakeExhaustTier)}
           />
           <PartRow
             title="⚙️ 鍛造腹內、鈦連桿＆高角度凸輪（馬力與拉轉反應）"
+            slot="internalsTier"
+            vehicleId={baseVehicle.id}
+            career={career}
             current={build.internalsTier}
             choices={INTERNALS_CHOICES}
             disabled={locked}
-            onSelect={(internalsTier) => onChangeBuild({ ...build, internalsTier })}
+            onSelect={(internalsTier) => equipSlot("internalsTier", internalsTier)}
           />
         </div>
       )}
@@ -294,31 +357,43 @@ export function TuningWorkshopPanel({
         <div className="shop-tab-body">
           <PartRow
             title="🛞 輪胎配方（直接提升起步抓地力 μ 與加速秒數）"
+            slot="tireCompound"
+            vehicleId={baseVehicle.id}
+            career={career}
             current={build.tireCompound ?? "street"}
             choices={TIRE_CHOICES}
             disabled={locked}
-            onSelect={(tireCompound) => onChangeBuild({ ...build, tireCompound })}
+            onSelect={(tireCompound) => equipSlot("tireCompound", tireCompound)}
           />
           <PartRow
             title="❄️ 加大水箱＆前置中冷器（抑制燒胎／NOS 高溫熱衰減）"
+            slot="intercoolerTier"
+            vehicleId={baseVehicle.id}
+            career={career}
             current={build.intercoolerTier ?? "stock"}
             choices={COOLING_CHOICES}
             disabled={locked}
-            onSelect={(intercoolerTier) => onChangeBuild({ ...build, intercoolerTier })}
+            onSelect={(intercoolerTier) => equipSlot("intercoolerTier", intercoolerTier)}
           />
           <PartRow
             title="🪶 車體輕量化工程（提升馬力重量比與煞車減速度）"
+            slot="weightTier"
+            vehicleId={baseVehicle.id}
+            career={career}
             current={build.weightTier}
             choices={WEIGHT_CHOICES}
             disabled={locked}
-            onSelect={(weightTier) => onChangeBuild({ ...build, weightTier })}
+            onSelect={(weightTier) => equipSlot("weightTier", weightTier)}
           />
           <PartRow
             title="🧪 NOS 氮氣加速系統（競速時按住 NOS 或 N 鍵噴射）"
+            slot="nosTier"
+            vehicleId={baseVehicle.id}
+            career={career}
             current={build.nosTier}
             choices={NOS_CHOICES}
             disabled={locked}
-            onSelect={(nosTier) => onChangeBuild({ ...build, nosTier })}
+            onSelect={(nosTier) => equipSlot("nosTier", nosTier)}
           />
         </div>
       )}
@@ -379,32 +454,44 @@ export function TuningWorkshopPanel({
         <div className="shop-tab-body">
           <PartRow
             title="⏬ 避震器車身姿態（Stance 藏輪高度）"
+            slot="stanceLevel"
+            vehicleId={baseVehicle.id}
+            career={career}
             current={build.stanceLevel ?? "stock"}
             choices={STANCE_CHOICES}
             disabled={locked}
-            onSelect={(stanceLevel) => onChangeBuild({ ...build, stanceLevel })}
+            onSelect={(stanceLevel) => equipSlot("stanceLevel", stanceLevel)}
           />
           <PartRow
             title="🔘 改裝輪框款式與塗裝"
+            slot="rimStyle"
+            vehicleId={baseVehicle.id}
+            career={career}
             current={build.rimStyle ?? "stock"}
             choices={RIM_CHOICES}
             disabled={locked}
-            onSelect={(rimStyle) => onChangeBuild({ ...build, rimStyle })}
+            onSelect={(rimStyle) => equipSlot("rimStyle", rimStyle)}
           />
           <PartRow
             title="🎨 全車烤漆配色"
+            slot="paintPreset"
+            vehicleId={baseVehicle.id}
+            career={career}
             current={build.paintPreset ?? "factory"}
             choices={PAINT_CHOICES}
             disabled={locked}
-            onSelect={(paintPreset) => onChangeBuild({ ...build, paintPreset })}
+            onSelect={(paintPreset) => equipSlot("paintPreset", paintPreset)}
           />
           {!isBike && baseVehicle.kind !== "formula1" && (
             <PartRow
               title="🦅 尾翼與空力擾流套件"
+              slot="wingStyle"
+              vehicleId={baseVehicle.id}
+              career={career}
               current={build.wingStyle ?? "factory"}
               choices={WING_CHOICES}
               disabled={locked}
-              onSelect={(wingStyle) => onChangeBuild({ ...build, wingStyle })}
+              onSelect={(wingStyle) => equipSlot("wingStyle", wingStyle)}
             />
           )}
         </div>

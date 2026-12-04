@@ -28,6 +28,9 @@ const evidence = {
   "ferrari-499p": [349, "WEC event speed trap", "2025 Le Mans race car #50", wecTiming],
   "toyota-gr010-hybrid": [343.4, "WEC event speed trap", "2025 Le Mans FP2 car #8", wecTiming],
   "aston-martin-valkyrie-lmh": [342.3, "WEC event speed trap", "2025 Le Mans race car #007", wecTiming],
+  "suzuki-gsxr750-srad": [268, "cross-market test", "1996 Euro 128 PS SRAD road test", "https://www.globalsuzuki.com/motorcycle/smgs/digital-archive/2_bike/ss_017.html"],
+  "lotus-98t": [332, "historical race reference", "1986 season EF15B race boost configuration", "https://classicteamlotus.co.uk/en/cars/1986-type-98t/"],
+  "porsche-919-hybrid": [333.9, "WEC event speed trap", "2016 Le Mans LMP1-H 8 MJ race trim", "https://newsroom.porsche.com/en/motorsports/porsche-motorsport-fia-wec-919-hybrid-technology-12611.html"],
 };
 
 function simulate(vehicle, unlimited) {

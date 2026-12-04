@@ -481,11 +481,17 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
 
   const availableCombustion = ((rawWotTorque * vtecWarmAdjust * antiLagBonus + nosExtraTorqueNm) * heatDerate + friction) * Math.min(revFuel, roadFuel);
   const lopeActive = Boolean(input.rotaryLope && vehicle.geometry.rotary && engineOn && throttle < 0.12 && gear === 0);
-  const nextLopePhase = lopeActive ? (state.lopePhaseRad + RAD_PER_REVOLUTION * 5.0 * dt) % RAD_PER_REVOLUTION : 0;
+  const stockRotaryIdle = Boolean(!input.rotaryLope && vehicle.geometry.rotary && engineOn && throttle < 0.08 && gear === 0);
+  const nextLopePhase = lopeActive
+    ? (state.lopePhaseRad + RAD_PER_REVOLUTION * 5.0 * dt) % RAD_PER_REVOLUTION
+    : stockRotaryIdle
+      ? (state.lopePhaseRad + RAD_PER_REVOLUTION * 2.65 * dt) % RAD_PER_REVOLUTION
+      : 0;
   const lopeKick = Math.max(0, Math.sin(nextLopePhase)) ** 2.4;
+  const stockRotaryPulse = stockRotaryIdle ? 1 + 0.032 * Math.sin(nextLopePhase) : 1;
   const idleCombustion = lopeActive
     ? Math.min(0.65 * availableCombustion, Math.max(0, engineLoss * 3.2 * lopeKick + 0.55 * (idleSpeed - engineSpeed)))
-    : Math.min(0.65 * availableCombustion, Math.max(0, engineLoss + 0.42 * (idleSpeed - engineSpeed)));
+    : Math.min(0.65 * availableCombustion, Math.max(0, engineLoss * stockRotaryPulse + 0.42 * (idleSpeed - engineSpeed)));
   const matchingCharge = unitInterval((revMatchRpm - rpm) / 1400);
   const matchingCombustion = availableCombustion * matchingCharge;
   const manualBlipCombustion = manualDownshift && activeShift.phase !== "unload"

@@ -4,12 +4,14 @@ import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { DragRacePanel } from "../components/DragRacePanel";
+import { GearDropAuditPanel } from "../components/GearDropAuditPanel";
 import { LiveDynoChart } from "../components/LiveDynoChart";
 import { OfflineStatus } from "../components/OfflineStatus";
 import { PixelStage } from "../components/PixelStage";
 import { RecordingComparison } from "../components/RecordingComparison";
 import { CockpitDrivingDeck, CockpitHeaderActions, RidingControls, ShiftModeControls } from "../components/RidingControls";
 import { ShiftLightBar } from "../components/ShiftLightBar";
+import { TournamentLadderPanel } from "../components/TournamentLadderPanel";
 import { TrackHotlapPanel } from "../components/TrackHotlapPanel";
 import { TuningWorkshopPanel } from "../components/TuningWorkshopPanel";
 import { cars } from "../data/cars";
@@ -22,6 +24,8 @@ import type { Vehicle } from "../data/vehicles";
 import { useEngineAudio } from "../hooks/useEngineAudio";
 import { useSimulation } from "../hooks/useSimulation";
 import type { AcousticEnvironment } from "../lib/acoustic-ir";
+import { CAREER_STORAGE_KEY, INITIAL_CAREER_STATE, sanitizeCareerState, TOURNAMENT_CUPS } from "../lib/career-mode";
+import type { CareerState } from "../lib/career-mode";
 import {
   PIT_ENTRY_LENGTH_M,
   PIT_EXIT_LENGTH_M,
@@ -42,7 +46,8 @@ import type { TuningBuild } from "../lib/vehicle-builds";
 
 type UiTheme = "redline" | "wangan" | "arcade";
 type GameScene = "garage" | "dyno" | "race" | "aerospace";
-type RaceSubMode = "free" | "drag" | "hotlap";
+type RaceSubMode = "free" | "drag" | "tournament" | "hotlap";
+type DynoSubTab = "curve" | "gears";
 type RoadMode = "motorcycle" | "car" | "formula1" | "endurance";
 type GarageBayTab = "parts" | "cars";
 
@@ -258,6 +263,8 @@ function DrivingGameShell({
   baseVehicle,
   tuningBuild,
   onChangeTuningBuild,
+  career,
+  onChangeCareer,
   vehicleSelector,
 }: {
   scene: "garage" | "dyno" | "race";
@@ -265,6 +272,8 @@ function DrivingGameShell({
   baseVehicle: Vehicle;
   tuningBuild: TuningBuild;
   onChangeTuningBuild: (next: TuningBuild) => void;
+  career: CareerState;
+  onChangeCareer: (next: CareerState) => void;
   vehicleSelector: ReactNode;
 }) {
   const vehicle = useMemo(() => applyTuningBuild(baseVehicle, tuningBuild), [baseVehicle, tuningBuild]);
@@ -274,6 +283,7 @@ function DrivingGameShell({
   const upgradedCount = useMemo(() => countUpgradedParts(tuningBuild), [tuningBuild]);
 
   const [garageBayTab, setGarageBayTab] = useState<GarageBayTab>("parts");
+  const [dynoSubTab, setDynoSubTab] = useState<DynoSubTab>("curve");
   const [raceSubMode, setRaceSubMode] = useState<RaceSubMode>("free");
   const [showSetupDrawer, setShowSetupDrawer] = useState(false);
   const [dragOpponent, setDragOpponent] = useState<Vehicle | null>(null);
@@ -328,7 +338,8 @@ function DrivingGameShell({
   const effectiveAcousticEnv: AcousticEnvironment = scene === "dyno" ? "dyno" : acousticEnv;
 
   const {
-    audioStatus, sendAudioState, updateSpatialAudio, toggleAudio, startIgnitionAudio, volume, changeVolume, readExhaustFlame,
+    audioStatus, sendAudioState, updateSpatialAudio, toggleAudio, startIgnitionAudio,
+    volume, changeVolume, listeningMode, changeListeningMode, readExhaustFlame,
   } = useEngineAudio(vehicle, effectiveTuning, true, effectiveAcousticEnv);
   const {
     snapshot, readState, pedalReset, setPedal, shift, setShiftMode, setRoadSpeedLimitDisabled, nosActive, setNosActive,
@@ -518,7 +529,7 @@ function DrivingGameShell({
               className="garage-bay-tab"
               onClick={() => setGarageBayTab("cars")}
             >
-              🚗 切換車款 (136 台)
+              🚗 切換車款 (139 台)
             </button>
           </div>
 
@@ -529,6 +540,12 @@ function DrivingGameShell({
               build={tuningBuild}
               launchRpm={launchRpm}
               locked={replayStatus !== "idle" || trackPilot.active}
+              career={career}
+              onChangeCareer={onChangeCareer}
+              onGoTournament={() => {
+                setRaceSubMode("tournament");
+                onChangeScene("race");
+              }}
               onChangeBuild={onChangeTuningBuild}
             />
           ) : (
@@ -598,14 +615,44 @@ function DrivingGameShell({
           </div>
         </section>
 
-        <section className="panel dyno-chart-card" aria-label="即時馬力與扭力曲線單">
-          <div className="garage-stats-strip">
-            <div><span>即時輸出</span><strong>{Math.round(liveWheelPs)} PS</strong></div>
-            <div><span>峰值馬力</span><strong>{Math.round(vehicle.physics.peakPowerPs)} PS @ {vehicle.physics.peakPowerRpm}</strong></div>
-            <div><span>峰值扭力</span><strong>{Math.round(vehicle.physics.peakTorqueNm)} Nm @ {vehicle.physics.peakTorqueRpm}</strong></div>
-            <div><span>水溫</span><strong>{Math.round(coolantTempC)}°C</strong></div>
+        <section className="panel dyno-chart-card" aria-label="即時馬力與齒比校準單">
+          <div className="dyno-sub-tabs" role="tablist" aria-label="馬力房資訊分頁">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={dynoSubTab === "curve"}
+              className="shop-tab-btn"
+              onClick={() => setDynoSubTab("curve")}
+            >
+              📈 馬力扭力曲線
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={dynoSubTab === "gears"}
+              className="shop-tab-btn"
+              onClick={() => setDynoSubTab("gears")}
+            >
+              ⚙️ 齒比掉轉／實測核對
+            </button>
           </div>
-          <LiveDynoChart vehicle={vehicle} snapshot={snapshot} />
+          {dynoSubTab === "curve" ? (
+            <>
+              <div className="garage-stats-strip">
+                <div><span>即時輸出</span><strong>{Math.round(liveWheelPs)} PS</strong></div>
+                <div><span>峰值馬力</span><strong>{Math.round(vehicle.physics.peakPowerPs)} PS @ {vehicle.physics.peakPowerRpm}</strong></div>
+                <div><span>峰值扭力</span><strong>{Math.round(vehicle.physics.peakTorqueNm)} Nm @ {vehicle.physics.peakTorqueRpm}</strong></div>
+                <div><span>水溫</span><strong>{Math.round(coolantTempC)}°C</strong></div>
+              </div>
+              <LiveDynoChart vehicle={vehicle} snapshot={snapshot} />
+            </>
+          ) : (
+            <GearDropAuditPanel
+              vehicle={vehicle}
+              baseVehicle={baseVehicle}
+              roadSpeedLimitDisabled={roadSpeedLimitDisabled}
+            />
+          )}
           <div className="dyno-footer-actions">
             <button type="button" className="mode-button" onClick={() => onChangeScene("garage")}>🔧 回改裝廠微調</button>
             <button type="button" className="go-race-cta" onClick={() => onChangeScene("race")}>🏁 上賽道實測 →</button>
@@ -615,7 +662,7 @@ function DrivingGameShell({
     );
   }
 
-  // SCENE 3: FULL-VIEWPORT RACING COCKPIT (FREE RUN / DRAG PK / CIRCUIT HOTLAP)
+  // SCENE 3: FULL-VIEWPORT RACING COCKPIT (FREE RUN / DRAG PK / TOURNAMENT / CIRCUIT HOTLAP)
   const hybridLabel = hybridPowerKw < -0.5 ? (snapshot.brake > 0.02 ? "ERS 煞車回充" : "ERS 收油回充") : "ERS 輔助";
   const electricLabel = electricPowerKw < -0.5 ? (snapshot.brake > 0.02 ? "電力煞車回充" : "電力收油回充") : "電力輸出";
 
@@ -657,6 +704,15 @@ function DrivingGameShell({
             <button
               type="button"
               role="tab"
+              aria-selected={raceSubMode === "tournament"}
+              className="race-submode-btn"
+              onClick={() => setRaceSubMode("tournament")}
+            >
+              🏆 錦標賽
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={raceSubMode === "hotlap"}
               className="race-submode-btn"
               onClick={() => setRaceSubMode("hotlap")}
@@ -690,13 +746,15 @@ function DrivingGameShell({
         {showSetupDrawer && (
           <div className="cockpit-setup-drawer">
             <RidingControls
-              title="音訊、場景與電控快速設定"
+              title="音訊、聽感保護與電控快速設定"
               shiftMode={shiftMode}
               volume={volume}
               onVolumeChange={changeVolume}
               tuning={tuning}
               onTuningChange={setTuning}
               availableTunings={tuningProfiles}
+              listeningMode={listeningMode}
+              onListeningModeChange={changeListeningMode}
               acousticEnvironment={acousticEnv}
               onAcousticEnvironmentChange={setAcousticEnv}
               canToggleRotaryPort={canToggleRotaryPort}
@@ -757,8 +815,8 @@ function DrivingGameShell({
           vehicle={vehicle}
           tuningBuild={tuningBuild}
           sceneMode="race"
-          opponentVehicle={raceSubMode === "drag" ? dragOpponent : null}
-          opponentStartMs={raceSubMode === "drag" ? opponentStartMs : undefined}
+          opponentVehicle={raceSubMode === "drag" || raceSubMode === "tournament" ? dragOpponent : null}
+          opponentStartMs={raceSubMode === "drag" || raceSubMode === "tournament" ? opponentStartMs : undefined}
           acousticEnvironment={effectiveAcousticEnv}
           readState={readState}
           readExhaustFlame={readExhaustFlame}
@@ -781,6 +839,31 @@ function DrivingGameShell({
             currentSpeedKmh={speedKmh}
             wetSurface={Boolean(snapshot.wetSurface)}
             nosTier={tuningBuild.nosTier}
+            onPrepareRace={prepareDragRace}
+            readLaunchTimestamp={readDragLaunchTimestamp}
+            onOpponentStartChange={setOpponentStartMs}
+            onOpponentChange={setDragOpponent}
+            onEarnCash={(cashEarned, won) => {
+              onChangeCareer({
+                ...career,
+                cash: career.cash + cashEarned,
+                wins: career.wins + (won ? 1 : 0),
+                totalRaces: career.totalRaces + 1,
+              });
+            }}
+          />
+        )}
+
+        {raceSubMode === "tournament" && (
+          <TournamentLadderPanel
+            key={`cup/${vehicle.id}/${configurationKey}/${wetSurface}`}
+            vehicle={vehicle}
+            perfTimer={perfTimer}
+            currentSpeedKmh={speedKmh}
+            wetSurface={Boolean(snapshot.wetSurface)}
+            nosTier={tuningBuild.nosTier}
+            career={career}
+            onChangeCareer={onChangeCareer}
             onPrepareRace={prepareDragRace}
             readLaunchTimestamp={readDragLaunchTimestamp}
             onOpponentStartChange={setOpponentStartMs}
@@ -979,6 +1062,25 @@ export default function Home() {
   });
   const [selectedVehicles, setSelectedVehicles] = useState<Partial<Record<string, Vehicle>>>({});
   const [buildsByVehicle, setBuildsByVehicle] = useState<Record<string, TuningBuild>>({});
+  const [career, setCareer] = useState<CareerState>(INITIAL_CAREER_STATE);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(CAREER_STORAGE_KEY);
+      if (saved) setCareer(sanitizeCareerState(JSON.parse(saved)));
+    } catch {
+      // Ignore storage restrictions.
+    }
+  }, []);
+
+  function updateCareer(next: CareerState) {
+    setCareer(next);
+    try {
+      localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage restrictions.
+    }
+  }
 
   const brand = brands[roadMode];
   const catalog = roadCatalogs[roadMode];
@@ -1113,6 +1215,23 @@ export default function Home() {
         </nav>
 
         <div className="header-right-tools">
+          <div className="career-wallet-cluster" aria-label="賞金錢包與模式">
+            <span className="wallet-cash-badge" title="改裝賞金餘額">
+              💰 ${career.cash.toLocaleString("en-US")}
+            </span>
+            <span className="wallet-cup-badge" title="已奪冠錦標賽獎盃">
+              🏆 {career.wonCupIds.length}/{TOURNAMENT_CUPS.length}
+            </span>
+            <button
+              type="button"
+              className="economy-mode-pill"
+              aria-pressed={career.mode === "sandbox"}
+              title={career.mode === "sandbox" ? "目前為自由沙盒：所有改裝件免金幣試裝" : "目前為生涯模式：比賽贏取賞金購買改裝件（點擊可切自由沙盒）"}
+              onClick={() => updateCareer({ ...career, mode: career.mode === "career" ? "sandbox" : "career" })}
+            >
+              {career.mode === "sandbox" ? "🔓 自由沙盒" : "💼 賞金生涯"}
+            </button>
+          </div>
           <div className="theme-switcher" role="group" aria-label="視覺主題">
             {THEME_OPTIONS.map((item) => (
               <button
@@ -1158,6 +1277,8 @@ export default function Home() {
           baseVehicle={activeVehicle}
           tuningBuild={activeBuild}
           onChangeTuningBuild={(next) => setBuildsByVehicle((prev) => ({ ...prev, [activeVehicle.id]: next }))}
+          career={career}
+          onChangeCareer={updateCareer}
           vehicleSelector={vehicleSelectorNode}
         />
       )}

@@ -126,4 +126,12 @@ export const suzukiVehicles = [
     peakTorqueNm: 117.6, peakTorqueRpm: 8500, peakPowerPs: 178, peakPowerRpm: 11000,
     referenceRpm: 13000, fuelCutRpm: 13500, rollingRadiusM: 0.316, dragAreaM2: 0.355, exhaustFrequencyHz: 138,
   }),
+  defineMotorcycle({
+    id: "suzuki-gsxr750-srad", brand: "Suzuki", name: "GSX-R750 ’96", version: "1996 歐規・SRAD", engine: "直列四缸・SRAD",
+    source: "https://www.globalsuzuki.com/motorcycle/smgs/digital-archive/2_bike/ss_017.html",
+    displacementCc: 749, boreMm: 72, strokeMm: 46, firingDegrees: inlineFourFiring, curbMassKg: 199,
+    gearRatios: [38 / 14, 33 / 16, 33 / 19, 32 / 21, 27 / 20, 27 / 22], primaryRatio: 71 / 41, finalDriveRatio: 43 / 16,
+    peakTorqueNm: 80.4, peakTorqueRpm: 10000, peakPowerPs: 128, peakPowerRpm: 12000,
+    referenceRpm: 13500, fuelCutRpm: 14000, rollingRadiusM: 0.312, dragAreaM2: 0.35, exhaustFrequencyHz: 172,
+  }),
 ];

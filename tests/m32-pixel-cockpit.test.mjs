@@ -8,13 +8,13 @@ import { vehicles } from "../data/vehicles.ts";
 import { resolvePixelVehicleSpec } from "../lib/pixel-art.ts";
 import { applyTuningBuild, STOCK_TUNING_BUILD } from "../lib/vehicle-builds.ts";
 
-test("M32 removes Three.js dependency and maps all 136 terrestrial vehicles to crisp 2D pixel specs", () => {
+test("M32 removes Three.js dependency and maps all terrestrial vehicles to crisp 2D pixel specs", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(pkg.dependencies?.three, undefined, "three runtime dependency removed");
   assert.equal(pkg.devDependencies?.["@types/three"], undefined, "@types/three devDependency removed");
 
   const allTerrestrial = [...vehicles, ...cars, ...formulaOneCars, ...enduranceCars];
-  assert.equal(allTerrestrial.length, 136);
+  assert.equal(allTerrestrial.length, 139);
 
   const seenArchetypes = new Set();
   for (const v of allTerrestrial) {

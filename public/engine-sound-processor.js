@@ -125,9 +125,11 @@ class SuperchargerWhine {
     this.angularVelocity = 0;
     this.phase = 0;
     this.chirpPhase = 0;
-    this.chirpDecay = 1 - smoothingFactor(0.21);
+    this.chirpDecay = 1 - smoothingFactor(0.24);
     this.chirpCancelDecay = 1 - smoothingFactor(0.022);
     this.releasePressure = 0;
+    this.prevRawThrottle = 0;
+    this.voluteChirp = new DampedResonator(3420, 2.9);
     this.airLow = 0;
     this.airHigh = 0;
     this.airLowRate = frequencyFactor(2100);
@@ -143,6 +145,7 @@ class SuperchargerWhine {
     if (this.gain === 0 || (shaftTarget === 0 && this.angularVelocity < 1e-4)) {
       this.angularVelocity = 0;
       this.releasePressure = 0;
+      this.prevRawThrottle = rawThrottle;
       return { whine: 0, chirp: 0 };
     }
     this.angularVelocity += this.smoothing * (shaftTarget - this.angularVelocity);
@@ -154,6 +157,7 @@ class SuperchargerWhine {
     const compressedAir = this.airHigh - this.airLow;
 
     if (this.roots) {
+      this.prevRawThrottle = rawThrottle;
       // Positive-displacement 4-lobe Roots / Twin-Screw blower ("Hellcat" scream):
       // 4× and 8× lobe-pass frequencies scream immediately as the bypass valve shuts under throttle.
       const rootsLevel = clamp(this.angularVelocity / (REVOLUTION_RAD * 290), 0, 1);
@@ -183,20 +187,26 @@ class SuperchargerWhine {
     const air = compressedAir * speedLevel * (0.065 + 0.17 * throttle + 0.06 * load);
 
     // Rapid throttle snap-shut at high impeller speed traps boost against the throttle butterflies,
-    // producing the characteristic H2/H2R centrifugal surge bird-chirp flutter.
-    const surgeTrigger = closingThrottle > 0.0028 && speedLevel > 0.28
-      ? clamp(closingThrottle * 58 * speedLevel ** 1.25, 0, 0.92) : 0;
-    if (rawThrottle > 0.25 && closingThrottle === 0) {
+    // producing the characteristic H2/H2R centrifugal volute bird-chirp flutter (19→12 Hz decaying bursts).
+    const rawDrop = Math.max(0, this.prevRawThrottle - rawThrottle);
+    this.prevRawThrottle = rawThrottle;
+    const surgeTrigger = rawDrop > 0.12 && speedLevel > 0.25
+      ? clamp(rawDrop * 1.32 * speedLevel ** 1.15, 0, 0.94)
+      : (closingThrottle > 0.22 && rawThrottle < 0.08 && this.releasePressure < 0.05 && speedLevel > 0.28)
+        ? clamp(closingThrottle * 0.85 * speedLevel ** 1.2, 0, 0.88)
+        : 0;
+    if (rawThrottle > 0.25 && rawDrop === 0 && closingThrottle < 0.02) {
       this.releasePressure *= this.chirpCancelDecay;
     } else {
       this.releasePressure = Math.max(this.releasePressure * this.chirpDecay, surgeTrigger);
     }
     let chirp = 0;
     if (this.releasePressure > 0.002) {
-      this.chirpPhase = (this.chirpPhase + (17.5 + this.releasePressure * 12.5) / sampleRate) % 1;
-      const staccato = Math.max(0, Math.sin(REVOLUTION_RAD * this.chirpPhase)) ** 1.65;
-      const chirpVoice = 0.62 * harmonic2 + 0.36 * harmonic3 + 0.54 * compressedAir;
-      chirp = this.gain * 1.45 * this.releasePressure * speedLevel * staccato * chirpVoice;
+      this.chirpPhase = (this.chirpPhase + (12.0 + this.releasePressure * 8.5) / sampleRate) % 1;
+      const staccato = Math.max(0, Math.sin(REVOLUTION_RAD * this.chirpPhase)) ** 1.75;
+      const voluteRing = this.voluteChirp.render(compressedAir * (0.55 + 0.45 * staccato));
+      const chirpVoice = 0.58 * harmonic2 + 0.38 * harmonic3 + 0.48 * compressedAir + 0.72 * voluteRing;
+      chirp = this.gain * 1.58 * this.releasePressure * speedLevel * staccato * chirpVoice;
     }
     return { whine: this.gain * speedLevel * (whineTone + air), chirp };
   }
@@ -575,6 +585,17 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
     events.sort((a, b) => a.angle - b.angle);
     this.exhaustPulseAnglesRad = events.map(({ angle }) => angle);
     this.exhaustBanks = exhaustBanks ? events.map(({ bank }) => bank) : null;
+    const pulseCount = this.exhaustPulseAnglesRad.length;
+    const meanGap = pulseCount > 0 ? ENGINE_CYCLE_RAD / pulseCount : ENGINE_CYCLE_RAD;
+    this.pulseScavengeBias = this.exhaustPulseAnglesRad.map((angle, idx) => {
+      if (pulseCount < 2) return 0;
+      const prevAngle = idx === 0 ? this.exhaustPulseAnglesRad[pulseCount - 1] - ENGINE_CYCLE_RAD : this.exhaustPulseAnglesRad[idx - 1];
+      const prevGap = angle - prevAngle;
+      return clamp((prevGap - meanGap) / meanGap, -0.65, 0.85);
+    });
+    this.unevenTwinThrob = pulseCount === 2 && Math.max(...this.pulseScavengeBias.map(Math.abs)) > 0.20
+      ? new ExhaustBodyMode(clamp(exhaustFrequencyHz * 0.58, 78, 126), 9.2)
+      : null;
     this.twoStroke = twoStroke && Number.isFinite(twoStroke.powerbandStartRpm) ? twoStroke : null;
     const intakeOffsetRad = ((this.twoStroke ? 185 : 432) * Math.PI) / 180;
     this.intakePulseAnglesRad = firingAnglesRad.map((angle) => wrapAngle(angle + intakeOffsetRad)).sort((a, b) => a - b);
@@ -1006,10 +1027,13 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
         this.rotaryStaccatoGate += (this.rotaryGateRelease * 0.28) * (0.12 - this.rotaryStaccatoGate);
       }
       const staccatoEnvelope = 1 - rotaryIdle * (1 - this.rotaryStaccatoGate);
-      const pulseScale = (1 + rotaryIdle * rotaryAccent) * this.cycleJitter;
+      const firedIdx = this.nextFiringIndex === 0 ? this.pulseScavengeBias.length - 1 : this.nextFiringIndex - 1;
+      const scavengeBias = exhaustPulse ? (this.pulseScavengeBias[firedIdx] ?? 0) : 0;
+      const scavengeScale = 1 + 0.14 * scavengeBias * (1 - 0.42 * brightness);
+      const pulseScale = (1 + rotaryIdle * rotaryAccent) * scavengeScale * this.cycleJitter;
       const pressure = (pumping + charge) * pulseScale;
       const otherBankPulse = this.exhaustBanks && pressure
-        && this.exhaustBanks[this.nextFiringIndex === 0 ? this.exhaustBanks.length - 1 : this.nextFiringIndex - 1] === 1;
+        && this.exhaustBanks[firedIdx] === 1;
 
       // Crank-angle-resolved finite blowdown + piston scavenging wave (conserves energy across RPM while removing digital clickiness).
       if (pressure > 0) {
@@ -1057,7 +1081,10 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       const bankASample = this.exhaust.render(bankAInput);
       const bankBSample = this.otherBank ? this.otherBank.render(bankBInput) : 0;
       const body = bankASample + bankBSample;
-      const deeperBody = this.tripleCollector ? this.tripleCollector.render(finitePulse) * (0.22 + 0.28 * this.load) : 0;
+      const twinCouple = this.unevenTwinThrob
+        ? this.unevenTwinThrob.render(pressure * scavengeBias) * 0.16 * (1 - 0.60 * brightness)
+        : 0;
+      const deeperBody = (this.tripleCollector ? this.tripleCollector.render(finitePulse) * (0.22 + 0.28 * this.load) : 0) + twinCouple;
       const highCam = this.camEngagement * this.throttle;
       const blipAccent = revMatching ? 0.24 : 0;
       const pipeBand = this.twoStroke

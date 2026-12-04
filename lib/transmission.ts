@@ -10,7 +10,7 @@ export function resolveTransmissionType(vehicle: Vehicle): TransmissionType {
   if (ver.includes("DCT") || vehicle.id === "kawasaki-ninja7-hybrid") return "dct";
   if (ver.includes("ASG")) return "asg";
   if (vehicle.kind === "formula1") {
-    return vehicle.id === "ferrari-312t" || vehicle.id === "mclaren-mp4-4" || vehicle.id === "mclaren-mp4-6"
+    return vehicle.id === "ferrari-312t" || vehicle.id === "lotus-98t" || vehicle.id === "mclaren-mp4-4" || vehicle.id === "mclaren-mp4-6"
       ? "manual" : "seamless";
   }
   if (vehicle.kind === "endurance") {

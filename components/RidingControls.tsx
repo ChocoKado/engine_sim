@@ -6,6 +6,8 @@ import type { TuningProfile } from "../data/tuning";
 import type { AudioStatus } from "../hooks/useEngineAudio";
 import { ACOUSTIC_ENVIRONMENTS } from "../lib/acoustic-ir";
 import type { AcousticEnvironment } from "../lib/acoustic-ir";
+import { LISTENING_MODES } from "../lib/acoustic-calibration";
+import type { ListeningMode } from "../lib/acoustic-calibration";
 import type { SimulationInput } from "../lib/simulation";
 
 type Pedal = "brake" | "throttle";
@@ -27,6 +29,8 @@ interface RidingControlsProps {
   availableTunings: readonly TuningProfile[];
   acousticEnvironment?: AcousticEnvironment;
   onAcousticEnvironmentChange?: (env: AcousticEnvironment) => void;
+  listeningMode?: ListeningMode;
+  onListeningModeChange?: (mode: ListeningMode) => void;
   canToggleRotaryPort?: boolean;
   rotaryPortEnabled?: boolean;
   onToggleRotaryPort?: () => void;
@@ -503,6 +507,7 @@ export function RidingControls({
   title, shiftMode,
   volume, onVolumeChange, tuning, onTuningChange, availableTunings,
   acousticEnvironment = "open", onAcousticEnvironmentChange,
+  listeningMode = "balanced", onListeningModeChange,
   canToggleRotaryPort = false, rotaryPortEnabled = false, onToggleRotaryPort,
   canToggleTurboFlutter = false, turboFlutterEnabled = false, onToggleTurboFlutter,
   launchControlEnabled = false, launchRpm, onToggleLaunchControl,
@@ -562,6 +567,23 @@ export function RidingControls({
           </div>
         </div>
       </div>
+      {onListeningModeChange && (
+        <div className="acoustic-env-controls" role="group" aria-label="外放與耳機聽感校準">
+          <span className="acoustic-env-label">聽感／保護</span>
+          {LISTENING_MODES.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className="mode-button"
+              title={preset.description}
+              aria-pressed={listeningMode === preset.id}
+              onClick={() => onListeningModeChange(preset.id)}
+            >
+              {preset.shortLabel}
+            </button>
+          ))}
+        </div>
+      )}
       {onAcousticEnvironmentChange && (
         <div className="acoustic-env-controls" role="group" aria-label="聲學空間與像素場景">
           <span className="acoustic-env-label">場景／聲學</span>

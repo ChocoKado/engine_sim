@@ -47,6 +47,8 @@ const CLASSIC_90S_BIKE_IDS = new Set([
   "honda-cbr900rr-sc28",
   "kawasaki-zx-7r",
   "suzuki-gsx-r750-1985",
+  "suzuki-gsxr750-1985",
+  "suzuki-gsxr750-srad",
   "ducati-916",
   "yamaha-r1-1998",
   "yamaha-yzf-r1-1998",
@@ -104,6 +106,8 @@ function resolveBasePaint(vehicle: Vehicle): { body: string; accent: string; rim
   if (id === "mazda-787b") return { body: "#f05a1a", accent: "#1ea84a", rim: "#e2e8f0" };
   if (id === "dodge-challenger-hellcat") return { body: "#b91c32", accent: "#181c24", rim: "#333942" };
   if (id === "mercedes-w11" || id === "mercedes-amg-f1-w11") return { body: "#1d2630", accent: "#00d2be", rim: "#334155" };
+  if (id === "lotus-98t") return { body: "#14161b", accent: "#e8c252", rim: "#d4af37" };
+  if (id === "porsche-919-hybrid") return { body: "#f4f6f9", accent: "#dc2626", rim: "#1e293b" };
   if (id === "red-bull-rb19") return { body: "#172554", accent: "#facc15", rim: "#dc2626" };
   if (id === "brawn-bgp001" || id === "brawn-gp-bgp-001") return { body: "#f1f5f9", accent: "#bef264", rim: "#cbd5e1" };
   if (id === "subaru-impreza-22b-sti") return { body: "#1656d0", accent: "#f43f5e", rim: "#eab308" };

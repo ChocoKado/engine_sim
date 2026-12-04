@@ -3,6 +3,8 @@ import type { Vehicle } from "../data/vehicles";
 import type { TuningProfile } from "../data/tuning";
 import { generateEnvironmentIrSamples, getAcousticEnvironmentPreset } from "../lib/acoustic-ir";
 import type { AcousticEnvironment } from "../lib/acoustic-ir";
+import { getListeningModePreset } from "../lib/acoustic-calibration";
+import type { ListeningMode } from "../lib/acoustic-calibration";
 import { computeFlybyTelemetry } from "../lib/flyby";
 import type { SimulationState } from "../lib/simulation";
 import { rpmFromRadiansPerSecond } from "../lib/simulation";
@@ -63,6 +65,7 @@ export function gearWhineGainFor(vehicle: Vehicle): number {
 
 const DEFAULT_VOLUME = 88;
 const VOLUME_STORAGE_KEY = "engine_sim.audioVolume";
+const LISTENING_MODE_STORAGE_KEY = "engine_sim.listeningMode";
 
 interface AudioGraph {
   context: AudioContext;
@@ -71,6 +74,11 @@ interface AudioGraph {
   dryGain: GainNode;
   wetGain: GainNode;
   convolver: ConvolverNode;
+  highpass?: BiquadFilterNode;
+  lowMidEq?: BiquadFilterNode;
+  presenceEq?: BiquadFilterNode;
+  makeupGain?: GainNode;
+  limiter?: DynamicsCompressorNode;
   irBuffers: Map<AcousticEnvironment, AudioBuffer>;
   activeEnvironment: AcousticEnvironment;
   moduleReady: Promise<void>;
@@ -79,6 +87,23 @@ interface AudioGraph {
   activeVehicleId?: string;
   node?: AudioWorkletNode;
   clockOffsetSeconds?: number;
+}
+
+function applyListeningChain(audio: AudioGraph, mode: ListeningMode) {
+  if (!audio.highpass || !audio.lowMidEq || !audio.presenceEq || !audio.makeupGain || !audio.limiter) return;
+  const preset = getListeningModePreset(mode);
+  const now = audio.context.currentTime;
+  audio.highpass.frequency.setTargetAtTime(preset.highpassHz, now, 0.025);
+  audio.lowMidEq.frequency.setTargetAtTime(preset.lowMidFreqHz, now, 0.025);
+  audio.lowMidEq.Q.setTargetAtTime(preset.lowMidQ, now, 0.025);
+  audio.lowMidEq.gain.setTargetAtTime(preset.lowMidGainDb, now, 0.025);
+  audio.presenceEq.frequency.setTargetAtTime(preset.presenceFreqHz, now, 0.025);
+  audio.presenceEq.Q.setTargetAtTime(preset.presenceQ, now, 0.025);
+  audio.presenceEq.gain.setTargetAtTime(preset.presenceGainDb, now, 0.025);
+  audio.makeupGain.gain.setTargetAtTime(preset.makeupGain, now, 0.025);
+  audio.limiter.threshold.setTargetAtTime(preset.limiterThresholdDb, now, 0.025);
+  audio.limiter.knee.setTargetAtTime(preset.limiterKneeDb, now, 0.025);
+  audio.limiter.ratio.setTargetAtTime(preset.limiterRatio, now, 0.025);
 }
 
 function fade({ context, gain }: AudioGraph, target: number) {
@@ -132,6 +157,7 @@ export function useEngineAudio(
 ) {
   const [audioStatus, setAudioStatus] = useState<AudioStatus>("muted");
   const [volume, setVolume] = useState(DEFAULT_VOLUME);
+  const [listeningMode, setListeningMode] = useState<ListeningMode>("balanced");
   const [recordedKind, setRecordedKind] = useState<RecordingKind | null>(null);
   const activeRecording = useRef<RecordingKind | null>(null);
   const preferRecording = useRef(false);
@@ -140,6 +166,7 @@ export function useEngineAudio(
   const requested = useRef(false);
   const userMuted = useRef(false);
   const volumeRef = useRef(DEFAULT_VOLUME);
+  const listeningModeRef = useRef<ListeningMode>("balanced");
   const latestVehicle = useRef(vehicle);
   const latestState = useRef<{ state: SimulationState; timestampMs: number } | null>(null);
   const lastFlame = useRef({ strength: 0, elapsedMs: 0, durationMs: 150, lastReadMs: 0 });
@@ -280,6 +307,11 @@ export function useEngineAudio(
     try {
       const savedVolume = localStorage.getItem(VOLUME_STORAGE_KEY);
       if (savedVolume !== null) applyVolume(Number(savedVolume));
+      const savedMode = localStorage.getItem(LISTENING_MODE_STORAGE_KEY);
+      if (savedMode === "balanced" || savedMode === "phoneSpeaker" || savedMode === "headphones") {
+        listeningModeRef.current = savedMode;
+        setListeningMode(savedMode);
+      }
     } catch {
       // The control still works in a browser that disallows storage.
     }
@@ -291,6 +323,20 @@ export function useEngineAudio(
       localStorage.setItem(VOLUME_STORAGE_KEY, String(volumeRef.current));
     } catch {
       // Keep the current session's gain even when it cannot be saved.
+    }
+  }
+
+  function changeListeningMode(nextMode: ListeningMode) {
+    listeningModeRef.current = nextMode;
+    setListeningMode(nextMode);
+    const audio = graph.current;
+    if (audio && (audio.context.state as string) !== "closed") {
+      applyListeningChain(audio, nextMode);
+    }
+    try {
+      localStorage.setItem(LISTENING_MODE_STORAGE_KEY, nextMode);
+    } catch {
+      // Ignore storage restrictions.
     }
   }
 
@@ -502,7 +548,31 @@ export function useEngineAudio(
     }
     const gain = context.createGain();
     gain.gain.value = 0;
-    gain.connect(context.destination);
+    let highpass: BiquadFilterNode | undefined;
+    let lowMidEq: BiquadFilterNode | undefined;
+    let presenceEq: BiquadFilterNode | undefined;
+    let makeupGain: GainNode | undefined;
+    let limiter: DynamicsCompressorNode | undefined;
+    if (typeof context.createBiquadFilter === "function" && typeof context.createDynamicsCompressor === "function") {
+      highpass = context.createBiquadFilter();
+      highpass.type = "highpass";
+      lowMidEq = context.createBiquadFilter();
+      lowMidEq.type = "peaking";
+      presenceEq = context.createBiquadFilter();
+      presenceEq.type = "peaking";
+      makeupGain = context.createGain();
+      limiter = context.createDynamicsCompressor();
+      limiter.attack.value = 0.002;
+      limiter.release.value = 0.055;
+      gain.connect(highpass);
+      highpass.connect(lowMidEq);
+      lowMidEq.connect(presenceEq);
+      presenceEq.connect(makeupGain);
+      makeupGain.connect(limiter);
+      limiter.connect(context.destination);
+    } else {
+      gain.connect(context.destination);
+    }
     const synthGain = context.createGain();
     const dryGain = context.createGain();
     const wetGain = context.createGain();
@@ -520,6 +590,11 @@ export function useEngineAudio(
       dryGain,
       wetGain,
       convolver,
+      highpass,
+      lowMidEq,
+      presenceEq,
+      makeupGain,
+      limiter,
       irBuffers: new Map(),
       activeEnvironment: acousticEnvRef.current,
       moduleLoaded: false,
@@ -529,6 +604,7 @@ export function useEngineAudio(
       }),
     };
     applyEnvironmentBus(created, acousticEnvRef.current);
+    applyListeningChain(created, listeningModeRef.current);
     // Import can initialize a suspended context before the user enables playback.
     void created.moduleReady.catch(() => {});
     graph.current = created;
@@ -609,7 +685,8 @@ export function useEngineAudio(
   }
 
   return {
-    audioStatus, volume, changeVolume, sendAudioState, updateSpatialAudio, toggleAudio, startIgnitionAudio,
+    audioStatus, volume, changeVolume, listeningMode, changeListeningMode,
+    sendAudioState, updateSpatialAudio, toggleAudio, startIgnitionAudio,
     readExhaustFlame, recordedKind, selectRecording, loadRecording, removeRecording,
   };
 }

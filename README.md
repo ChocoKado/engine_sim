@@ -1,10 +1,10 @@
 # engine_sim
 
-手機與電腦互動式賽車引擎／換檔／改裝調校模擬器，提供 Yamaha、Kawasaki、Aprilia、Ducati、Suzuki、Honda、BMW、Triumph 共 91 組現售、歷代及二行程經典重機（含 `NSR250R`、`TZR250R`、`RS 250`、`Daytona Moto2 765`），以及 28 款傳奇公路跑車（含 `Impreza 22B-STi` 不等長芭蕉水平對臥、`Bugatti Chiron` 四渦輪 W16、`Supra A80`、`R34／R35 GT-R`、`RX-7`、`Lexus LFA`、`Carrera GT`、`Challenger Hellcat`）、9 款歷代 F1 與 8 款利曼耐力賽車（共 136 款陸上車＋航太台架）。頂部支援切換「🔥 熱血紅線／⚡ 灣岸霓虹／🕹️ 街機像素」三種賽車遊戲主題，全車配備 `D–X` 性能分級徽章、240° 圓弧指針轉速錶與水溫／渦輪增壓／NOS 副儀表群。
+手機與電腦互動式賽車引擎／換檔／改裝調校模擬器，提供 Yamaha、Kawasaki、Aprilia、Ducati、Suzuki、Honda、BMW、Triumph 共 92 組現售、歷代及二行程經典重機（含 `GSX-R750 SRAD ’96`、`NSR250R`、`TZR250R`、`RS 250`、`Daytona Moto2 765`），以及 28 款傳奇公路跑車（含 `Impreza 22B-STi` 不等長芭蕉水平對臥、`Bugatti Chiron` 四渦輪 W16、`Supra A80`、`R34／R35 GT-R`、`RX-7`、`Lexus LFA`、`Carrera GT`、`Challenger Hellcat`）、10 款歷代 F1（含 JPS 黑金雙渦輪 `Lotus 98T ’86`）與 9 款利曼耐力賽車（含 `Porsche 919 Hybrid ’16` 與 `Mazda 787B`，共 **139 款陸上車**＋航太台架）。頂部支援切換「💼 賞金生涯／🔓 自由沙盒」經濟模式與「🔥 熱血紅線／⚡ 灣岸霓虹／🕹️ 街機像素」三種主題。
 
 [Vercel 正式站](https://enginesim-ten.vercel.app/) · [M7 HTTPS Preview](https://engine-bb88cxk6b-choco-7242.vercel.app/)
 
-全站採 *Pixel Car Racer* 風格**遊戲場景架構**，頂部一鍵切換 **「🏠 車庫改裝 ／ 📈 馬力機房 ／ 🏁 出發競速 ／ ✈️ 航太台架」**，支援手機**直向單手／雙手**與**橫向全螢幕掌機握持**。車庫內建 **10 大類點擊式改裝零件卡**（ECU 電腦、四階渦輪／增壓、燒藍鈦全段排氣、鍛造擴缸腹內、直線胖胖熱熔胎、加大水箱＋前置中冷器、四階輕量化、NOS 氮氣、齒比／EVC／2-Step 滑桿，以及 Stance 氣壓避震高度、TE37／BBS／深唇輪框、全車烤漆與尾翼樣式），並可在頂高機旁直接發動空催試聽！競速畫面整合「自由炸街／0–400m 聖誕樹直線 PK／四大賽道刷圈」，將轉速錶、車速與檔位直接嵌在左右撥片與煞車／油門／NOS 中央，鍵盤支援 `W/↑`、`S/↓`、`Q/E`、`N`。 [M30 驗證報告](docs/M30_REPORT.md)
+全站採 *Pixel Car Racer* 風格**遊戲場景架構**，頂部一鍵切換 **「🏠 車庫改裝 ／ 📈 馬力機房（含馬力單＋齒比掉轉與實測誤差表） ／ 🏁 出發競速（自由炸街／直線 PK／`D–X` 八級錦標賽淘汰賽／賽道刷圈） ／ ✈️ 航太台架」**，支援手機**直向**與**橫向全螢幕掌機握持**，以及「📱 手機外放防破音／🎧 耳機全頻重低音」輸出聽感保護。車庫內建 **10 大類點擊式改裝零件卡**（ECU 電腦、四階渦輪／增壓、燒藍鈦全段排氣、鍛造擴缸腹內、直線胖胖熱熔胎、加大水箱＋前置中冷器、四階輕量化、NOS 氮氣、齒比／EVC／2-Step 滑桿，以及 Stance 氣壓避震高度、TE37／BBS／深唇輪框、全車烤漆與尾翼樣式），並可在頂高機旁直接發動空催試聽！鍵盤支援 `W/↑`、`S/↓`、`Q/E`、`N`。 [M30 驗證報告](docs/M30_REPORT.md)
 
 頂部可切換機車、汽車、F1、耐力賽、飛機與航天。公路車包括 Supra A80 與 GR Supra、R34／R35 GT-R、Impreza 22B-STi、Bugatti Chiron、RX-7、Integra Type R DC2、Lexus LFA、Carrera GT、Challenger SRT Hellcat、911 GT3。9 款 F1 從 312 T、MP4/4、F2004 到 RB19、SF-26，支援踩煞車線控回充與高速收油引擎煞車回充（MGU-K Overrun）。8 款耐力賽車收錄勒芒四轉子冠軍 **Mazda 787B** 與 LMDh／LMH 混合動力原型車。飛機與航天台架涵蓋活塞、渦槳、渦扇、渦噴及海平面／真空單機火箭推進（RS-25、RL10C-1）。
 
