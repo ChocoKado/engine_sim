@@ -1,6 +1,7 @@
 import type { Vehicle } from "../data/vehicles";
 import { advanceTransmission, getOverallRatio, INITIAL_TRANSMISSION_STATE } from "./transmission.ts";
 import type { ShiftMode, TransmissionState } from "./transmission.ts";
+import { advanceRearTireTemperature, AMBIENT_TIRE_C, overloadWearPerSecond, tireGripForTemperature } from "./drag-conditions.ts";
 
 export const FIXED_STEP_SECONDS = 1 / 120;
 export const PIT_SPEED_LIMIT_KMH = 60;
@@ -58,10 +59,13 @@ export interface SimulationInput {
   readonly nosActive?: boolean;
   readonly nosShotPs?: number;
   readonly manualBlipChallenge?: boolean;
+  readonly dragThermals?: boolean;
+  readonly durabilityStrength?: number;
 }
 
 export interface SimulationState extends SimulationInput, TransmissionState {
   readonly vehicleId: string;
+  readonly engineSourceId?: string;
   readonly pitZone: PitZone;
   readonly pitDistanceM: number;
   readonly pitAwaitingPowerOff: boolean;
@@ -112,6 +116,9 @@ export interface SimulationState extends SimulationInput, TransmissionState {
   readonly peakOverRevRpm: number;
   readonly damageExposure: number;
   readonly engineFailed: boolean;
+  readonly rearTireTempC: number;
+  readonly engineServiceWear: number;
+  readonly engineFailureSmoke: number;
 }
 
 export const INITIAL_SIMULATION_INPUT: SimulationInput = {
@@ -122,12 +129,20 @@ export const INITIAL_SIMULATION_INPUT: SimulationInput = {
   roadSpeedLimitDisabled: false,
 };
 
+export function matchesPowertrain(state: SimulationState, vehicle: Vehicle): boolean {
+  return state.vehicleId === vehicle.id && state.engineSourceId === vehicle.engineSourceId;
+}
+
 export function createSimulationState(vehicle: Vehicle): SimulationState {
   return {
     ...INITIAL_SIMULATION_INPUT,
     ...INITIAL_TRANSMISSION_STATE,
     shiftMode: vehicle.kind === "endurance" || vehicle.physics.electricDrive ? "AT" : INITIAL_SIMULATION_INPUT.shiftMode,
     vehicleId: vehicle.id,
+    engineSourceId: vehicle.engineSourceId,
+    rearTireTempC: AMBIENT_TIRE_C,
+    engineServiceWear: 0,
+    engineFailureSmoke: 0,
     pitZone: vehicle.kind === "endurance" ? "box" : null,
     pitDistanceM: 0,
     pitAwaitingPowerOff: false,
@@ -339,6 +354,7 @@ const AWD_CAR_IDS = new Set([
   "nissan-gtr-r35",
   "nissan-gt-r",
   "subaru-impreza-22b-sti",
+  "mitsubishi-lancer-evo-vi-tme",
   "bugatti-chiron",
   "porsche-911-turbo-s",
   "audi-r8-v10-performance",
@@ -361,7 +377,9 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
   const dt = FIXED_STEP_SECONDS;
   const engineSpeed = state.engineAngularVelocity;
   const wheelSpeed = state.wheelAngularVelocity;
-  const tractionActive = Boolean(input.advancedTraction || input.burnoutMode || input.wetSurface);
+  // Let a spinning wheel re-couple instead of interpreting its surface speed as road speed when line-lock is released.
+  const retainingSlip = state.tireSlipRatio > 0.05 && Math.abs(wheelSpeed * radius - state.vehicleSpeed) > 0.35;
+  const tractionActive = Boolean(input.advancedTraction || input.burnoutMode || input.wetSurface || input.dragThermals || retainingSlip);
   const wetGripScale = input.wetSurface ? 0.62 : 1;
   const roadSpeed = tractionActive ? state.vehicleSpeed : wheelSpeed * radius;
   const roadSpeedKmh = roadSpeed * 3.6;
@@ -380,7 +398,7 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
   );
   const burnoutHold = Boolean(
     engineOn && !launchHold && state.gear > 0 && state.gear <= 3 && throttle >= 0.40
-      && (input.burnoutMode || (input.advancedTraction && brake >= 0.30 && roadSpeed < 3.5)),
+      && roadSpeed < 3.5 && (input.burnoutMode || (input.advancedTraction && brake >= 0.30)),
   );
   const transmissionBrake = burnoutHold || (launchHold && input.shiftMode === "AT" && state.gear === 0 && brake >= 0.25)
     ? 0
@@ -613,7 +631,8 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
       const pureRollingWheel = Math.max(0, roadSpeed / radius + dt * (electric.torqueNm - (brakingAndRollingForce + dragForce) * radius) / effectiveWheelInertia);
       const pureCoupled = solveCoupling(pureRollingWheel, effectiveWheelInertia);
       const candidatePropulsiveForce = (pureCoupled.dTorque + electric.torqueNm) / radius;
-      const muPeak = peakTireMu(vehicle) * wetGripScale;
+      const tireTemperatureGrip = input.dragThermals ? tireGripForTemperature(state.rearTireTempC ?? AMBIENT_TIRE_C) : 1;
+      const muPeak = peakTireMu(vehicle) * wetGripScale * tireTemperatureGrip;
       const maxTireForce = muPeak * normalForce;
       const slipVelocity = wheelSpeed * radius - roadSpeed;
 
@@ -716,8 +735,17 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
   const newOverRev = mechanicalOverRev && !state.mechanicalOverRev;
   // An illustrative accumulated severity, with no prediction of a real engine's failure limit.
   const damageRate = Math.max(0, (nextRpm / overRevThresholdRpm - 1.10) / 0.10);
-  const damageExposure = Math.min(1, state.damageExposure + (mechanicalOverRev && engineOn ? dt * damageRate : 0));
-  const engineFailed = state.engineFailed || damageExposure >= 1;
+  const strength = input.durabilityStrength && Number.isFinite(input.durabilityStrength)
+    ? Math.max(1, Math.min(1.8, input.durabilityStrength)) : 0;
+  const mechanicalWear = mechanicalOverRev && engineOn ? dt * damageRate / (strength || 1) : 0;
+  const damageExposure = Math.min(1, state.damageExposure + mechanicalWear);
+  const serviceWear = Math.min(1, (state.engineServiceWear ?? 0) + (strength && engineOn
+    ? mechanicalWear + dt * overloadWearPerSecond(state.turboBoostBar, nextCoolantTempC, nosInjecting, throttle, strength)
+    : 0));
+  const engineFailed = state.engineFailed || damageExposure >= 1 || serviceWear >= 1;
+  // A failure that occurs during the durability challenge requires servicing even if prior wear was low.
+  const engineServiceWear = engineFailed && strength ? 1 : serviceWear;
+  const engineFailureSmoke = engineFailed && !state.engineFailed ? 1 : (state.engineFailureSmoke ?? 0) * Math.exp(-dt / 1.75);
   const shiftCut = engineOn && activeShift && activeShift.fromGear > 0 && activeShift.targetGear > 0
     ? throttle * (1 - combustionScale) * (1 - matchingCharge)
     : 0;
@@ -732,6 +760,9 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
     ...transmission,
     ...(parked ? { ...INITIAL_TRANSMISSION_STATE, shiftMode: transmission.shiftMode } : {}),
     vehicleId: vehicle.id,
+    engineSourceId: vehicle.engineSourceId,
+    rearTireTempC: advanceRearTireTemperature(state.rearTireTempC ?? AMBIENT_TIRE_C, nextRoadSpeed,
+      nextWheelSpeed * radius, burnoutHold, Boolean(input.wetSurface), dt),
     pitZone,
     pitDistanceM,
     // Wait for the old ignition command to clear even if one frame contains several physics steps.
@@ -760,6 +791,8 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
     nosActive: Boolean(input.nosActive),
     nosShotPs: requestedNosPs,
     manualBlipChallenge: Boolean(input.manualBlipChallenge),
+    dragThermals: input.dragThermals,
+    durabilityStrength: input.durabilityStrength,
     engineAngularVelocity: nextEngineSpeed,
     wheelAngularVelocity: nextWheelSpeed,
     vehicleSpeed: nextRoadSpeed,
@@ -796,6 +829,8 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
     peakOverRevRpm: mechanicalOverRev ? Math.max(newOverRev ? 0 : state.peakOverRevRpm, nextRpm) : state.peakOverRevRpm,
     damageExposure,
     engineFailed,
+    engineServiceWear,
+    engineFailureSmoke,
   };
 }
 

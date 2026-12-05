@@ -10,6 +10,15 @@ const zx25rr = defineTrim(zx25r, {
 
 export const moreYamahaVehicles = [
   defineMotorcycle({
+    id: "yamaha-r7-ow02", brand: "Yamaha", name: "YZF-R7 OW-02 ’99", version: "1999 歐規道路版・5FL",
+    engine: "180° 直列四缸・每缸五汽門",
+    source: "https://global.yamaha-motor.com/showroom/cp/collection/yzf-r7_ow02/",
+    displacementCc: 749, boreMm: 72, strokeMm: 46, firingDegrees: inlineFourFiring, curbMassKg: 207,
+    gearRatios: [38 / 17, 36 / 19, 35 / 21, 33 / 23, 31 / 24, 27 / 23], primaryRatio: 88 / 47, finalDriveRatio: 43 / 17,
+    peakTorqueNm: 72.6, peakTorqueRpm: 9000, peakPowerPs: 106, peakPowerRpm: 11000,
+    idleRpm: 1150, referenceRpm: 13500, fuelCutRpm: 13800, rollingRadiusM: 0.307, dragAreaM2: 0.36, exhaustFrequencyHz: 156,
+  }),
+  defineMotorcycle({
     id: "yamaha-r125", brand: "Yamaha", name: "YZF-R125", version: "2026 歐規", engine: "單缸・VVA",
     source: "https://www.yamaha-motor.eu/gb/en/motorcycles/supersport/pdp/r125/",
     displacementCc: 125, boreMm: 52, strokeMm: 58.7, firingDegrees: singleFiring, curbMassKg: 141, hasVva: true,

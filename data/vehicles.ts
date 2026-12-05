@@ -15,6 +15,7 @@ export interface Vehicle {
   readonly version: string;
   readonly displacementCc: number;
   readonly engine: string;
+  readonly engineSourceId?: string;
   readonly gears: number;
   readonly transmissionType?: TransmissionType;
   readonly twoStroke?: {
@@ -68,6 +69,7 @@ export interface Vehicle {
     readonly exhaustReflectionMs?: number;
     readonly brightnessStartRpm?: number;
     readonly brightnessMaxRpm?: number;
+    readonly intakeGain?: number;
   };
   readonly physics: {
     readonly curbMassKg: number;

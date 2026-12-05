@@ -21,6 +21,7 @@ export interface CarSpec extends Pick<Vehicle, "id" | "brand" | "name" | "versio
   readonly exhaustFrequencyHz: number;
   readonly pulseDecayMs: number;
   readonly runnerImbalance?: number;
+  readonly intakeGain?: Vehicle["audio"]["intakeGain"];
   readonly physics: PublishedAndCalibratedPhysics;
 }
 
@@ -71,6 +72,7 @@ export function defineCar(spec: CarSpec): Vehicle {
       },
       brightnessStartRpm: physics.referenceRpm * 0.42,
       brightnessMaxRpm: physics.peakPowerRpm,
+      ...(spec.intakeGain === undefined ? {} : { intakeGain: spec.intakeGain }),
     },
     physics: {
       ...physics,

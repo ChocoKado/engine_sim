@@ -605,6 +605,18 @@ test("Supra tuned pressure release has distinct fading bursts over continuous ex
   assertBounded(flutter);
 });
 
+test("AE86 individual throttles change the loaded intake tone while preserving firing cadence", () => {
+  const ae86 = cars.find(({ id }) => id === "toyota-ae86-itb");
+  const stock = captureAudio(ae86, { intakeGain: 1 });
+  const tuned = captureAudio(ae86);
+  const controls = { rpm: 9200, throttle: 1, combustion: 0.92, load: 0.9 };
+  const before = stock.blocks(145, controls);
+  const after = tuned.blocks(145, controls);
+  assert.deepEqual(tuned.pulses, stock.pulses);
+  assert.ok(rms(after.map((sample, index) => sample - before[index]).slice(-8192)) > 0.001);
+  assertBounded(after);
+});
+
 test("bridge port rotor voicing varies idle pulse strength without changing shaft timing", () => {
   for (const car of cars.filter(({ geometry }) => geometry.rotary)) {
     const rpm = car.physics.idleRpm;

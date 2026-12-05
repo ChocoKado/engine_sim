@@ -59,11 +59,12 @@ export function TournamentLadderPanel({
   const [treeStage, setTreeStage] = useState<TreeStage>("idle");
   const [reactionTimeS, setReactionTimeS] = useState<number | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const [settledRunKey, setSettledRunKey] = useState<string | null>(null);
 
   const greenTimestampRef = useRef<number | null>(null);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const startingRequest = useRef<object | null>(null);
+  const roundSettled = useRef(false);
+  const roundSettlementId = useRef<string | undefined>(undefined);
 
   const activeCup: TournamentCup = useMemo(
     () => TOURNAMENT_CUPS.find((c) => c.id === selectedCupId) ?? TOURNAMENT_CUPS[0],
@@ -87,21 +88,35 @@ export function TournamentLadderPanel({
     onOpponentChange?.(opponent);
   }, [onOpponentChange, opponent]);
 
-  useEffect(() => () => {
-    clearTreeTimers();
-    onOpponentStartChange(undefined);
+  useEffect(() => {
+    function cancelHiddenRace() {
+      if (!document.hidden) return;
+      startingRequest.current = null;
+      clearTreeTimers();
+      setTreeStage("idle");
+      setReactionTimeS(null);
+      onOpponentStartChange(undefined);
+    }
+    document.addEventListener("visibilitychange", cancelHiddenRace);
+    return () => {
+      document.removeEventListener("visibilitychange", cancelHiddenRace);
+      startingRequest.current = null;
+      clearTreeTimers();
+      onOpponentStartChange(undefined);
+    };
   }, [onOpponentStartChange]);
 
   useEffect(() => {
-    if (treeStage === "idle" || treeStage === "foul" || reactionTimeS !== null) return;
+    if (treeStage === "idle" || treeStage === "foul" || reactionTimeS !== null || roundSettled.current) return;
     const launchAtMs = readLaunchTimestamp();
     if (launchAtMs === null) return;
     const greenAtMs = greenTimestampRef.current;
     if (greenAtMs === null || launchAtMs < greenAtMs) {
+      roundSettled.current = true;
       clearTreeTimers();
       setTreeStage("foul");
       onOpponentStartChange(null);
-      const outcome = applyTournamentRoundResult(career, activeCup, round, false, null);
+      const outcome = applyTournamentRoundResult(career, activeCup, round, false, null, roundSettlementId.current);
       onChangeCareer(outcome.nextCareer);
       setRound(0);
       setStatusBanner(`🔴 紅燈搶跑淘汰！八強重來（獲參賽津貼 +$${outcome.cashEarned}）`);
@@ -112,19 +127,20 @@ export function TournamentLadderPanel({
     setStatusBanner(rt <= 0.12 ? `⚡ 神級反應 RT ${rt.toFixed(3)}s (+$600 加成待結算)` : `🟢 起跑反應 RT ${rt.toFixed(3)}s`);
   }, [activeCup, career, currentSpeedKmh, onChangeCareer, onOpponentStartChange, perfTimer, readLaunchTimestamp, reactionTimeS, round, treeStage]);
 
-  const bothFinished = treeStage === "green" && perfTimer.quarterMileSeconds !== null && opponentRun.quarterMileSeconds !== null;
-  const runId = bothFinished ? `${selectedCupId}:${round}:${perfTimer.quarterMileSeconds.toFixed(4)}:${greenTimestampRef.current ?? 0}` : null;
-
   useEffect(() => {
-    if (!bothFinished || !runId || settledRunKey === runId) return;
-    setSettledRunKey(runId);
-    const userTotal = perfTimer.quarterMileSeconds! + (reactionTimeS ?? 0);
-    const oppTotal = opponentRun.quarterMileSeconds! + (reactionTimeS !== null ? OPPONENT_REACTION_SECONDS : 0);
+    if (roundSettled.current || treeStage !== "green" || reactionTimeS === null
+      || perfTimer.quarterMileSeconds === null || opponentRun.quarterMileSeconds === null) return;
+    roundSettled.current = true;
+    setTreeStage("idle");
+    onOpponentStartChange(undefined);
+    const userTotal = perfTimer.quarterMileSeconds + reactionTimeS;
+    const oppTotal = opponentRun.quarterMileSeconds + OPPONENT_REACTION_SECONDS;
     const won = userTotal <= oppTotal;
-    const outcome = applyTournamentRoundResult(career, activeCup, round, won, reactionTimeS);
+    const outcome = applyTournamentRoundResult(career, activeCup, round, won, reactionTimeS, roundSettlementId.current);
     onChangeCareer(outcome.nextCareer);
     if (outcome.cupCompleted) {
-      setStatusBanner(`🏆 制霸「${activeCup.title}」總冠軍！抱走賞金 +$${outcome.cashEarned.toLocaleString("en-US")}！`);
+      const crateNotice = outcome.crateEarned ? " 稀有箱已送到改裝廠的外觀分頁。" : "";
+      setStatusBanner(`🏆 制霸「${activeCup.title}」總冠軍！抱走賞金 +$${outcome.cashEarned.toLocaleString("en-US")}！${crateNotice}`);
       setRound(0);
     } else if (won) {
       setStatusBanner(`✅ 晉級${ROUND_LABELS[outcome.nextRound]}！本輪贏得 +$${outcome.cashEarned.toLocaleString("en-US")}！煞停後點「下一輪起跑」`);
@@ -133,7 +149,7 @@ export function TournamentLadderPanel({
       setStatusBanner(`❌ 惜敗 ${(userTotal - oppTotal).toFixed(2)}s 止步本輪（安慰賞金 +$${outcome.cashEarned}），可回車庫升級再戰！`);
       setRound(0);
     }
-  }, [activeCup, bothFinished, career, onChangeCareer, opponentRun.quarterMileSeconds, perfTimer.quarterMileSeconds, reactionTimeS, round, runId, settledRunKey]);
+  }, [activeCup, career, onChangeCareer, onOpponentStartChange, opponentRun.quarterMileSeconds, perfTimer.quarterMileSeconds, reactionTimeS, round, treeStage]);
 
   async function startRoundTree() {
     if (startingRequest.current) return;
@@ -148,7 +164,8 @@ export function TournamentLadderPanel({
     }
     clearTreeTimers();
     setReactionTimeS(null);
-    setSettledRunKey(null);
+    roundSettled.current = false;
+    roundSettlementId.current = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     greenTimestampRef.current = null;
     onOpponentStartChange(null);
     setTreeStage("prestage");
@@ -188,6 +205,7 @@ export function TournamentLadderPanel({
               aria-selected={cup.id === activeCup.id}
               className={`tournament-cup-pill ${won ? "cup-won" : ""}`}
               onClick={() => {
+                startingRequest.current = null;
                 clearTreeTimers();
                 setSelectedCupId(cup.id);
                 setRound(0);

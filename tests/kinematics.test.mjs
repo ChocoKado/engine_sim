@@ -7,9 +7,12 @@ for (const vehicle of vehicles) {
   if (vehicle.geometry.rotary) continue;
   test(`${vehicle.name}: piston stroke and rod length hold through a full cycle`, () => {
     const { strokeM, rodLengthM } = vehicle.geometry;
-    const atTop = getEnginePose(vehicle, 0).cylinders[0];
-    const atBottom = getEnginePose(vehicle, Math.PI).cylinders[0];
-    assert.ok(Math.abs(atTop.pistonYM - atBottom.pistonYM - strokeM) < 1e-12);
+    const firingAngles = vehicle.geometry.cylinderFiringAnglesRad ?? vehicle.audio.firingAnglesRad;
+    for (const [index, firingAngle] of firingAngles.entries()) {
+      const atTop = getEnginePose(vehicle, firingAngle).cylinders[index];
+      const atBottom = getEnginePose(vehicle, firingAngle + Math.PI).cylinders[index];
+      assert.ok(Math.abs(atTop.pistonYM - atBottom.pistonYM - strokeM) < 1e-12);
+    }
     for (let step = 0; step < 24; step += 1) {
       const angle = step / 24 * 4 * Math.PI;
       const pose = getEnginePose(vehicle, angle);

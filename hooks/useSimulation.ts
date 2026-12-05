@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Vehicle } from "../data/vehicles";
-import { createSimulationState, FIXED_STEP_SECONDS } from "../lib/simulation";
+import { createSimulationState, FIXED_STEP_SECONDS, matchesPowertrain } from "../lib/simulation";
 import type { SimulationInput, SimulationState } from "../lib/simulation";
 import { SimulationSession } from "../lib/simulation-session";
 import type { ReplayStatus, SimulationCommand, SimulationUpdate } from "../lib/simulation-session";
@@ -8,6 +8,8 @@ import type { SimulationWorkerRequest } from "../lib/simulation-worker-protocol"
 import type { TelemetryRun } from "../lib/telemetry-recorder";
 import { INITIAL_TRACK_PILOT } from "../lib/track-circuit";
 import type { TrackCircuit } from "../lib/track-circuit";
+import { loadEngineServiceWear, saveEngineServiceWear } from "../lib/drag-conditions";
+import type { CompletedDrag } from "../lib/drag-recording";
 
 export type { ReplayStatus } from "../lib/simulation-session";
 
@@ -26,14 +28,20 @@ export function useSimulation(
   nosShotPs = 0,
   manualBlipChallenge = false,
   configurationKey = "stock",
+  dragThermals = false,
+  durabilityStrength = 0,
 ) {
+  const [serviceSeed, setServiceSeed] = useState<{ id: string; wear: number }>();
+  const wearSeed = serviceSeed?.id === vehicle.id ? serviceSeed.wear : undefined;
   const configuration = useMemo(() => ({
     vehicle,
     configurationKey,
     settings: {
       rotaryLope, launchControl, advancedTraction, tcsEnabled, burnoutMode, wetSurface, nosShotPs, manualBlipChallenge,
+      dragThermals, durabilityStrength, serviceWearSeed: wearSeed,
     },
-  }), [vehicle, configurationKey, rotaryLope, launchControl, advancedTraction, tcsEnabled, burnoutMode, wetSurface, nosShotPs, manualBlipChallenge]);
+  }), [vehicle, configurationKey, rotaryLope, launchControl, advancedTraction, tcsEnabled, burnoutMode, wetSurface, nosShotPs, manualBlipChallenge,
+    dragThermals, durabilityStrength, wearSeed]);
   const latestConfiguration = useRef(configuration);
   const [snapshot, setSnapshot] = useState(() => createSimulationState(vehicle));
   const state = useRef(snapshot);
@@ -41,6 +49,8 @@ export function useSimulation(
   const [nosActive, setNosActiveSnapshot] = useState(false);
   const [replayStatus, setReplayStatus] = useState<ReplayStatus>("idle");
   const [activeRecordedRun, setActiveRecordedRun] = useState<TelemetryRun | null>(null);
+  const [completedDrag, setCompletedDrag] = useState<CompletedDrag | null>(null);
+  const lastStoredWear = useRef(new Map<string, number>());
   const [trackPilot, setTrackPilot] = useState(INITIAL_TRACK_PILOT);
   const dispatchRef = useRef<((command: SimulationCommand) => void) | null>(null);
   const pendingDrag = useRef(new Map<number, (ready: boolean) => void>());
@@ -54,6 +64,12 @@ export function useSimulation(
   useEffect(() => {
     onFrameRef.current = onFrame;
   }, [onFrame]);
+
+  useEffect(() => {
+    const wear = loadEngineServiceWear(vehicle.id);
+    lastStoredWear.current.set(vehicle.id, wear);
+    setServiceSeed({ id: vehicle.id, wear });
+  }, [vehicle.id]);
 
   useEffect(() => {
     const initialConfiguration = latestConfiguration.current;
@@ -76,11 +92,11 @@ export function useSimulation(
     function receive(update: SimulationUpdate) {
       if (update.prepared) {
         const { requestId, ready } = update.prepared;
-        pendingDrag.current.get(requestId)?.(ready && update.state.vehicleId === latestConfiguration.current.vehicle.id);
+        pendingDrag.current.get(requestId)?.(ready && matchesPowertrain(update.state, latestConfiguration.current.vehicle));
         pendingDrag.current.delete(requestId);
       }
       const next = update.state;
-      if (next.vehicleId !== latestConfiguration.current.vehicle.id) return;
+      if (!matchesPowertrain(next, latestConfiguration.current.vehicle)) return;
 
       const previous = state.current;
       state.current = next;
@@ -89,8 +105,17 @@ export function useSimulation(
       setNosActiveSnapshot(update.nosActive);
       setReplayStatus(update.replayStatus);
       if (update.activeRecordedRun !== undefined) setActiveRecordedRun(update.activeRecordedRun);
+      if (update.completedDrag !== undefined) setCompletedDrag(update.completedDrag);
+      if (update.replayStatus !== "replaying") {
+        const wear = Math.floor(next.engineServiceWear * 100) / 100;
+        if (wear > (lastStoredWear.current.get(next.vehicleId) ?? 0)) {
+          lastStoredWear.current.set(next.vehicleId, wear);
+          saveEngineServiceWear(next.vehicleId, wear);
+        }
+      }
 
       const stateChanged = next.vehicleId !== previous.vehicleId
+        || next.engineSourceId !== previous.engineSourceId
         || next.gear !== previous.gear
         || next.enginePhase !== previous.enginePhase
         || next.pitZone !== previous.pitZone
@@ -139,7 +164,7 @@ export function useSimulation(
       worker = undefined;
       if (workerReady) discardPendingDrag();
       const start = workerReady ? latestConfiguration.current : initialConfiguration;
-      const previous = state.current.vehicleId === start.vehicle.id ? state.current : undefined;
+      const previous = matchesPowertrain(state.current, start.vehicle) ? state.current : undefined;
       fallback = new SimulationSession(start.vehicle, start.configurationKey, start.settings, previous);
       dispatchFallback({ type: "visibility", visible: !document.hidden });
       for (const command of queued.splice(0)) dispatchFallback(command);
@@ -207,12 +232,13 @@ export function useSimulation(
   useEffect(() => {
     if (latestConfiguration.current === configuration) return;
     latestConfiguration.current = configuration;
-    if (state.current.vehicleId !== vehicle.id) {
+    if (!matchesPowertrain(state.current, vehicle)) {
       state.current = createSimulationState(vehicle);
       dragLaunchTimestamp.current = null;
       setSnapshot(state.current);
       setReplayStatus("idle");
       setActiveRecordedRun(null);
+      setCompletedDrag(null);
       setNosActiveSnapshot(false);
     }
     dispatch({ type: "configure", ...configuration });
@@ -225,13 +251,24 @@ export function useSimulation(
   const toggleEngine = useCallback(() => dispatch({ type: "ignition" }), [dispatch]);
   const shift = useCallback((direction: -1 | 1) => dispatch({ type: "shift", direction }), [dispatch]);
 
-  function prepareDragRace(): Promise<boolean> {
+  function requestAction(type: "prepareDrag" | "repair"): Promise<boolean> {
     if (!dispatchRef.current) return Promise.resolve(false);
     return new Promise((resolve) => {
       const requestId = ++nextRequestId.current;
       pendingDrag.current.set(requestId, resolve);
-      dispatch({ type: "prepareDrag", requestId });
+      dispatch({ type, requestId });
     });
+  }
+
+  async function repairEngine() {
+    const id = vehicle.id;
+    const repaired = await requestAction("repair");
+    if (repaired) {
+      lastStoredWear.current.delete(id);
+      saveEngineServiceWear(id, 0);
+      setServiceSeed({ id, wear: 0 });
+    }
+    return repaired;
   }
 
   return {
@@ -246,6 +283,6 @@ export function useSimulation(
     trackPilot,
     selectTrackCircuit: (circuitId: TrackCircuit["id"]) => dispatch({ type: "trackCircuit", circuitId }),
     toggleTrackPilot: () => dispatch({ type: "trackPilot" }),
-    prepareDragRace, readDragLaunchTimestamp,
+    prepareDragRace: () => requestAction("prepareDrag"), readDragLaunchTimestamp, completedDrag, repairEngine,
   };
 }

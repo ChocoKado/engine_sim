@@ -4,7 +4,11 @@ import { useState } from "react";
 import type { Vehicle } from "../data/vehicles";
 import { getPartPrice, isPartOwnedOrFree, purchaseOrEquipPart } from "../lib/career-mode";
 import type { CareerState, PartSlot } from "../lib/career-mode";
+import { canSwapEngine, ENGINE_SWAP_OPTIONS } from "../lib/engine-swaps";
+import type { EngineSwapId } from "../lib/engine-swaps";
 import { getOverallRatio } from "../lib/transmission";
+import { GearTuningPanel } from "./GearTuningPanel";
+import { VehicleLiveryPanel } from "./VehicleLiveryPanel";
 import {
   computePerformanceRating,
   countUpgradedParts,
@@ -44,6 +48,15 @@ const ECU_CHOICES: readonly PartChoice<EcuTier>[] = [
   { value: "vxFlux", tag: "PRO", name: "VX Flux", stat: "+1,200 RPM・+9%" },
   { value: "motecM1", tag: "MAX", name: "MoTeC M1 賽道", stat: "+1,650 RPM・+13.5%" },
 ];
+
+const ORIGINAL_ENGINE: PartChoice<"stock"> = { value: "stock", tag: "OEM", name: "原廠引擎", stat: "此車出廠動力" };
+const ENGINE_SWAP_CHOICES = ENGINE_SWAP_OPTIONS.map(({ id, label, vehicle }) => ({
+  value: id,
+  tag: "SWAP",
+  name: label,
+  stat: `${Math.round(vehicle.physics.peakPowerPs)} PS · ${vehicle.physics.referenceRpm.toLocaleString("en-US")} RPM 紅線`,
+  donorVehicleId: vehicle.id,
+})) satisfies readonly (PartChoice<EngineSwapId> & { donorVehicleId: string })[];
 
 const FI_CHOICES: readonly PartChoice<ForcedInductionTier>[] = [
   { value: "stock", tag: "OEM", name: "原廠進氣／增壓", stat: "原廠設定" },
@@ -187,6 +200,7 @@ export function TuningWorkshopPanel({
   build,
   launchRpm,
   locked,
+  swapLocked = false,
   career,
   onChangeCareer,
   onGoTournament,
@@ -197,39 +211,40 @@ export function TuningWorkshopPanel({
   build: TuningBuild;
   launchRpm: number;
   locked: boolean;
+  swapLocked?: boolean;
   career?: CareerState;
   onChangeCareer?: (next: CareerState) => void;
   onGoTournament?: () => void;
-  onChangeBuild: (next: TuningBuild) => void;
+  onChangeBuild: (next: TuningBuild) => void | boolean;
 }) {
   const [tab, setTab] = useState<ShopTab>("power");
   const [shopNotice, setShopNotice] = useState<string | null>(null);
 
   function equipSlot<K extends keyof TuningBuild & PartSlot>(slot: K, value: NonNullable<TuningBuild[K]>) {
-    if (career && onChangeCareer) {
-      const res = purchaseOrEquipPart(career, baseVehicle.id, slot, String(value));
-      if (!res.ok) {
-        setShopNotice(`💰 賞金不足！還差 $${res.shortfall.toLocaleString("en-US")}（可去「🏆 錦標賽」賺賞金，或切頂部「🔓 自由沙盒」免金幣試裝）`);
-        return;
-      }
-      if (res.costPaid > 0) {
-        onChangeCareer(res.nextCareer);
-        setShopNotice(`✅ 已購入零件 (-$${res.costPaid.toLocaleString("en-US")}) 並安裝至 ${baseVehicle.name}！`);
-      } else {
-        setShopNotice(null);
-      }
+    const purchase = career && onChangeCareer ? purchaseOrEquipPart(career, baseVehicle.id, slot, String(value)) : null;
+    if (purchase && !purchase.ok) {
+      setShopNotice(`💰 賞金不足！還差 $${purchase.shortfall.toLocaleString("en-US")}（可去「🏆 錦標賽」賺賞金，或切頂部「🔓 自由沙盒」免金幣試裝）`);
+      return;
     }
-    onChangeBuild({ ...build, [slot]: value });
+    if (onChangeBuild({ ...build, [slot]: value }) === false) return;
+    if (purchase && purchase.costPaid > 0) {
+      onChangeCareer?.(purchase.nextCareer);
+      setShopNotice(`✅ 已購入零件 (-$${purchase.costPaid.toLocaleString("en-US")}) 並安裝至 ${baseVehicle.name}！`);
+    } else {
+      setShopNotice(null);
+    }
   }
   const baseRating = computePerformanceRating(baseVehicle, "none");
   const tunedRating = computePerformanceRating(tunedVehicle, build.nosTier);
   const topRatio = getOverallRatio(tunedVehicle, tunedVehicle.gears);
+  const topGearCutoff = tunedVehicle.physics.gearFuelCutRpm?.[tunedVehicle.gears] ?? tunedVehicle.physics.fuelCutRpm;
   const theoreticalTopKmh = topRatio > 0
-    ? Math.round(((tunedVehicle.physics.fuelCutRpm * Math.PI) / 30) * (tunedVehicle.physics.rollingRadiusM / topRatio) * 3.6)
+    ? Math.round(((topGearCutoff * Math.PI) / 30) * (tunedVehicle.physics.rollingRadiusM / topRatio) * 3.6)
     : 0;
   const nosBonusPs = nosShotPsFor(tunedVehicle, build.nosTier);
   const upgradedCount = countUpgradedParts(build);
   const isBike = !baseVehicle.kind;
+  const swapDonor = ENGINE_SWAP_OPTIONS.find((option) => option.id === build.engineSwapId);
 
   return (
     <div className="pcr-workshop-panel" role="region" aria-label="Pixel 改裝工坊與外觀調校廠">
@@ -242,7 +257,7 @@ export function TuningWorkshopPanel({
             <strong>🔧 PARTS SHOP 改裝調校廠{upgradedCount > 0 ? `（已改 ${upgradedCount} 項）` : ""}</strong>
             <span className="drag-race-sub">
               {Math.round(baseVehicle.physics.peakPowerPs)} → <strong>{Math.round(tunedVehicle.physics.peakPowerPs)} PS</strong>
-              {nosBonusPs > 0 ? ` (+${nosBonusPs} NOS)` : ""} · <strong>{tunedVehicle.physics.curbMassKg} kg</strong> · 齒比極速 {theoreticalTopKmh} km/h
+              {nosBonusPs > 0 ? ` (+${nosBonusPs} NOS)` : ""} · <strong>{tunedVehicle.physics.curbMassKg} kg</strong> · 最高檔理論斷油 {theoreticalTopKmh} km/h
               {baseRating.score !== tunedRating.score ? `（原廠 ${baseRating.tier} ${baseRating.score}）` : ""}
             </span>
           </div>
@@ -251,7 +266,7 @@ export function TuningWorkshopPanel({
           <button
             type="button"
             className="mode-button"
-            disabled={locked}
+            disabled={locked || (swapLocked && Boolean(build.engineSwapId))}
             onClick={() => onChangeBuild(STOCK_TUNING_BUILD)}
           >
             還原原廠
@@ -310,6 +325,35 @@ export function TuningWorkshopPanel({
 
       {tab === "power" && (
         <div className="shop-tab-body">
+          {canSwapEngine(baseVehicle) && (
+            <section className="engine-swap-panel" aria-label="引擎移植廠">
+              <PartRow
+                title="🔀 異種引擎移植"
+                slot="engineSwapId"
+                vehicleId={baseVehicle.id}
+                career={career}
+                current={build.engineSwapId ?? "stock"}
+                choices={[
+                  ORIGINAL_ENGINE,
+                  ...ENGINE_SWAP_CHOICES.filter((choice) => choice.donorVehicleId !== baseVehicle.id),
+                ]}
+                disabled={locked || swapLocked}
+                onSelect={(donor) => {
+                  if (donor === "stock") {
+                    if (onChangeBuild({ ...build, engineSwapId: undefined }) !== false) setShopNotice(null);
+                  } else {
+                    equipSlot("engineSwapId", donor);
+                  }
+                }}
+              />
+              <p className="drag-race-sub">
+                {swapDonor && <>已裝 {swapDonor.label} · 估算車重 {tunedVehicle.physics.curbMassKg} kg · 紅線 {tunedVehicle.physics.referenceRpm.toLocaleString("en-US")} RPM。{" "}</>}
+                保留原車底盤與變速箱，安裝空間與車重採模擬估算。
+                {swapDonor && <> <a href={swapDonor.vehicle.source} target="_blank" rel="noopener noreferrer">供體規格</a></>}
+              </p>
+              {swapLocked && <p className="drag-race-sub">停車熄火後可更換引擎。</p>}
+            </section>
+          )}
           <PartRow
             title="💻 ECU 行車電腦（轉速上限／供油點火／解限速）"
             slot="ecuTier"
@@ -399,59 +443,71 @@ export function TuningWorkshopPanel({
       )}
 
       {tab === "computer" && (
-        <fieldset className="pcr-sliders-grid" aria-label="齒比與電腦精細調校" disabled={locked}>
-          <label className="pcr-slider-row">
-            <span>
-              終傳齒比 <strong>{tunedVehicle.physics.finalDriveRatio.toFixed(2)}</strong>
-              （{build.finalDriveScale < 0.98 ? "疏齒重極速" : build.finalDriveScale > 1.02 ? "密齒重加速" : "原廠基準"} · 理論極速 {theoreticalTopKmh} km/h）
-            </span>
-            <input
-              type="range"
-              min={0.78}
-              max={1.28}
-              step={0.01}
-              value={build.finalDriveScale}
-              onChange={(e) => onChangeBuild({ ...build, finalDriveScale: e.currentTarget.valueAsNumber })}
-            />
-          </label>
-
-          {tunedVehicle.turbocharger ? (
+        <div className="shop-tab-body">
+          <fieldset className="pcr-sliders-grid" aria-label="齒比與電腦精細調校" disabled={locked}>
             <label className="pcr-slider-row">
               <span>
-                EVC 增壓壓力微調 <strong>{tunedVehicle.turbocharger.maxBoostBar.toFixed(2)} bar</strong>
-                （{(tunedVehicle.turbocharger.maxBoostBar * 14.5038).toFixed(1)} PSI）
+                終傳齒比 <strong>{tunedVehicle.physics.finalDriveRatio.toFixed(2)}</strong>
+                （{build.finalDriveScale < 0.98 ? "疏齒重極速" : build.finalDriveScale > 1.02 ? "密齒重加速" : "原廠基準"} · 理論斷油 {theoreticalTopKmh} km/h）
               </span>
               <input
                 type="range"
-                min={-0.30}
-                max={0.45}
-                step={0.05}
-                value={build.boostTrimBar}
-                onChange={(e) => onChangeBuild({ ...build, boostTrimBar: e.currentTarget.valueAsNumber })}
+                min={0.78}
+                max={1.28}
+                step={0.01}
+                value={build.finalDriveScale}
+                onChange={(e) => onChangeBuild({ ...build, finalDriveScale: e.currentTarget.valueAsNumber })}
               />
             </label>
-          ) : (
-            <p className="drag-race-sub">💡 先至「⚡ 動力引擎」加裝街道渦輪或 24K 金渦輪，即可解鎖 EVC 增壓值微調！</p>
-          )}
 
-          <label className="pcr-slider-row">
-            <span>
-              2-Step 彈射起步轉速 <strong>{launchRpm} RPM</strong>（開啟「🚀 彈射 LC」時鎖定之起跑轉速）
-            </span>
-            <input
-              type="range"
-              min={Math.max(2200, Math.round(tunedVehicle.physics.idleRpm * 1.8))}
-              max={Math.round(tunedVehicle.physics.referenceRpm * 0.92)}
-              step={100}
-              value={launchRpm}
-              onChange={(e) => onChangeBuild({ ...build, customLaunchRpm: e.currentTarget.valueAsNumber })}
-            />
-          </label>
-        </fieldset>
+            {tunedVehicle.turbocharger ? (
+              <label className="pcr-slider-row">
+                <span>
+                  EVC 增壓壓力微調 <strong>{tunedVehicle.turbocharger.maxBoostBar.toFixed(2)} bar</strong>
+                  （{(tunedVehicle.turbocharger.maxBoostBar * 14.5038).toFixed(1)} PSI）
+                </span>
+                <input
+                  type="range"
+                  min={-0.30}
+                  max={0.45}
+                  step={0.05}
+                  value={build.boostTrimBar}
+                  onChange={(e) => onChangeBuild({ ...build, boostTrimBar: e.currentTarget.valueAsNumber })}
+                />
+              </label>
+            ) : (
+              <p className="drag-race-sub">💡 先至「⚡ 動力引擎」加裝街道渦輪或 24K 金渦輪，即可解鎖 EVC 增壓值微調！</p>
+            )}
+
+            <label className="pcr-slider-row">
+              <span>
+                2-Step 彈射起步轉速 <strong>{launchRpm} RPM</strong>（開啟「🚀 彈射 LC」時鎖定之起跑轉速）
+              </span>
+              <input
+                type="range"
+                min={Math.max(2200, Math.round(tunedVehicle.physics.idleRpm * 1.8))}
+                max={Math.round(tunedVehicle.physics.referenceRpm * 0.92)}
+                step={100}
+                value={launchRpm}
+                onChange={(e) => onChangeBuild({ ...build, customLaunchRpm: e.currentTarget.valueAsNumber })}
+              />
+            </label>
+          </fieldset>
+          <GearTuningPanel
+            baseVehicle={baseVehicle}
+            tunedVehicle={tunedVehicle}
+            overrides={build.gearRatios}
+            locked={locked}
+            onChange={(gearRatios) => onChangeBuild({ ...build, gearRatios })}
+          />
+        </div>
       )}
 
       {tab === "visual" && (
         <div className="shop-tab-body">
+          <VehicleLiveryPanel livery={build.livery} disabled={locked} hasHeadlamps={baseVehicle.kind !== "formula1"}
+            career={career} onChangeCareer={onChangeCareer} onGoTournament={onGoTournament}
+            onChange={(livery) => onChangeBuild({ ...build, livery })} />
           <PartRow
             title="⏬ 避震器車身姿態（Stance 藏輪高度）"
             slot="stanceLevel"

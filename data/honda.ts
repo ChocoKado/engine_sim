@@ -12,6 +12,17 @@ const firebladeSp = defineMotorcycle({
 
 export const hondaVehicles = [
   defineMotorcycle({
+    id: "honda-rc211v", brand: "Honda", name: "RC211V V5 ’02", version: "2002 MotoGP・NV5A 年末版",
+    engine: "75.5° V5・不等間隔點火",
+    source: "https://global.honda/en/tech/motorsports/MotoGP/RC211V_part03/",
+    displacementCc: 990, boreMm: 73, strokeMm: 47.3, bankAngleDegrees: 75.5,
+    firingDegrees: [0, 75.5, 180, 360, 435.5], cylinderFiringDegrees: [435.5, 180, 75.5, 0, 360],
+    exhaustBanks: [1, 0, 0, 1, 0], curbMassKg: 150,
+    gearRatios: [2.64, 1.94, 1.60, 1.39, 1.23, 1.12], primaryRatio: 1.57, finalDriveRatio: 2.79,
+    peakTorqueNm: 117.4, peakTorqueRpm: 11500, peakPowerPs: 175500 / 735.49875, peakPowerRpm: 15000,
+    idleRpm: 1850, referenceRpm: 15000, fuelCutRpm: 15100, rollingRadiusM: 0.315, dragAreaM2: 0.36, exhaustFrequencyHz: 139,
+  }),
+  defineMotorcycle({
     id: "honda-cbr150r", brand: "Honda", name: "CBR150R", version: "印尼版", engine: "單缸",
     source: "https://asset.astra-honda.com/uploads/download/e-brochure-honda-cbr150r-1-23102024-070133.pdf",
     displacementCc: 149.16, boreMm: 57.3, strokeMm: 57.84, firingDegrees: singleFiring, curbMassKg: 137,

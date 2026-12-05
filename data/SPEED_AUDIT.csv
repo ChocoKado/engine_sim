@@ -10,6 +10,7 @@ yamaha-r6-gytr,motorcycle,Yamaha,YZF-R6 GYTR,2026 歐規・賽道,unknown,265.4,
 yamaha-r1m,motorcycle,Yamaha,YZF-R1M,2023 日規道路版,unknown,299.3,299.3,6,12907,,unknown,unknown,,,https://www.yamaha-motor.co.jp/mc/lineup/pdf/Catalog_yzf-r1_2023.pdf
 yamaha-r1-race,motorcycle,Yamaha,YZF-R1 RACE,2025 歐規・賽道,unknown,300.4,300.4,6,13197,,unknown,unknown,,,https://www.yamaha-motor.eu/gb/en/motorcycles/supersport/pdp/r1-race/
 yamaha-r1-gytr,motorcycle,Yamaha,YZF-R1 GYTR,2026 歐規・賽道,unknown,300.4,300.4,6,13197,,unknown,unknown,,,https://www.yamaha-motor.eu/is/en/motorcycles/supersport/pdp/r1-gytr/
+yamaha-r7-ow02,motorcycle,Yamaha,YZF-R7 OW-02 ’99,1999 歐規道路版・5FL,unknown,250.0,250.0,6,12010,,unknown,unknown,,,https://global.yamaha-motor.com/showroom/cp/collection/yzf-r7_ow02/
 yamaha-r125,motorcycle,Yamaha,YZF-R125,2026 歐規,unknown,128.3,128.3,6,10181,,unknown,unknown,,,https://www.yamaha-motor.eu/gb/en/motorcycles/supersport/pdp/r125/
 yamaha-r25,motorcycle,Yamaha,YZF-R25,2026 日規,unknown,171.8,171.8,6,12809,,unknown,unknown,,,https://www.yamaha-motor.co.jp/mc/spec-data/secret/yzf-r25-2026.html
 yamaha-r1-1998,motorcycle,Yamaha,YZF-R1 ’98,1998 歐規・初代,unknown,276.1,276.1,6,11232,,unknown,unknown,,,https://global.yamaha-motor.com/jp/showroom/cp/collection/yzf-r1/
@@ -69,6 +70,7 @@ suzuki-hayabusa,motorcycle,Suzuki,Hayabusa,2026 日規・第三代,299,298.6,298
 suzuki-gsxr750-1985,motorcycle,Suzuki,GSX-R750 ’85,1985 日規・初代,unknown,219.5,219.5,6,9608,,unknown,unknown,,,https://www.suzuki.co.jp/suzuki_digital_library/2_moto/sports_081.html
 suzuki-gsxr1000-k5,motorcycle,Suzuki,GSX-R1000 ’05,2005 歐規・K5,unknown,298.5,298.5,6,12204,,unknown,unknown,,,https://www.suzuki.co.jp/suzuki_digital_library/
 suzuki-gsxr750-srad,motorcycle,Suzuki,GSX-R750 ’96,1996 歐規・SRAD,unknown,267.8,267.8,6,13006,,268,cross-market test,1996 Euro 128 PS SRAD road test,https://www.globalsuzuki.com/motorcycle/smgs/digital-archive/2_bike/ss_017.html,https://www.globalsuzuki.com/motorcycle/smgs/digital-archive/2_bike/ss_017.html
+honda-rc211v,motorcycle,Honda,RC211V V5 ’02,2002 MotoGP・NV5A 年末版,unknown,325.7,320.8,6,13254,,320,manufacturer historical estimate,2002 NV5A approximate top speed (event and gearing unspecified),https://global.honda/en/tech/motorsports/MotoGP/RC211V_part04/,https://global.honda/en/tech/motorsports/MotoGP/RC211V_part03/
 honda-cbr150r,motorcycle,Honda,CBR150R,印尼版,unknown,130.6,130.6,6,10563,,unknown,unknown,,,https://asset.astra-honda.com/uploads/download/e-brochure-honda-cbr150r-1-23102024-070133.pdf
 honda-cbr250rr,motorcycle,Honda,CBR250RR,日規 MC51,unknown,184.0,184.0,6,13873,,unknown,unknown,,,https://www.honda.co.jp/CBR250RR/
 honda-cbr400r,motorcycle,Honda,CBR400R,2026 日規・雙缸,unknown,182.6,182.6,6,10047,,unknown,unknown,,,https://www.honda.co.jp/content/dam/site/www/CBR400R/cq_img/pdf/CBR400R_spec_2026.pdf
@@ -97,6 +99,9 @@ toyota-gr-supra,car,Toyota,GR Supra,2025 北美 3.0・6MT,249,248.7,248.7,6,5869
 nissan-z,car,Nissan,Z,2024 澳規・6MT,unknown,285.7,285.7,6,6470,,unknown,unknown,,,https://www.nissan.com.au/content/dam/Nissan/AU/Files/Brochures/Models/Specsheet/Nissan_Z_Key-Visual_Collateral_SpecSheet_eSpec_v2.pdf
 ford-mustang-gt,car,Ford,Mustang GT,2025 美規 Fastback・6MT,249,248.7,248.7,4,6970,297.6,249,same-generation test,2024 6MT at 155 mph governor,https://www.caranddriver.com/reviews/a44892132/2024-ford-mustang-gt-test/,https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2025/specs/2025_Mustang_Technical_Specs.pdf
 mazda-rx8,car,Mazda,RX-8,2009 美規・6MT,unknown,235.7,235.7,6,7300,,unknown,unknown,,,https://news.mazdausa.com/download/2009-RX-8-Spec.pdf
+toyota-ae86-itb,car,Toyota,Sprinter Trueno AE86 四喉,1983 日規車體・四喉高轉改裝示意,unknown,233.3,231.3,5,7971,,unknown,unknown,,,https://global.toyota/en/detail/7739043
+mitsubishi-lancer-evo-vi-tme,car,Mitsubishi,Lancer Evo VI TME,2000 日規 GSR・CP9A・5MT,unknown,250.8,250.8,5,7468,,unknown,unknown,,,https://www.nengun.com/oem/mitsubishi/lancer-evolution-vi-cp9a/lancer-evolution-vi-tommi-makinen-edition-december-1999-brochure
+mazda-rx7-fc3s,car,Mazda,Savanna RX-7 FC3S,1985 日規前期・13B Turbo・5MT,unknown,231.0,231.0,5,6472,,unknown,unknown,,,https://www2.mazda.com/en/stories/craftmanship/greatcar/p15.html
 nissan-skyline-gtr-r34,car,Nissan,Skyline GT-R R34,2000 日規 V·spec II・6MT,unknown,255.5,255.5,6,5990,,unknown,unknown,,,https://global.nissannews.com/en/releases/skyline-and-skyline-gt-r-undergo-minor-model-change
 mazda-rx7-spirit-r,car,Mazda,RX-7 Spirit R,2002 日規 Type A・5MT,unknown,271.4,271.4,5,7710,,unknown,unknown,,,https://newsroom.mazda.com/en/publicity/release/2002/200203/0325e.html
 honda-nsx-na2,car,Honda,NSX NA2,1997 日規 NSX 3.2・6MT,unknown,273.7,273.7,6,6910,,unknown,unknown,,,https://www.honda.co.jp/factbook/auto/NSX/19970206/ns97-011.html

@@ -26,6 +26,7 @@ export interface MotorcycleSpec {
   readonly firingDegrees: readonly number[];
   readonly cylinderFiringDegrees?: readonly number[];
   readonly bankAngleDegrees?: number;
+  readonly exhaustBanks?: Vehicle["audio"]["exhaustBanks"];
   readonly hasVva?: boolean;
   readonly twoStroke?: Vehicle["twoStroke"];
   readonly transmissionType?: Vehicle["transmissionType"];
@@ -83,6 +84,7 @@ export function defineMotorcycle(spec: MotorcycleSpec): Vehicle {
     },
     audio: {
       firingAnglesRad: spec.firingDegrees.map(radians),
+      ...(spec.exhaustBanks ? { exhaustBanks: spec.exhaustBanks } : {}),
       exhaustFrequencyHz: spec.exhaustFrequencyHz,
       pulseDecayMs: 5.8 + 5 * body + (cylinders < 3 ? 2.5 : 0),
       exhaustReflectionMs: 520 / spec.exhaustFrequencyHz,

@@ -1,5 +1,6 @@
 import type { Vehicle } from "../data/vehicles.ts";
 import type { TuningBuild } from "./vehicle-builds.ts";
+import { LOWER_PAINT_COLORS, normalizeVehicleLivery, STRIPE_COLORS, UNDERGLOW_COLORS } from "./vehicle-livery.ts";
 
 export type PixelArchetype =
   | "modernBike"
@@ -36,6 +37,13 @@ export interface PixelVehicleSpec {
   readonly isOpenTop: boolean;
   readonly lengthPx: number;
   readonly wheelRadiusPx: number;
+  readonly lowerPaintHex?: string;
+  readonly stripeHex?: string;
+  readonly raceNumber?: number;
+  readonly yellowHeadlights: boolean;
+  readonly underglowHex?: string;
+  readonly hasRainbowTailpipe: boolean;
+  readonly hasGoldManifold: boolean;
 }
 
 const CLASSIC_90S_BIKE_IDS = new Set([
@@ -196,12 +204,14 @@ export function resolvePixelVehicleSpec(vehicle: Vehicle, build?: TuningBuild): 
   const body = customBody ?? basePaint.body;
 
   const rimStyle = build?.rimStyle ?? "stock";
-  const rimHex = rimStyle === "te37Bronze" ? "#b45309"
+  const livery = normalizeVehicleLivery(build?.livery);
+  const hasPrismWheels = livery?.collectibles?.includes("prism-wheels") ?? false;
+  const rimHex = hasPrismWheels ? "#c084fc" : rimStyle === "te37Bronze" ? "#b45309"
     : rimStyle === "bbsGold" ? "#eab308"
     : rimStyle === "dragDish" ? "#94a3b8"
     : rimStyle === "stealthBlack" ? "#334155"
     : basePaint.rim;
-  const rimLipHex = rimStyle === "dragDish" || rimStyle === "bbsGold" ? "#f8fafc" : rimHex;
+  const rimLipHex = hasPrismWheels ? "#67e8f9" : rimStyle === "dragDish" || rimStyle === "bbsGold" ? "#f8fafc" : rimHex;
 
   const stance = build?.stanceLevel ?? "stock";
   const rideDropPx = isBike
@@ -245,5 +255,12 @@ export function resolvePixelVehicleSpec(vehicle: Vehicle, build?: TuningBuild): 
     isOpenTop: vehicle.id === "porsche-carrera-gt",
     lengthPx: isBike ? 56 : archetype === "formula1" || archetype === "enduranceProto" ? 96 : 88,
     wheelRadiusPx: isBike ? 9 : archetype === "formula1" ? 10 : 9,
+    lowerPaintHex: livery?.lowerPaint ? LOWER_PAINT_COLORS[livery.lowerPaint].hex : undefined,
+    stripeHex: livery?.stripe ? STRIPE_COLORS[livery.stripe].hex : undefined,
+    raceNumber: livery?.raceNumber,
+    yellowHeadlights: livery?.yellowHeadlights === true && vehicle.kind !== "formula1",
+    underglowHex: livery?.underglow ? UNDERGLOW_COLORS[livery.underglow].hex : undefined,
+    hasRainbowTailpipe: livery?.collectibles?.includes("rainbow-titanium") ?? false,
+    hasGoldManifold: livery?.collectibles?.includes("gold-manifold") ?? false,
   };
 }

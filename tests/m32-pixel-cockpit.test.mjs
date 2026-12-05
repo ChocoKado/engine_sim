@@ -14,7 +14,7 @@ test("M32 removes Three.js dependency and maps all terrestrial vehicles to crisp
   assert.equal(pkg.devDependencies?.["@types/three"], undefined, "@types/three devDependency removed");
 
   const allTerrestrial = [...vehicles, ...cars, ...formulaOneCars, ...enduranceCars];
-  assert.equal(allTerrestrial.length, 139);
+  assert.equal(allTerrestrial.length, 144);
 
   const seenArchetypes = new Set();
   for (const v of allTerrestrial) {

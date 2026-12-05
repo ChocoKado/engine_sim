@@ -2,6 +2,8 @@ import type { Vehicle } from "../data/vehicles.ts";
 import { ALL_TERRESTRIAL_OPPONENTS } from "./drag-race.ts";
 import { computePerformanceRating } from "./vehicle-builds.ts";
 import type { PerformanceClass, TuningBuild } from "./vehicle-builds.ts";
+import { BOSS_COLLECTIBLES, isBossCollectible } from "./vehicle-livery.ts";
+import type { BossCollectibleId } from "./vehicle-livery.ts";
 
 export type GameEconomyMode = "career" | "sandbox";
 export type TournamentRound = 0 | 1 | 2; // 0: Quarterfinal (八強), 1: Semifinal (四強), 2: Final Boss (決賽)
@@ -25,6 +27,10 @@ export interface CareerState {
   readonly wonCupIds: readonly string[];
   /** Keys formatted as `${vehicleId}:${slot}:${optionValue}` */
   readonly ownedPartKeys: readonly string[];
+  readonly bossCrates?: readonly string[];
+  readonly openedBossCrates?: readonly string[];
+  readonly bossCollectibles?: readonly BossCollectibleId[];
+  readonly tournamentSettlements?: readonly string[];
 }
 
 export const CAREER_STORAGE_KEY = "engine_sim.career.v1";
@@ -123,6 +129,7 @@ export const TOURNAMENT_CUPS: readonly TournamentCup[] = [
 ] as const;
 
 export type PartSlot =
+  | "engineSwapId"
   | "ecuTier"
   | "forcedInductionTier"
   | "intakeExhaustTier"
@@ -137,6 +144,7 @@ export type PartSlot =
   | "wingStyle";
 
 const SLOT_PRICE_TABLE: Readonly<Record<PartSlot, Readonly<Record<string, number>>>> = {
+  engineSwapId: { "2jz": 12500, rb26: 14600, "13b": 11800, "lfa-v10": 26000, h2r: 22500 },
   ecuTier: { stock: 0, typeR: 1800, vxFlux: 5800, motecM1: 16500 },
   forcedInductionTier: { stock: 0, streetBoost: 3200, goldTurbo: 11800, diamondTurbo: 26000 },
   intakeExhaustTier: { stock: 0, sport: 1400, titanium: 4600 },
@@ -249,23 +257,33 @@ export function applyTournamentRoundResult(
   round: TournamentRound,
   won: boolean,
   reactionTimeS: number | null,
+  settlementId?: string,
 ): {
   nextCareer: CareerState;
   nextRound: TournamentRound;
   cupCompleted: boolean;
   cashEarned: number;
+  crateEarned: boolean;
 } {
+  if (settlementId && career.tournamentSettlements?.includes(settlementId)) {
+    return { nextCareer: career, nextRound: round, cupCompleted: false, cashEarned: 0, crateEarned: false };
+  }
+  const settledCareer = settlementId ? {
+    ...career,
+    tournamentSettlements: [...(career.tournamentSettlements ?? []).slice(-63), settlementId],
+  } : career;
   if (!won) {
     const consolation = 300;
     return {
       nextCareer: {
-        ...career,
+        ...settledCareer,
         cash: career.cash + consolation,
         totalRaces: career.totalRaces + 1,
       },
       nextRound: 0,
       cupCompleted: false,
       cashEarned: consolation,
+      crateEarned: false,
     };
   }
 
@@ -277,24 +295,62 @@ export function applyTournamentRoundResult(
   const wonCupIds = isFinal && !career.wonCupIds.includes(cup.id)
     ? [...career.wonCupIds, cup.id]
     : career.wonCupIds;
+  const crateEarned = isFinal && career.mode === "career"
+    && !career.bossCrates?.includes(cup.id) && !career.openedBossCrates?.includes(cup.id);
 
   return {
     nextCareer: {
-      ...career,
+      ...settledCareer,
       cash: career.cash + totalEarned,
       wins: career.wins + 1,
       totalRaces: career.totalRaces + 1,
       wonCupIds,
+      ...(crateEarned && { bossCrates: [...(career.bossCrates ?? []), cup.id] }),
     },
     nextRound: isFinal ? 0 : ((round + 1) as TournamentRound),
     cupCompleted: isFinal,
     cashEarned: totalEarned,
+    crateEarned,
   };
+}
+
+const COLLECTIBLE_IDS = Object.keys(BOSS_COLLECTIBLES) as BossCollectibleId[];
+
+export function openBossCrate(career: CareerState, cupId: string, roll = Math.random()): {
+  nextCareer: CareerState;
+  collectible: BossCollectibleId | null;
+  bonusCash: number;
+} | null {
+  if (!career.bossCrates?.includes(cupId) || career.openedBossCrates?.includes(cupId)
+    || !TOURNAMENT_CUPS.some((cup) => cup.id === cupId)) return null;
+
+  const owned = career.bossCollectibles ?? [];
+  const available = COLLECTIBLE_IDS.filter((id) => !owned.includes(id));
+  const draw = Number.isFinite(roll) ? Math.max(0, Math.min(0.999999, roll)) : 0;
+  const collectible = available[Math.floor(draw * available.length)] ?? null;
+  const bonusCash = collectible ? 0 : 1500;
+  return {
+    nextCareer: {
+      ...career,
+      cash: career.cash + bonusCash,
+      bossCrates: career.bossCrates.filter((id) => id !== cupId),
+      openedBossCrates: [...(career.openedBossCrates ?? []), cupId],
+      bossCollectibles: collectible ? [...owned, collectible] : owned,
+    },
+    collectible,
+    bonusCash,
+  };
+}
+
+function sanitizeCrateCups(ids: unknown): string[] {
+  if (!Array.isArray(ids)) return [];
+  return TOURNAMENT_CUPS.filter((cup) => ids.includes(cup.id)).map((cup) => cup.id);
 }
 
 export function sanitizeCareerState(raw: unknown): CareerState {
   if (!raw || typeof raw !== "object") return INITIAL_CAREER_STATE;
   const obj = raw as Partial<CareerState>;
+  const openedBossCrates = sanitizeCrateCups(obj.openedBossCrates);
   return {
     mode: obj.mode === "sandbox" ? "sandbox" : "career",
     cash: typeof obj.cash === "number" && Number.isFinite(obj.cash) ? Math.max(0, Math.round(obj.cash)) : STARTER_CASH,
@@ -302,6 +358,11 @@ export function sanitizeCareerState(raw: unknown): CareerState {
     totalRaces: typeof obj.totalRaces === "number" && Number.isFinite(obj.totalRaces) ? Math.max(0, Math.round(obj.totalRaces)) : 0,
     wonCupIds: Array.isArray(obj.wonCupIds) ? obj.wonCupIds.filter((x): x is string => typeof x === "string") : [],
     ownedPartKeys: Array.isArray(obj.ownedPartKeys) ? obj.ownedPartKeys.filter((x): x is string => typeof x === "string") : [],
+    bossCrates: sanitizeCrateCups(obj.bossCrates).filter((id) => !openedBossCrates.includes(id)),
+    openedBossCrates,
+    bossCollectibles: Array.isArray(obj.bossCollectibles) ? [...new Set(obj.bossCollectibles.filter(isBossCollectible))] : [],
+    tournamentSettlements: Array.isArray(obj.tournamentSettlements)
+      ? [...new Set(obj.tournamentSettlements.filter((id) => typeof id === "string" && id.length <= 125))].slice(-64) : [],
   };
 }
 

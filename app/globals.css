@@ -1856,6 +1856,78 @@ fieldset, label, select, input, button {
   min-width: 0;
 }
 
+.engine-swap-panel,
+.gear-tuning {
+  display: grid;
+  gap: .55rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: .6rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: var(--surface);
+}
+
+.engine-swap-panel p { margin: 0; }
+.engine-swap-panel a { color: var(--accent-cyan); }
+
+.gear-tuning-heading,
+.gear-tuning-label,
+.gear-plot figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .28rem .55rem;
+}
+
+.gear-tuning-heading .gear-reset,
+.gear-tuning-label .gear-reset {
+  min-block-size: 2.75rem;
+  padding-inline: .5rem;
+  font-size: .72rem;
+}
+
+.gear-plot {
+  min-inline-size: 0;
+  margin: 0;
+  padding: .5rem;
+  border-radius: .4rem;
+  background: var(--surface-elev);
+}
+
+.gear-plot figcaption { font-size: .76rem; font-weight: 750; }
+.gear-plot figcaption span { color: var(--muted); font-size: .71rem; }
+.gear-plot svg { display: block; width: 100%; margin-block-start: .35rem; }
+.gear-plot text { fill: var(--muted); font: 700 15px var(--mono); }
+.gear-plot-grid { stroke: var(--line); vector-effect: non-scaling-stroke; }
+.gear-plot-pull { stroke: var(--accent-cyan); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.gear-plot-shift { stroke: var(--accent); stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
+
+.gear-tuning-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: .45rem .75rem;
+}
+
+.gear-tuning-row {
+  display: grid;
+  align-content: start;
+  min-inline-size: 0;
+  padding-block-start: .45rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.gear-tuning-label { min-block-size: 2.75rem; font-size: .82rem; }
+.gear-tuning-label strong { color: var(--accent); font-family: var(--mono); }
+.gear-tuning-row p { margin: 0; color: var(--muted); font-size: .72rem; }
+.gear-tuning-row input {
+  width: 100%;
+  min-block-size: 2.75rem;
+  margin: 0;
+  accent-color: var(--accent-cyan);
+}
+
 .shop-part-group {
   display: grid;
   gap: .32rem;
@@ -2444,4 +2516,25 @@ fieldset, label, select, input, button {
 .bracket-node.cleared {
   border-color: rgba(16, 185, 129, .5);
   background: rgba(16, 185, 129, .14);
+}
+.drag-preparation {
+  display: grid;
+  gap: .45rem;
+  margin-block: .55rem;
+}
+
+.drag-preparation meter, .ghost-exchange textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.drag-preparation [data-tire-zone="甜蜜區"] { color: #72ef9a; }
+.ghost-exchange textarea {
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  padding: .5rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
 }

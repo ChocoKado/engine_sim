@@ -5,6 +5,7 @@ import type { Vehicle } from "../data/vehicles";
 import type { SpatialAudioFrame } from "../hooks/useEngineAudio";
 import type { AcousticEnvironment } from "../lib/acoustic-ir";
 import { opponentElapsedSeconds, sampleOpponentAtTime, simulateOpponentDragRun } from "../lib/drag-race";
+import type { OpponentDragRun } from "../lib/drag-race";
 import { advanceFlybyPosition } from "../lib/flyby";
 import { resolvePixelVehicleSpec } from "../lib/pixel-art";
 import type { PixelVehicleSpec } from "../lib/pixel-art";
@@ -86,6 +87,37 @@ function drawPixelWheel(
   }
 }
 
+const RACE_DIGITS = [
+  "111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001",
+  "111100111001111", "111100111101111", "111001010010010", "111101111101111", "111101111001111",
+] as const;
+
+function drawRaceNumber(ctx: CanvasRenderingContext2D, number: number, x: number, y: number) {
+  const digits = String(number);
+  pxRect(ctx, x - 1, y - 1, digits.length * 4 + 1, 7, "#f8fafc");
+  for (let index = 0; index < digits.length; index += 1) {
+    const glyph = RACE_DIGITS[Number(digits[index])];
+    for (let cell = 0; cell < glyph.length; cell += 1) {
+      if (glyph[cell] === "1") pxRect(ctx, x + index * 4 + cell % 3, y + Math.floor(cell / 3), 1, 1, "#0f172a");
+    }
+  }
+}
+
+function drawRainbowTip(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  pxRect(ctx, x, y, 7, 3, "#38bdf8");
+  pxRect(ctx, x, y, 2, 3, "#a855f7");
+  pxRect(ctx, x + 4, y, 2, 3, "#facc15");
+  pxRect(ctx, x, y + 1, 1, 1, "#1e1735");
+}
+
+function drawGoldIntake(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  pxRect(ctx, x - 1, y - 1, 11, 5, "#301b13");
+  pxRect(ctx, x, y, 9, 1, "#fef08a");
+  for (let index = 0; index < 3; index += 1) {
+    pxRect(ctx, x + index * 3, y + 1, 2, 2, "#d89e19");
+  }
+}
+
 function drawPixelVehicle(
   ctx: CanvasRenderingContext2D,
   spec: PixelVehicleSpec,
@@ -111,6 +143,11 @@ function drawPixelVehicle(
 
   // Ground drop shadow
   pxRect(ctx, -11, -1, wheelbase + 22, 2, "rgba(4, 7, 14, 0.72)");
+  if (spec.underglowHex) {
+    pxRect(ctx, 2, -2, wheelbase - 4, 8, `${spec.underglowHex}28`);
+    pxRect(ctx, 7, -1, wheelbase - 14, 5, `${spec.underglowHex}68`);
+    pxRect(ctx, 12, 0, wheelbase - 24, 2, `${spec.underglowHex}ad`);
+  }
 
   if (Math.abs(pitchDeg) > 0.15) {
     ctx.rotate((-pitchDeg * Math.PI) / 180);
@@ -140,16 +177,18 @@ function drawPixelVehicle(
     pxRect(ctx, 14, -5, 14, 2, "#d97706");
     // Muffler canister (burnt-blue titanium when titanium exhaust equipped!)
     pxRect(ctx, -9, -11, 13, 3, spec.hasTitaniumTip ? "#38bdf8" : "#cbd5e1");
-    if (spec.hasTitaniumTip) pxRect(ctx, -9, -11, 4, 3, "#a855f7");
+    if (spec.hasRainbowTailpipe) drawRainbowTip(ctx, -9, -11);
+    else if (spec.hasTitaniumTip) pxRect(ctx, -9, -11, 4, 3, "#a855f7");
     pxRect(ctx, -10, -11, 2, 3, "#0f172a");
 
     pxRect(ctx, 21, -r - 13, 21, 10, "#090d16");
     pxRect(ctx, 22, -r - 12, 19, 8, spec.bodyHex);
     pxRect(ctx, 24, -r - 12, 15, 2, spec.highlightHex);
-    pxRect(ctx, 23, -r - 6, 14, 2, spec.accentHex);
+    pxRect(ctx, 23, -r - 6, 14, 2, spec.lowerPaintHex ?? spec.accentHex);
+    if (spec.stripeHex) pxRect(ctx, 23, -r - 9, 17, 1, spec.stripeHex);
     pxRect(ctx, 37, -r - 16, 9, 6, spec.bodyHex);
     pxRect(ctx, 35, -r - 19, 7, 3, "#7dd3fc");
-    pxRect(ctx, 45, -r - 13, 2, 3, isClassic ? "#fde047" : "#f0f9ff");
+    pxRect(ctx, 45, -r - 13, 2, 3, spec.yellowHeadlights ? "#fbbf24" : isClassic ? "#fde047" : "#f0f9ff");
     pxRect(ctx, 14, -r - 16, 12, 5, spec.bodyHex);
     pxRect(ctx, 15, -r - 16, 9, 1, spec.highlightHex);
     pxRect(ctx, 5, -r - 13, 10, 3, "#111827");
@@ -161,13 +200,19 @@ function drawPixelVehicle(
     pxRect(ctx, 25, -r - 25, 8, 7, spec.bodyHex);
     pxRect(ctx, 30, -r - 23, 3, 3, "#38bdf8");
     pxRect(ctx, 10, -r - 14, 5, 7, "#0f172a");
+    if (spec.raceNumber !== undefined) drawRaceNumber(ctx, spec.raceNumber, 29, -r - 12);
+    if (spec.hasGoldManifold) drawGoldIntake(ctx, 15, -r - 3);
   } else if (spec.archetype === "formula1") {
     tailTipX = -18;
     exhaustY = -10 + drop;
     pxRect(ctx, -15, -5, wheelbase + 32, 3, "#0b0f17");
     pxRect(ctx, -12, -13, wheelbase + 22, 8, spec.bodyHex);
     pxRect(ctx, 6, -14, 30, 3, spec.highlightHex);
-    pxRect(ctx, 10, -10, 24, 3, spec.accentHex);
+    pxRect(ctx, 10, -10, 24, 3, spec.lowerPaintHex ?? spec.accentHex);
+    if (spec.stripeHex) {
+      pxRect(ctx, -12, -13, 20, 1, spec.stripeHex);
+      pxRect(ctx, 32, -13, wheelbase - 24, 1, spec.stripeHex);
+    }
     pxRect(ctx, 8, -21, 16, 8, spec.bodyHex);
     pxRect(ctx, -8, -19, 17, 5, spec.shadeHex);
     pxRect(ctx, 25, -18, 6, 5, "#facc15");
@@ -179,6 +224,9 @@ function drawPixelVehicle(
     pxRect(ctx, -18, -24, 10, 3, spec.bodyHex);
     pxRect(ctx, wheelbase + 9, -7, 11, 3, spec.accentHex);
     pxRect(ctx, -17, -9, 2, 3, wetBlink ? "#ff1e2e" : "#7f1d1d");
+    if (spec.raceNumber !== undefined) drawRaceNumber(ctx, spec.raceNumber, 34, -12);
+    if (spec.hasGoldManifold) drawGoldIntake(ctx, -5, -16);
+    if (spec.hasRainbowTailpipe) drawRainbowTip(ctx, -19, -11);
   } else {
     const isProto = spec.archetype === "enduranceProto";
     const isWedge = spec.archetype === "wedgeHyper";
@@ -202,12 +250,18 @@ function drawPixelVehicle(
 
     pxRect(ctx, bodyLeft, beltY, bodyW, bodyH, spec.bodyHex);
     pxRect(ctx, bodyLeft + 2, beltY, bodyW - 5, 2, spec.highlightHex);
-    pxRect(ctx, bodyLeft, sillY - 3, bodyW, 3, spec.shadeHex);
+    pxRect(ctx, bodyLeft, sillY - (spec.lowerPaintHex ? 5 : 3), bodyW, spec.lowerPaintHex ? 5 : 3,
+      spec.lowerPaintHex ?? spec.shadeHex);
     pxRect(ctx, bodyLeft + bodyW - 4, beltY, 4, 3, "#070a12");
     pxRect(ctx, bodyLeft + bodyW - 3, beltY + 2, 3, bodyH - 3, spec.bodyHex);
 
     if (isProto || isMuscle) {
       pxRect(ctx, bodyLeft + 8, beltY + 4, bodyW - 18, 3, spec.accentHex);
+    }
+    if (spec.stripeHex) {
+      pxRect(ctx, bodyLeft + 2, beltY - 1, 16, 2, spec.stripeHex);
+      pxRect(ctx, 44, beltY - 1, bodyW + bodyLeft - 48, 2, spec.stripeHex);
+      pxRect(ctx, 10, beltY + 2, wheelbase - 20, 1, spec.stripeHex);
     }
 
     if (!spec.isOpenTop) {
@@ -229,6 +283,10 @@ function drawPixelVehicle(
           pxRect(ctx, rx + rw - 6 - row, roofY + row, 2, 1, "#7dd3fc");
           if (!isProto) pxRect(ctx, rx + Math.floor(rw * 0.48), roofY + row, 2, 1, "#0b0f19");
         }
+      }
+      if (spec.stripeHex) {
+        const roofInset = isPorsche || isWedge ? 11 : 7;
+        pxRect(ctx, cabinLeft + roofInset + 1, roofY, cabinW - roofInset - 11, 1, spec.stripeHex);
       }
     } else {
       for (let row = 0; row < 6; row += 1) {
@@ -263,7 +321,7 @@ function drawPixelVehicle(
       pxRect(ctx, bodyLeft - 2, beltY - 4, 3, 1, spec.highlightHex);
     }
 
-    pxRect(ctx, bodyLeft + bodyW - 3, beltY + 3, 3, 3, isMuscle ? "#fde047" : "#e0f2fe");
+    pxRect(ctx, bodyLeft + bodyW - 3, beltY + 3, 3, 3, spec.yellowHeadlights ? "#fbbf24" : isMuscle ? "#fde047" : "#e0f2fe");
     if (isGtr) {
       pxRect(ctx, bodyLeft, beltY + 2, 2, 3, "#ff1e2e");
       pxRect(ctx, bodyLeft + 3, beltY + 2, 2, 3, "#ff1e2e");
@@ -287,7 +345,11 @@ function drawPixelVehicle(
       }
     }
     // Exhaust tip (burnt-blue titanium cannon vs chrome tip!)
-    if (spec.hasTitaniumTip) {
+    if (spec.raceNumber !== undefined) drawRaceNumber(ctx, spec.raceNumber, 24, beltY + 3);
+    if (spec.hasGoldManifold) drawGoldIntake(ctx, isProto || isWedge || isPorsche ? 12 : 36, beltY - 4);
+    if (spec.hasRainbowTailpipe) {
+      drawRainbowTip(ctx, bodyLeft - 5, -7);
+    } else if (spec.hasTitaniumTip) {
       pxRect(ctx, bodyLeft - 4, -7, 5, 3, "#38bdf8");
       pxRect(ctx, bodyLeft - 4, -7, 2, 3, "#a855f7");
     } else {
@@ -318,6 +380,8 @@ export function PixelStage({
   tuningBuild,
   sceneMode = "race",
   opponentVehicle = null,
+  opponentBuild,
+  opponentRun: recordedOpponentRun,
   opponentStartMs,
   acousticEnvironment = "open",
   readState,
@@ -328,6 +392,8 @@ export function PixelStage({
   tuningBuild?: TuningBuild;
   sceneMode?: PixelSceneMode;
   opponentVehicle?: Vehicle | null;
+  opponentBuild?: TuningBuild;
+  opponentRun?: OpponentDragRun;
   opponentStartMs?: number | null;
   acousticEnvironment?: AcousticEnvironment;
   readState: () => SimulationState;
@@ -339,12 +405,12 @@ export function PixelStage({
 
   const playerSpec = useMemo(() => resolvePixelVehicleSpec(vehicle, tuningBuild), [vehicle, tuningBuild]);
   const opponentSpec = useMemo(
-    () => (opponentVehicle ? resolvePixelVehicleSpec(opponentVehicle) : null),
-    [opponentVehicle],
+    () => (opponentVehicle ? resolvePixelVehicleSpec(opponentVehicle, opponentBuild) : null),
+    [opponentBuild, opponentVehicle],
   );
   const opponentRun = useMemo(
-    () => (opponentVehicle ? simulateOpponentDragRun(opponentVehicle) : null),
-    [opponentVehicle],
+    () => recordedOpponentRun ?? (opponentVehicle ? simulateOpponentDragRun(opponentVehicle) : null),
+    [opponentVehicle, recordedOpponentRun],
   );
 
   useEffect(() => {
@@ -607,7 +673,7 @@ export function PixelStage({
 
       if (mode === "race" && oSpec && oRun && !isFlyby) {
         const userDistM = state.perfTimer.quarterMileSeconds !== null ? 400 : state.perfTimer.distanceM;
-        const oppElapsed = opponentElapsedSeconds(state.perfTimer, oppStart, nowMs);
+        const oppElapsed = opponentElapsedSeconds(state.perfTimer, oppStart, nowMs, oRun.reactionTimeSeconds);
         const oppSample = sampleOpponentAtTime(oRun, oppElapsed);
         oppWheelRad = (oppWheelRad + (oppSample.speedKmh / 3.6 / 0.33) * dt) % (Math.PI * 2);
         const leadPx = Math.max(-95, Math.min(135, (oppSample.distanceM - userDistM) * 2.6));
@@ -652,8 +718,23 @@ export function PixelStage({
       const slipEmit = inGarage ? 0 : (state.burnoutActive ? 1 : state.tireSlipRatio > 0.15 ? 0.75 : 0);
       const wetEmit = mode === "race" && state.wetSurface && speedMps > 6 ? 0.65 : 0;
       const emit = Math.max(twoStrokeEmit, slipEmit, wetEmit);
+      const failureSmoke = state.engineFailureSmoke ?? 0;
       smokeAccum += dt;
-      if (emit > 0.1 && smokeAccum >= (state.burnoutActive ? 0.025 : 0.05) && particles.length < 42) {
+      if (failureSmoke > 0.06 && smokeAccum >= 0.035 + (1 - failureSmoke) * 0.1 && particles.length < 42) {
+        smokeAccum = 0;
+        const midOrRearEngine = pSpec.archetype === "wedgeHyper" || pSpec.archetype === "porscheFastback"
+          || pSpec.archetype === "enduranceProto" || pSpec.archetype === "formula1";
+        particles.push({
+          x: playerRearX + (pSpec.isBike ? 17 : midOrRearEngine ? 9 : 45) + Math.random() * 7,
+          y: PLAYER_GROUND_Y - (pSpec.isBike ? 20 : 15),
+          vx: 6 - speedMps * 1.15 + (Math.random() - 0.5) * 17,
+          vy: -(12 + Math.random() * 16),
+          age: 0,
+          life: 0.75 + failureSmoke * 0.65,
+          size: 3 + failureSmoke * 4,
+          color: "#f8fafc",
+        });
+      } else if (failureSmoke <= 0.06 && emit > 0.1 && smokeAccum >= (state.burnoutActive ? 0.025 : 0.05) && particles.length < 42) {
         smokeAccum = 0;
         const color = slipEmit >= wetEmit && slipEmit >= twoStrokeEmit
           ? "#e2e8f0"

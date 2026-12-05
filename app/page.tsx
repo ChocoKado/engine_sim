@@ -1,13 +1,15 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { DragRacePanel } from "../components/DragRacePanel";
+import { DragPreparation } from "../components/DragPreparation";
 import { GearDropAuditPanel } from "../components/GearDropAuditPanel";
 import { LiveDynoChart } from "../components/LiveDynoChart";
 import { OfflineStatus } from "../components/OfflineStatus";
 import { PixelStage } from "../components/PixelStage";
+import { RaceChallengePanel } from "../components/RaceChallengePanel";
 import { RecordingComparison } from "../components/RecordingComparison";
 import { CockpitDrivingDeck, CockpitHeaderActions, RidingControls, ShiftModeControls } from "../components/RidingControls";
 import { ShiftLightBar } from "../components/ShiftLightBar";
@@ -22,10 +24,13 @@ import type { TuningProfile } from "../data/tuning";
 import { vehicles } from "../data/vehicles";
 import type { Vehicle } from "../data/vehicles";
 import { useEngineAudio } from "../hooks/useEngineAudio";
+import { useGamepadControls } from "../hooks/useGamepadControls";
 import { useSimulation } from "../hooks/useSimulation";
 import type { AcousticEnvironment } from "../lib/acoustic-ir";
 import { CAREER_STORAGE_KEY, INITIAL_CAREER_STATE, sanitizeCareerState, TOURNAMENT_CUPS } from "../lib/career-mode";
 import type { CareerState } from "../lib/career-mode";
+import { repairPrice } from "../lib/drag-conditions";
+import type { OpponentDragRun } from "../lib/drag-race";
 import {
   PIT_ENTRY_LENGTH_M,
   PIT_EXIT_LENGTH_M,
@@ -46,7 +51,7 @@ import type { TuningBuild } from "../lib/vehicle-builds";
 
 type UiTheme = "redline" | "wangan" | "arcade";
 type GameScene = "garage" | "dyno" | "race" | "aerospace";
-type RaceSubMode = "free" | "drag" | "tournament" | "hotlap";
+type RaceSubMode = "free" | "drag" | "tournament" | "hotlap" | "traffic" | "wheelie";
 type DynoSubTab = "curve" | "gears";
 type RoadMode = "motorcycle" | "car" | "formula1" | "endurance";
 type GarageBayTab = "parts" | "cars";
@@ -286,7 +291,9 @@ function DrivingGameShell({
   const [dynoSubTab, setDynoSubTab] = useState<DynoSubTab>("curve");
   const [raceSubMode, setRaceSubMode] = useState<RaceSubMode>("free");
   const [showSetupDrawer, setShowSetupDrawer] = useState(false);
+  const laneControl = useRef<((direction: -1 | 1) => void) | null>(null);
   const [dragOpponent, setDragOpponent] = useState<Vehicle | null>(null);
+  const [ghostOpponent, setGhostOpponent] = useState<{ run: OpponentDragRun; build: TuningBuild } | null>(null);
   const [opponentStartMs, setOpponentStartMs] = useState<number | null>();
   const [tuning, setTuning] = useState<TuningProfile>(tuningProfiles[0]);
   const [acousticEnv, setAcousticEnv] = useState<AcousticEnvironment>("open");
@@ -298,6 +305,10 @@ function DrivingGameShell({
   const [burnoutMode, setBurnoutMode] = useState(false);
   const [wetSurface, setWetSurface] = useState(false);
   const [manualBlipChallenge, setManualBlipChallenge] = useState(false);
+  const [tireChallenge, setTireChallenge] = useState(true);
+  const [durabilityChallenge, setDurabilityChallenge] = useState(true);
+  const [serviceNotice, setServiceNotice] = useState("");
+  const servicePending = useRef(false);
   const [shiftBanner, setShiftBanner] = useState<ShiftBanner | null>(null);
   const lastShiftRef = useRef<SimulationState["lastShift"]>(null);
   const shiftChirp = useRef(0);
@@ -307,13 +318,22 @@ function DrivingGameShell({
   const canToggleTurboFlutter = Boolean(vehicle.turbocharger && (vehicle.kind === "car" || vehicle.turbocharger.releaseStyle !== "subtle"));
   const txType = resolveTransmissionType(vehicle);
   const launchRpm = targetLaunchRpm(vehicle);
+  const dragThermals = scene === "race" && (raceSubMode === "drag" || raceSubMode === "tournament") && tireChallenge;
+  const wheelieChallenge = scene === "race" && raceSubMode === "wheelie" && !vehicle.kind;
+  const durabilityStrength = !durabilityChallenge || vehicle.physics.electricDrive ? 0
+    : tuningBuild.internalsTier === "billet" ? 1.55 : tuningBuild.internalsTier === "strokerRace" ? 1.43
+      : tuningBuild.internalsTier === "forged" ? 1.27 : 1;
+  const updateDragOpponent = useCallback((opponent: Vehicle, run?: OpponentDragRun, build?: TuningBuild) => {
+    setDragOpponent(opponent);
+    setGhostOpponent(run && build ? { run, build } : null);
+  }, []);
 
   useEffect(() => {
     if (!canToggleRotaryPort && rotaryPortEnabled) setRotaryPortEnabled(false);
     if (!canToggleTurboFlutter && turboFlutterEnabled) setTurboFlutterEnabled(false);
   }, [canToggleRotaryPort, canToggleTurboFlutter, rotaryPortEnabled, turboFlutterEnabled]);
 
-  useEffect(() => () => { pendingIgnition.current = null; }, [vehicle.id]);
+  useEffect(() => () => { pendingIgnition.current = null; }, [vehicle.id, vehicle.engineSourceId]);
 
   // Titanium straight-pipe exhaust automatically boosts harmonic bite when default stock voicing is selected!
   const effectiveTuning = useMemo<TuningProfile>(() => {
@@ -346,20 +366,26 @@ function DrivingGameShell({
     toggleEngine, requestPitReturn, resetSimulation,
     replayStatus, activeRecordedRun, toggleRunRecording, toggleRunReplay,
     trackPilot, selectTrackCircuit, toggleTrackPilot,
-    prepareDragRace, readDragLaunchTimestamp,
+    prepareDragRace, readDragLaunchTimestamp, completedDrag, repairEngine,
   } = useSimulation(
     vehicle,
     sendAudioState,
     canToggleRotaryPort && rotaryPortEnabled,
     launchControlEnabled,
-    advancedTraction,
-    tcsEnabled,
+    advancedTraction || wheelieChallenge,
+    tcsEnabled && !wheelieChallenge,
     burnoutMode,
     wetSurface,
     nosShotPs,
     manualBlipChallenge,
     configurationKey,
+    dragThermals,
+    durabilityStrength,
   );
+  const { setPedal: setCockpitPedal, connected: gamepadConnected, vibrate } = useGamepadControls({
+    enabled: scene === "race", onPedalChange: setPedal, onShift: shift, resetKey: pedalReset,
+    onLaneChange: (direction) => laneControl.current?.(direction),
+  });
 
   const {
     engineAngularVelocity, vehicleSpeed, gear, powerOn, enginePhase, engineWarmth, shiftMode, shift: pendingShift, lastShift, engineFailed,
@@ -367,11 +393,62 @@ function DrivingGameShell({
     coolantTempC, nosBottlePct, nosInjecting, rearLockChirp, mechanicalOverRev,
     pitZone, pitDistanceM, vtecEngagement, vvaEngagement, superchargerAngularVelocity, launchActive, perfTimer,
     tireSlipRatio, wheelieAngleRad, tcsCut, burnoutActive,
+    rearTireTempC, engineServiceWear,
   } = snapshot;
 
   const hybrid = vehicle.physics.hybridAssist;
   const electric = vehicle.physics.electricDrive;
   const speedKmh = vehicleSpeed * 3.6;
+  const swapLocked = powerOn || vehicleSpeed > 0.08;
+  const serviceCost = career.mode === "career" ? repairPrice(engineServiceWear) : 0;
+  const requiresService = engineFailed && engineServiceWear > 0;
+
+  async function serviceEngine() {
+    if (servicePending.current) return;
+    const latest = readState();
+    if (latest.powerOn || latest.vehicleSpeed > 0.08) {
+      setServiceNotice("請先停妥熄火再維修。");
+      return;
+    }
+    const cost = career.mode === "career" ? repairPrice(latest.engineServiceWear) : 0;
+    if (cost > career.cash) {
+      setServiceNotice(`賞金不足，尚差 $${cost - career.cash}。可用其他車參賽。`);
+      return;
+    }
+    servicePending.current = true;
+    try {
+      if (await repairEngine()) {
+        if (cost) onChangeCareer({ ...career, cash: career.cash - cost });
+        setBurnoutMode(false);
+        setServiceNotice("整備完成，可重新發動。");
+      } else setServiceNotice("結束錄製、重播或 AI 刷圈後可維修。");
+    } finally {
+      servicePending.current = false;
+    }
+  }
+
+  function resetOrService() {
+    if (readState().engineFailed && readState().engineServiceWear > 0) void serviceEngine();
+    else {
+      setBurnoutMode(false);
+      resetSimulation();
+    }
+  }
+
+  function toggleBurnoutMode() {
+    if (!burnoutMode) setLaunchControlEnabled(false);
+    setBurnoutMode(!burnoutMode);
+  }
+
+  const servicePanel = engineServiceWear > 0 || serviceNotice ? (
+    <div className="replay-controls">
+      {engineServiceWear > 0 && <span>{requiresService ? "引擎過載故障" : "引擎損耗"} · {Math.round(engineServiceWear * 100)}%</span>}
+      {engineServiceWear > 0 && <button type="button" className="mode-button" disabled={swapLocked} onClick={() => void serviceEngine()}>
+        維修引擎{serviceCost ? ` $${serviceCost}` : "（沙盒）"}
+      </button>}
+      {serviceNotice && <span role="status">{serviceNotice}</span>}
+    </div>
+  ) : null;
   const vva = vehicle.geometry.vva;
   const currentRpm = rpmFromRadiansPerSecond(engineAngularVelocity);
   const impellerRpm = Math.round(rpmFromRadiansPerSecond(superchargerAngularVelocity));
@@ -379,10 +456,16 @@ function DrivingGameShell({
 
   useEffect(() => {
     if (pendingShift && shiftMode === "MT") shiftChirp.current = Math.max(shiftChirp.current, rearLockChirp);
-    if (lastShift === lastShiftRef.current) return;
+    const previousShift = lastShiftRef.current;
+    if (lastShift === previousShift || (lastShift && previousShift
+      && lastShift.fromGear === previousShift.fromGear
+      && lastShift.targetGear === previousShift.targetGear
+      && lastShift.startRpm === previousShift.startRpm
+      && lastShift.endRpm === previousShift.endRpm)) return;
     lastShiftRef.current = lastShift;
     const chirp = Math.max(shiftChirp.current, rearLockChirp);
     shiftChirp.current = 0;
+    if (lastShift && scene === "race") vibrate(0.18);
     if (!lastShift || shiftMode !== "MT") {
       setShiftBanner(null);
       return;
@@ -409,7 +492,7 @@ function DrivingGameShell({
       }
     }
     setShiftBanner(nextBanner);
-  }, [lastShift, mechanicalOverRev, pendingShift, rearLockChirp, shiftMode, vehicle.physics.fuelCutRpm, vehicle.physics.referenceRpm]);
+  }, [lastShift, mechanicalOverRev, pendingShift, rearLockChirp, scene, shiftMode, vehicle.physics.fuelCutRpm, vehicle.physics.referenceRpm, vibrate]);
 
   useEffect(() => {
     if (!shiftBanner) return;
@@ -449,8 +532,9 @@ function DrivingGameShell({
   const boostPsi = turboBoostBar * 14.5038;
   const maxBoostBar = vehicle.turbocharger?.maxBoostBar ?? 1.5;
   const topRatio = getOverallRatio(vehicle, vehicle.gears);
+  const topGearCutoff = vehicle.physics.gearFuelCutRpm?.[vehicle.gears] ?? vehicle.physics.fuelCutRpm;
   const theoreticalTopKmh = topRatio > 0
-    ? Math.round(((vehicle.physics.fuelCutRpm * Math.PI) / 30) * (vehicle.physics.rollingRadiusM / topRatio) * 3.6)
+    ? Math.round(((topGearCutoff * Math.PI) / 30) * (vehicle.physics.rollingRadiusM / topRatio) * 3.6)
     : 0;
 
   // SCENE 1: GARAGE SHOWROOM & PARTS SHOP
@@ -466,6 +550,7 @@ function DrivingGameShell({
               <div>
                 <h2>{vehicle.brand} {vehicle.name}</h2>
                 <small className="garage-version-line">{vehicle.version} · <a href={vehicle.source} target="_blank" rel="noopener noreferrer">原廠資料</a></small>
+                {vehicle.engineSourceId && <small className="garage-version-line">移植引擎 · {vehicle.engine}</small>}
               </div>
             </div>
             <CockpitHeaderActions
@@ -475,7 +560,7 @@ function DrivingGameShell({
               audioStatus={audioStatus}
               onToggleAudio={toggleAudio}
               onToggleEngine={toggleIgnition}
-              onReset={resetSimulation}
+              onReset={resetOrService}
             />
           </div>
 
@@ -493,8 +578,9 @@ function DrivingGameShell({
             <div><span>峰值馬力</span><strong>{Math.round(vehicle.physics.peakPowerPs)}{nosShotPs > 0 ? `+${nosShotPs}` : ""} PS</strong></div>
             <div><span>峰值扭力</span><strong>{Math.round(vehicle.physics.peakTorqueNm)} Nm</strong></div>
             <div><span>裝備車重</span><strong>{vehicle.physics.curbMassKg} kg</strong></div>
-            <div><span>齒比極速</span><strong>{theoreticalTopKmh} km/h</strong></div>
+            <div><span>最高檔理論斷油</span><strong>{theoreticalTopKmh} km/h</strong></div>
           </div>
+          {servicePanel}
 
           <div className="garage-quick-actions">
             <HoldThrottlePill
@@ -540,13 +626,20 @@ function DrivingGameShell({
               build={tuningBuild}
               launchRpm={launchRpm}
               locked={replayStatus !== "idle" || trackPilot.active}
+              swapLocked={swapLocked}
               career={career}
               onChangeCareer={onChangeCareer}
               onGoTournament={() => {
                 setRaceSubMode("tournament");
                 onChangeScene("race");
               }}
-              onChangeBuild={onChangeTuningBuild}
+              onChangeBuild={(next) => {
+                if (next.engineSwapId !== tuningBuild.engineSwapId) {
+                  const live = readState();
+                  if (pendingIgnition.current || live.powerOn || live.vehicleSpeed > 0.08) return false;
+                }
+                onChangeTuningBuild(next);
+              }}
             />
           ) : (
             vehicleSelector
@@ -583,7 +676,7 @@ function DrivingGameShell({
                 audioStatus={audioStatus}
                 onToggleAudio={toggleAudio}
                 onToggleEngine={toggleIgnition}
-                onReset={resetSimulation}
+                onReset={resetOrService}
               />
             </div>
           </div>
@@ -719,6 +812,10 @@ function DrivingGameShell({
             >
               🗺️ 賽道刷圈
             </button>
+            <button type="button" role="tab" className="race-submode-btn" aria-selected={raceSubMode === "traffic"}
+              disabled={trackPilot.active || replayStatus !== "idle"} onClick={() => setRaceSubMode("traffic")}>🌃 灣岸車流</button>
+            {!vehicle.kind && <button type="button" role="tab" className="race-submode-btn" aria-selected={raceSubMode === "wheelie"}
+              disabled={trackPilot.active || replayStatus !== "idle"} onClick={() => setRaceSubMode("wheelie")}>🏍️ 孤輪距離</button>}
           </div>
 
           <div className="dashboard-actions">
@@ -738,7 +835,7 @@ function DrivingGameShell({
               audioStatus={audioStatus}
               onToggleAudio={toggleAudio}
               onToggleEngine={toggleIgnition}
-              onReset={resetSimulation}
+              onReset={resetOrService}
             />
           </div>
         </div>
@@ -776,12 +873,7 @@ function DrivingGameShell({
               tcsEnabled={tcsEnabled}
               onToggleTcs={() => setTcsEnabled((prev) => !prev)}
               burnoutEnabled={burnoutMode}
-              onToggleBurnout={() => {
-                setBurnoutMode((prev) => {
-                  if (!prev) setLaunchControlEnabled(false);
-                  return !prev;
-                });
-              }}
+              onToggleBurnout={toggleBurnoutMode}
               wetSurfaceEnabled={wetSurface}
               onToggleWetSurface={() => setWetSurface((prev) => !prev)}
               manualBlipEnabled={manualBlipChallenge}
@@ -798,6 +890,8 @@ function DrivingGameShell({
                 />
               }
             />
+            <button type="button" className="mode-button" aria-pressed={durabilityChallenge}
+              onClick={() => setDurabilityChallenge((prev) => !prev)}>引擎過載挑戰</button>
             {vehicle.physics.speedLimitKmh !== undefined && (
               <label className="road-limiter">
                 <input
@@ -811,17 +905,25 @@ function DrivingGameShell({
           </div>
         )}
 
-        <PixelStage
+        {raceSubMode !== "traffic" && <PixelStage
           vehicle={vehicle}
           tuningBuild={tuningBuild}
           sceneMode="race"
           opponentVehicle={raceSubMode === "drag" || raceSubMode === "tournament" ? dragOpponent : null}
           opponentStartMs={raceSubMode === "drag" || raceSubMode === "tournament" ? opponentStartMs : undefined}
+          opponentRun={raceSubMode === "drag" ? ghostOpponent?.run : undefined}
+          opponentBuild={raceSubMode === "drag" ? ghostOpponent?.build : undefined}
           acousticEnvironment={effectiveAcousticEnv}
           readState={readState}
           readExhaustFlame={readExhaustFlame}
           onSpatialAudio={updateSpatialAudio}
-        />
+        />}
+
+        {(raceSubMode === "traffic" || (raceSubMode === "wheelie" && !vehicle.kind)) && (
+          <RaceChallengePanel key={`${vehicle.id}/${configurationKey}/${raceSubMode}`} mode={raceSubMode}
+            vehicle={vehicle} readState={readState} laneControl={laneControl} gamepadConnected={gamepadConnected} onVibrate={vibrate}
+            onAwardCash={career.mode === "career" ? (amount) => onChangeCareer({ ...career, cash: career.cash + amount }) : undefined} />
+        )}
 
         <ShiftLightBar
           rpm={currentRpm}
@@ -830,11 +932,29 @@ function DrivingGameShell({
           launchActive={launchActive}
           engineOn={snapshot.engineOn}
         />
+        {servicePanel}
+
+        {(raceSubMode === "drag" || raceSubMode === "tournament") && (
+          <DragPreparation enabled={tireChallenge} temperatureC={rearTireTempC} burnout={burnoutMode}
+            canBurnout={powerOn && vehicleSpeed < 0.08 && replayStatus === "idle" && !trackPilot.active}
+            onToggleThermals={() => setTireChallenge((prev) => !prev)} onToggleBurnout={toggleBurnoutMode} />
+        )}
 
         {raceSubMode === "drag" && (
           <DragRacePanel
             key={`${vehicle.id}/${configurationKey}/${wetSurface}`}
             vehicle={vehicle}
+            baseVehicle={baseVehicle}
+            build={tuningBuild}
+            completedDrag={completedDrag?.vehicleId === vehicle.id && completedDrag.configurationKey === configurationKey ? completedDrag : null}
+            onApplyRecipe={career.mode === "sandbox" ? (build) => {
+              const live = readState();
+              if (live.powerOn || live.vehicleSpeed > 0.08 || replayStatus !== "idle" || trackPilot.active) return false;
+              const livery = build.livery && { ...build.livery,
+                collectibles: build.livery.collectibles?.filter((item) => career.bossCollectibles?.includes(item)) };
+              onChangeTuningBuild({ ...build, livery });
+              return true;
+            } : undefined}
             perfTimer={perfTimer}
             currentSpeedKmh={speedKmh}
             wetSurface={Boolean(snapshot.wetSurface)}
@@ -842,7 +962,7 @@ function DrivingGameShell({
             onPrepareRace={prepareDragRace}
             readLaunchTimestamp={readDragLaunchTimestamp}
             onOpponentStartChange={setOpponentStartMs}
-            onOpponentChange={setDragOpponent}
+            onOpponentChange={updateDragOpponent}
             onEarnCash={(cashEarned, won) => {
               onChangeCareer({
                 ...career,
@@ -890,7 +1010,7 @@ function DrivingGameShell({
           nosActive={nosActive}
           onNosChange={setNosActive}
           onShift={shift}
-          onPedalChange={setPedal}
+          onPedalChange={setCockpitPedal}
           resetKey={pedalReset}
         >
           <div className="readouts">
@@ -959,7 +1079,7 @@ function DrivingGameShell({
           </ol>
 
           <div className="dashboard-feedback">
-            {engineFailed && <p className="engine-fault-status" role="alert">引擎示意故障。按右上角「重設」可重新操作。</p>}
+            {engineFailed && <p className="engine-fault-status" role="alert">{requiresService ? "引擎過載，停妥後可維修。" : "引擎示意故障，可按重設。"}</p>}
             {!engineFailed && pendingShift && (
               <p className="shift-status">
                 {pendingShift.fromGear === 0 ? "起步接合中 " : snapshot.revMatchThrottle > 0.05 ? "退檔補油 " : "換檔中 "}
@@ -1161,7 +1281,7 @@ export default function Home() {
                   <span className="vehicle-hp">{Math.round(effectiveCardVehicle.physics.peakPowerPs)} PS</span>
                 </span>
                 <strong>{vehicle.name}</strong>
-                <span className="vehicle-spec">{vehicle.displacementCc} cc · {vehicle.engine}</span>
+                <span className="vehicle-spec">{effectiveCardVehicle.displacementCc} cc · {effectiveCardVehicle.engine}</span>
                 <span className="radio-indicator" aria-hidden="true" />
               </span>
             </label>

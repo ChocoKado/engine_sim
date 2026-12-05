@@ -12,9 +12,14 @@ import {
   simulateOpponentDragRun,
 } from "../lib/drag-race";
 import type { CatalogOpponent } from "../lib/drag-race";
+import type { OpponentDragRun } from "../lib/drag-race";
 import { calculateQuickDragReward } from "../lib/career-mode";
+import type { CompletedDrag } from "../lib/drag-recording";
+import type { DecodedGhost } from "../lib/ghost-code";
 import type { PerformanceTimer } from "../lib/simulation";
 import { computePerformanceRating } from "../lib/vehicle-builds";
+import type { TuningBuild } from "../lib/vehicle-builds";
+import { GhostExchange } from "./GhostExchange";
 
 const CATEGORY_OPTIONS: readonly { value: CatalogOpponent["category"]; label: string }[] = [
   { value: "motorcycle", label: "機車" },
@@ -27,6 +32,10 @@ type TreeStage = "idle" | "prestage" | "stage" | "amber1" | "amber2" | "amber3" 
 
 export function DragRacePanel({
   vehicle,
+  baseVehicle,
+  build,
+  completedDrag,
+  onApplyRecipe,
   perfTimer,
   currentSpeedKmh,
   wetSurface,
@@ -38,6 +47,10 @@ export function DragRacePanel({
   onEarnCash,
 }: {
   vehicle: Vehicle;
+  baseVehicle: Vehicle;
+  build: TuningBuild;
+  completedDrag: CompletedDrag | null;
+  onApplyRecipe?: (build: TuningBuild) => boolean;
   perfTimer: PerformanceTimer;
   currentSpeedKmh: number;
   wetSurface: boolean;
@@ -45,12 +58,14 @@ export function DragRacePanel({
   onPrepareRace: () => Promise<boolean>;
   readLaunchTimestamp: () => number | null;
   onOpponentStartChange: (timestamp: number | null | undefined) => void;
-  onOpponentChange?: (opponent: Vehicle) => void;
+  onOpponentChange?: (opponent: Vehicle, run?: OpponentDragRun, build?: TuningBuild) => void;
   onEarnCash?: (cashEarned: number, won: boolean) => void;
 }) {
   const defaultOpponent = useMemo(() => pickDefaultOpponent(vehicle), [vehicle]);
   const [opponentId, setOpponentId] = useState<string>(defaultOpponent.id);
   const [customLocked, setCustomLocked] = useState(false);
+  const [ghost, setGhost] = useState<DecodedGhost | null>(null);
+  const ranAgainstGhost = useRef(false);
 
   const [treeStage, setTreeStage] = useState<TreeStage>("idle");
   const [reactionTimeS, setReactionTimeS] = useState<number | null>(null);
@@ -105,8 +120,8 @@ export function DragRacePanel({
   }, [opponentEntry.category]);
 
   useEffect(() => {
-    onOpponentChange?.(opponentEntry.vehicle);
-  }, [onOpponentChange, opponentEntry.vehicle]);
+    onOpponentChange?.(ghost?.vehicle ?? opponentEntry.vehicle, ghost?.run ?? undefined, ghost?.build);
+  }, [ghost, onOpponentChange, opponentEntry.vehicle]);
 
   useEffect(() => {
     if (treeStage === "idle" || treeStage === "foul" || reactionTimeS !== null) return;
@@ -133,10 +148,11 @@ export function DragRacePanel({
     if (startingRequest.current !== request) return;
     startingRequest.current = null;
     if (!ready) {
-      setTreeMessage("請先煞停並結束錄製、重播或 AI 刷圈，再重新排位。");
+      setTreeMessage("煞停並結束燒胎、錄製、重播或 AI 刷圈後，可重新排位。");
       return;
     }
     clearTreeTimers();
+    ranAgainstGhost.current = Boolean(ghost);
     setReactionTimeS(null);
     setLastRewardCash(null);
     greenTimestampRef.current = null;
@@ -168,15 +184,18 @@ export function DragRacePanel({
   );
 
   const opponentRun = useMemo(
-    () => simulateOpponentDragRun(opponentEntry.vehicle, wetSurface),
-    [opponentEntry.vehicle, wetSurface],
+    () => ghost?.run ?? simulateOpponentDragRun(opponentEntry.vehicle, wetSurface),
+    [ghost, opponentEntry.vehicle, wetSurface],
   );
+  const opponent = ghost?.vehicle ?? opponentEntry.vehicle;
   const selfRating = computePerformanceRating(vehicle, nosTier);
-  const oppRating = computePerformanceRating(opponentEntry.vehicle);
+  const oppRating = computePerformanceRating(opponent, ghost?.build.nosTier);
 
   const userFinished = perfTimer.quarterMileSeconds !== null;
   const greenAtMs = treeStage === "idle" ? undefined : treeStage === "green" ? greenTimestampRef.current : null;
-  const effectiveOppElapsed = opponentElapsedSeconds(perfTimer, greenAtMs, typeof performance === "undefined" ? 0 : performance.now());
+  const opponentReaction = opponentRun.reactionTimeSeconds ?? OPPONENT_REACTION_SECONDS;
+  const opponentLocked = treeStage !== "idle" && treeStage !== "foul" && !userFinished;
+  const effectiveOppElapsed = opponentElapsedSeconds(perfTimer, greenAtMs, typeof performance === "undefined" ? 0 : performance.now(), opponentReaction);
   const liveOpponent = sampleOpponentAtTime(opponentRun, effectiveOppElapsed);
   const userDistM = userFinished ? 400 : Math.min(400, perfTimer.distanceM);
   const oppDistM = liveOpponent.distanceM;
@@ -184,26 +203,26 @@ export function DragRacePanel({
 
   const bothHaveQuarter = perfTimer.quarterMileSeconds !== null && opponentRun.quarterMileSeconds !== null;
   const totalUserQuarter = bothHaveQuarter ? perfTimer.quarterMileSeconds! + (reactionTimeS ?? 0) : null;
-  const totalOppQuarter = bothHaveQuarter ? opponentRun.quarterMileSeconds! + (reactionTimeS !== null ? OPPONENT_REACTION_SECONDS : 0) : null;
+  const totalOppQuarter = bothHaveQuarter ? opponentRun.quarterMileSeconds! + (reactionTimeS !== null ? opponentReaction : 0) : null;
   const timeDelta = totalUserQuarter !== null && totalOppQuarter !== null ? totalUserQuarter - totalOppQuarter : null;
 
   useEffect(() => {
-    if (treeStage === "foul" || timeDelta === null || !onEarnCash) return;
-    const key = `${opponentEntry.vehicle.id}:${perfTimer.quarterMileSeconds?.toFixed(4)}:${greenTimestampRef.current ?? "free"}`;
+    if (ghost || ranAgainstGhost.current || treeStage !== "green" || reactionTimeS === null || timeDelta === null || !onEarnCash) return;
+    const key = `${greenTimestampRef.current}`;
     if (settledRunRef.current === key) return;
     settledRunRef.current = key;
     const won = timeDelta <= 0;
     const { cashEarned } = calculateQuickDragReward(won, oppRating.score, reactionTimeS);
     setLastRewardCash(cashEarned);
     onEarnCash(cashEarned, won);
-  }, [onEarnCash, oppRating.score, opponentEntry.vehicle.id, perfTimer.quarterMileSeconds, reactionTimeS, timeDelta, treeStage]);
+  }, [ghost, onEarnCash, oppRating.score, reactionTimeS, timeDelta, treeStage]);
 
   return (
     <div className="drag-race-panel" role="region" aria-label="0–400 公尺直線加速聖誕樹 PK">
       <div className="drag-race-header">
         <div>
           <strong>🏁 0–400 m DRAG STRIP 直線加速賽</strong>
-          <span className="drag-race-sub">支援聖誕樹倒數起跑（RT 反應時間判定）與 3D 雙車道並排對決</span>
+          <span className="drag-race-sub">聖誕樹倒數、RT 反應時間與像素雙車道</span>
         </div>
         <div className="drag-opponent-Pickers">
           <button
@@ -215,6 +234,7 @@ export function DragRacePanel({
           </button>
           <select
             aria-label="對手分類"
+            disabled={opponentLocked || Boolean(ghost)}
             value={categoryFilter}
             onChange={(event) => {
               const nextCat = event.currentTarget.value as CatalogOpponent["category"];
@@ -234,6 +254,7 @@ export function DragRacePanel({
           </select>
           <select
             aria-label="選擇 PK 對手車款"
+            disabled={opponentLocked || Boolean(ghost)}
             value={opponentEntry.vehicle.id}
             onChange={(event) => {
               setCustomLocked(true);
@@ -246,10 +267,11 @@ export function DragRacePanel({
               </option>
             ))}
           </select>
-          {customLocked && (
+          {customLocked && !ghost && (
             <button
               type="button"
               className="mode-button"
+              disabled={opponentLocked}
               onClick={() => {
                 setCustomLocked(false);
                 setOpponentId(defaultOpponent.id);
@@ -300,7 +322,7 @@ export function DragRacePanel({
           <div className="drag-lane-meta">
             <span>
               <em className={`pi-mini pi-tier-${oppRating.tier.toLowerCase()}`}>{oppRating.tier}{oppRating.score}</em>{" "}
-              對手 · <strong>{opponentEntry.vehicle.name}</strong>
+              {ghost ? "幽靈 · " : "對手 · "}<strong>{opponent.name}</strong>
             </span>
             <span>
               {opponentRun.quarterMileSeconds !== null && (liveOpponent.finished || userFinished)
@@ -337,6 +359,9 @@ export function DragRacePanel({
           </span>
         )}
       </div>
+      <GhostExchange base={baseVehicle} build={build} trace={treeStage === "green" ? completedDrag : null}
+        reactionTime={reactionTimeS} opponentLocked={opponentLocked} ghost={ghost} onGhostChange={setGhost}
+        onApplyRecipe={onApplyRecipe} />
     </div>
   );
 }

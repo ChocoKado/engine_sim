@@ -4,6 +4,7 @@ import {
   FIXED_STEP_SECONDS,
   INITIAL_PERFORMANCE_TIMER,
   INITIAL_SIMULATION_INPUT,
+  matchesPowertrain,
   PIT_SPEED_LIMIT_KMH,
   stepSimulation,
 } from "./simulation.ts";
@@ -14,11 +15,14 @@ import { computeTrackPilotStep, INITIAL_TRACK_PILOT, TRACK_CIRCUITS } from "./tr
 import type { TrackCircuit, TrackPilotTelemetry } from "./track-circuit.ts";
 import { enqueueShift } from "./transmission.ts";
 import type { ShiftDirection } from "./transmission.ts";
+import { DragCapture } from "./drag-recording.ts";
+import type { CompletedDrag } from "./drag-recording.ts";
 
 export type ReplayStatus = "idle" | "recording" | "replaying";
 export type SimulationSettings = Pick<SimulationInput,
   "rotaryLope" | "launchControl" | "advancedTraction" | "tcsEnabled" | "burnoutMode" | "wetSurface" | "nosShotPs" | "manualBlipChallenge"
->;
+  | "dragThermals" | "durabilityStrength"
+> & { readonly serviceWearSeed?: number };
 
 export type SimulationCommand =
   | { type: "configure"; vehicle: Vehicle; configurationKey: string; settings: SimulationSettings }
@@ -31,6 +35,7 @@ export type SimulationCommand =
   | { type: "ignition" }
   | { type: "pitReturn" }
   | { type: "reset" }
+  | { type: "repair"; requestId: number }
   | { type: "record" }
   | { type: "replay" }
   | { type: "trackCircuit"; circuitId: TrackCircuit["id"] }
@@ -47,6 +52,7 @@ export interface SimulationUpdate {
   readonly dragLaunchTimestamp: number | null;
   readonly activeRecordedRun?: TelemetryRun | null;
   readonly prepared?: { requestId: number; ready: boolean };
+  readonly completedDrag?: CompletedDrag | null;
 }
 
 const STEP_MS = FIXED_STEP_SECONDS * 1000;
@@ -68,13 +74,21 @@ export class SimulationSession {
   private pedalReset = 0;
   private dragLaunchTimestamp: number | null = null;
   private prepared: SimulationUpdate["prepared"];
+  private dragCapture: DragCapture | null = null;
+  private completedDrag: SimulationUpdate["completedDrag"];
+  private readonly serviceWearByVehicle = new Map<string, number>();
+  private readonly seededVehicles = new Set<string>();
   private pilot: TrackPilotTelemetry = INITIAL_TRACK_PILOT;
   private pilotCircuit: TrackCircuit = findCircuit(this.pilot.circuitId);
   private pilotShiftCooldown = 0;
   private recorder = new TelemetryRecorder();
   private recordedRuns = new Map<string, { configurationKey: string; run: TelemetryRun }>();
   private lastSentRun: TelemetryRun | null | undefined;
-  private replayCursor: { run: TelemetryRun; index: number } | null = null;
+  private replayCursor: {
+    run: TelemetryRun;
+    index: number;
+    health: Pick<SimulationState, "engineServiceWear" | "damageExposure" | "engineFailed">;
+  } | null = null;
 
   constructor(
     vehicle: Vehicle,
@@ -85,7 +99,8 @@ export class SimulationSession {
     this.vehicle = vehicle;
     this.configurationKey = configurationKey;
     this.settings = settings;
-    this.state = initialState?.vehicleId === vehicle.id ? initialState : createSimulationState(vehicle);
+    this.state = initialState && matchesPowertrain(initialState, vehicle) ? initialState : createSimulationState(vehicle);
+    this.restoreServiceWear();
     this.input = this.initialInput(this.state);
   }
 
@@ -130,6 +145,7 @@ export class SimulationSession {
         if (!this.replayCursor) this.input = { ...this.input, roadSpeedLimitDisabled: command.disabled };
         break;
       case "ignition":
+        if (this.state.engineFailed && this.state.engineServiceWear >= 1) break;
         if (this.replayCursor) this.stopReplay();
         this.input = { ...this.input, engineOn: !this.input.engineOn, throttle: 0, brake: 0, nosActive: false };
         this.pedalReset += 1;
@@ -143,6 +159,17 @@ export class SimulationSession {
       case "reset":
         this.reset();
         break;
+      case "repair": {
+        const ready = this.state.engineServiceWear > 0 && !this.state.powerOn && this.state.vehicleSpeed <= DRAG_ROLLING_SPEED_MPS
+          && !this.replayCursor && !this.recorder.isRecording && !this.pilot.active;
+        if (ready) {
+          this.state = { ...this.state, engineServiceWear: 0, damageExposure: 0, engineFailed: false, engineFailureSmoke: 0 };
+          this.serviceWearByVehicle.delete(this.vehicle.id);
+          this.reset();
+        }
+        this.prepared = { requestId: command.requestId, ready };
+        break;
+      }
       case "record":
         this.toggleRecording();
         break;
@@ -164,8 +191,10 @@ export class SimulationSession {
   readUpdate(timestampMs: number): SimulationUpdate {
     const run = this.activeRecordedRun();
     const prepared = this.prepared;
+    const completedDrag = this.completedDrag;
     const runChanged = run !== this.lastSentRun;
     this.prepared = undefined;
+    this.completedDrag = undefined;
     this.lastSentRun = run;
     return {
       state: this.state,
@@ -177,13 +206,15 @@ export class SimulationSession {
       dragLaunchTimestamp: this.dragLaunchTimestamp,
       ...(runChanged ? { activeRecordedRun: run } : {}),
       ...(prepared ? { prepared } : {}),
+      ...(completedDrag !== undefined ? { completedDrag } : {}),
     };
   }
 
   private initialInput(state: SimulationState): SimulationInput {
+    const { serviceWearSeed: _seed, ...settings } = this.settings;
     return {
       ...INITIAL_SIMULATION_INPUT,
-      ...this.settings,
+      ...settings,
       engineOn: state.powerOn,
       shiftMode: state.shiftMode,
       roadSpeedLimitDisabled: state.roadSpeedLimitDisabled,
@@ -191,16 +222,19 @@ export class SimulationSession {
   }
 
   private configure(vehicle: Vehicle, configurationKey: string, settings: SimulationSettings): void {
-    const changedVehicle = this.vehicle.id !== vehicle.id;
+    const changedVehicle = !matchesPowertrain(this.state, vehicle);
     if (changedVehicle || this.configurationKey !== configurationKey) {
       this.recorder.cancel();
       if (this.replayCursor) this.stopReplay();
+      this.clearDragCapture();
     }
+    if (changedVehicle) this.storeServiceWear();
     this.vehicle = vehicle;
     this.configurationKey = configurationKey;
     this.settings = settings;
     if (changedVehicle) {
       this.state = createSimulationState(vehicle);
+      this.restoreServiceWear();
       this.input = this.initialInput(this.state);
       this.dragLaunchTimestamp = null;
       this.pilot = { ...INITIAL_TRACK_PILOT, circuitId: this.pilotCircuit.id };
@@ -208,8 +242,10 @@ export class SimulationSession {
       this.pedalReset += 1;
       return;
     }
+    this.restoreServiceWear();
+    const { serviceWearSeed: _seed, ...controls } = settings;
     const { engineOn, shiftMode, roadSpeedLimitDisabled, throttle, brake, pitReturn, nosActive } = this.input;
-    this.input = { ...settings, engineOn, shiftMode, roadSpeedLimitDisabled, throttle, brake, pitReturn, nosActive };
+    this.input = { ...controls, engineOn: !this.state.engineFailed && engineOn, shiftMode, roadSpeedLimitDisabled, throttle, brake, pitReturn, nosActive };
     if (!(settings.nosShotPs && settings.nosShotPs > 0)) this.setNos(false);
   }
 
@@ -262,11 +298,14 @@ export class SimulationSession {
 
   private reset(): void {
     this.recorder.cancel();
-    this.replayCursor = null;
+    if (this.replayCursor) this.stopReplay();
     if (this.pilot.active) this.pilot = { ...this.pilot, active: false };
+    this.storeServiceWear();
     this.state = { ...createSimulationState(this.vehicle), roadSpeedLimitDisabled: this.input.roadSpeedLimitDisabled };
+    this.restoreServiceWear();
     this.input = { ...this.initialInput(this.state), burnoutMode: false };
     this.dragLaunchTimestamp = null;
+    this.clearDragCapture();
     this.pedalReset += 1;
   }
 
@@ -296,12 +335,18 @@ export class SimulationSession {
     const run = this.activeRecordedRun();
     if (!run || run.ticks.length === 0) return;
     this.setNos(false);
+    const { engineServiceWear, damageExposure, engineFailed } = this.state;
+    this.replayCursor = { run, index: 0, health: { engineServiceWear, damageExposure, engineFailed } };
     this.state = run.initialState;
-    this.replayCursor = { run, index: 0 };
     this.pedalReset += 1;
   }
 
   private stopReplay(): void {
+    if (this.replayCursor) {
+      const { health } = this.replayCursor;
+      this.state = { ...this.state, ...health, engineFailureSmoke: 0 };
+      if (health.engineFailed) this.state = { ...this.state, powerOn: false, engineOn: false, enginePhase: "off" };
+    }
     this.replayCursor = null;
     this.syncLiveInput();
   }
@@ -344,12 +389,41 @@ export class SimulationSession {
   }
 
   private prepareDrag(): boolean {
-    if (this.replayCursor || this.recorder.isRecording || this.pilot.active || this.state.vehicleSpeed > DRAG_ROLLING_SPEED_MPS) {
+    if (this.replayCursor || this.recorder.isRecording || this.pilot.active || this.input.burnoutMode
+      || this.state.engineFailed || this.state.vehicleSpeed > DRAG_ROLLING_SPEED_MPS) {
       return false;
     }
     this.dragLaunchTimestamp = null;
     this.state = { ...this.state, perfTimer: INITIAL_PERFORMANCE_TIMER };
+    this.dragCapture = new DragCapture();
+    this.completedDrag = null;
     return true;
+  }
+
+  private clearDragCapture(): void {
+    this.dragCapture = null;
+    this.completedDrag = null;
+  }
+
+  private storeServiceWear(): void {
+    if (!this.replayCursor && this.state.engineServiceWear > 0) {
+      this.serviceWearByVehicle.set(this.vehicle.id, this.state.engineServiceWear);
+    }
+  }
+
+  private restoreServiceWear(): void {
+    const seed = this.settings.serviceWearSeed;
+    if (typeof seed === "number" && Number.isFinite(seed) && !this.seededVehicles.has(this.vehicle.id)) {
+      this.seededVehicles.add(this.vehicle.id);
+      const existing = this.serviceWearByVehicle.get(this.vehicle.id) ?? 0;
+      this.serviceWearByVehicle.set(this.vehicle.id, Math.max(existing, Math.min(1, seed)));
+    }
+    const wear = this.serviceWearByVehicle.get(this.vehicle.id) ?? 0;
+    if (wear > this.state.engineServiceWear) {
+      this.state = wear >= 1
+        ? { ...this.state, engineServiceWear: wear, engineFailed: true, engineOn: false, powerOn: false, enginePhase: "off" }
+        : { ...this.state, engineServiceWear: wear };
+    }
   }
 
   private step(timestampMs: number): void {
@@ -370,6 +444,11 @@ export class SimulationSession {
     } else {
       const input = this.input;
       this.state = stepSimulation(previous, input, this.vehicle);
+      const trace = this.dragCapture?.step(previous, this.state);
+      if (trace) {
+        this.completedDrag = { ...trace, vehicleId: this.vehicle.id, configurationKey: this.configurationKey };
+        this.dragCapture = null;
+      }
       if (this.recorder.isRecording && !this.recorder.recordStep(input, this.state)) this.saveRecording();
       if (previous.vehicleSpeed <= DRAG_ROLLING_SPEED_MPS && this.state.vehicleSpeed > DRAG_ROLLING_SPEED_MPS) {
         this.dragLaunchTimestamp ??= timestampMs;

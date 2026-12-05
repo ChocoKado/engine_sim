@@ -1,4 +1,7 @@
 import type { Vehicle } from "../data/vehicles.ts";
+import { applyEngineSwap } from "./engine-swaps.ts";
+import type { EngineSwapId } from "./engine-swaps.ts";
+import type { VehicleLivery } from "./vehicle-livery.ts";
 
 export type EcuTier = "stock" | "typeR" | "vxFlux" | "motecM1";
 export type ForcedInductionTier = "stock" | "streetBoost" | "goldTurbo" | "diamondTurbo";
@@ -26,12 +29,15 @@ export interface TuningBuild {
   readonly weightTier: WeightTier;
   readonly nosTier: NosTier;
   readonly finalDriveScale: number;
+  readonly engineSwapId?: EngineSwapId;
+  readonly gearRatios?: readonly (number | null)[];
   readonly boostTrimBar: number;
   readonly customLaunchRpm: number | null;
   readonly stanceLevel?: StanceLevel;
   readonly rimStyle?: RimStyle;
   readonly paintPreset?: PaintPreset;
   readonly wingStyle?: WingStyle;
+  readonly livery?: VehicleLivery;
 }
 
 export const STOCK_TUNING_BUILD: TuningBuild = {
@@ -52,7 +58,7 @@ export const STOCK_TUNING_BUILD: TuningBuild = {
   wingStyle: "factory",
 };
 
-export function isStockPerformanceBuild(build: TuningBuild): boolean {
+function isStockParts(build: TuningBuild): boolean {
   return build.ecuTier === "stock"
     && build.forcedInductionTier === "stock"
     && (build.intakeExhaustTier ?? "stock") === "stock"
@@ -65,13 +71,44 @@ export function isStockPerformanceBuild(build: TuningBuild): boolean {
     && build.customLaunchRpm === null;
 }
 
+export function isStockPerformanceBuild(build: TuningBuild): boolean {
+  return isStockParts(build) && !build.engineSwapId && !build.gearRatios?.some((ratio) => ratio !== null);
+}
+
+function ratioLimits(stockRatio: number) {
+  return { min: Math.ceil(stockRatio * 70) / 100, max: Math.floor(stockRatio * 135) / 100 };
+}
+
+export function getGearRatioBounds(vehicle: Vehicle, gearIndex: number, stockVehicle = vehicle) {
+  const ratios = vehicle.physics.gearRatios;
+  const { min, max } = ratioLimits(stockVehicle.physics.gearRatios[gearIndex]);
+  const lowerGear = ratios[gearIndex - 1];
+  const higherGear = ratios[gearIndex + 1];
+  return {
+    min: higherGear === undefined ? min : Math.max(min, Math.ceil((higherGear + 0.01) * 100 - 1e-9) / 100),
+    max: lowerGear === undefined ? max : Math.min(max, Math.floor((lowerGear - 0.01) * 100 + 1e-9) / 100),
+  };
+}
+
+function tunedGearRatios(stock: readonly number[], overrides: TuningBuild["gearRatios"]): readonly number[] {
+  if (!overrides) return stock;
+  const ratios = stock.map((ratio, index) => {
+    const override = overrides[index];
+    const { min, max } = ratioLimits(ratio);
+    return typeof override === "number" && override >= min && override <= max ? override : ratio;
+  });
+  if (ratios.some((ratio, index) => index > 0 && ratio >= ratios[index - 1])) return stock;
+  return ratios.every((ratio, index) => ratio === stock[index]) ? stock : ratios;
+}
+
 export function isStockBuild(build: TuningBuild): boolean {
   return isStockPerformanceBuild(build)
     && build.nosTier === "none"
     && (build.stanceLevel ?? "stock") === "stock"
     && (build.rimStyle ?? "stock") === "stock"
     && (build.paintPreset ?? "factory") === "factory"
-    && (build.wingStyle ?? "factory") === "factory";
+    && (build.wingStyle ?? "factory") === "factory"
+    && build.livery === undefined;
 }
 
 export function countUpgradedParts(build: TuningBuild): number {
@@ -84,9 +121,12 @@ export function countUpgradedParts(build: TuningBuild): number {
   if ((build.tireCompound ?? "street") !== "street") count += 1;
   if (build.weightTier !== "stock") count += 1;
   if (build.nosTier !== "none") count += 1;
+  if (build.engineSwapId) count += 1;
+  if (build.gearRatios?.some((ratio) => ratio !== null)) count += 1;
   if (Math.abs(build.finalDriveScale - 1) >= 0.01 || Math.abs(build.boostTrimBar) >= 0.01 || build.customLaunchRpm !== null) count += 1;
   if ((build.stanceLevel ?? "stock") !== "stock" || (build.rimStyle ?? "stock") !== "stock"
-    || (build.paintPreset ?? "factory") !== "factory" || (build.wingStyle ?? "factory") !== "factory") count += 1;
+    || (build.paintPreset ?? "factory") !== "factory" || (build.wingStyle ?? "factory") !== "factory"
+    || build.livery !== undefined) count += 1;
   return count;
 }
 
@@ -123,8 +163,10 @@ export function computePerformanceRating(vehicle: Vehicle, nosTier: NosTier = "n
   return { score: rawScore, tier };
 }
 
-export function applyTuningBuild(base: Vehicle, build: TuningBuild): Vehicle {
-  if (isStockPerformanceBuild(build)) return base;
+export function applyTuningBuild(chassis: Vehicle, build: TuningBuild): Vehicle {
+  const base = applyEngineSwap(chassis, build.engineSwapId);
+  const gearRatios = tunedGearRatios(base.physics.gearRatios, build.gearRatios);
+  if (isStockParts(build)) return gearRatios === base.physics.gearRatios ? base : { ...base, physics: { ...base.physics, gearRatios } };
 
   const ecuRpmAdd = build.ecuTier === "motecM1" ? 1650
     : build.ecuTier === "vxFlux" ? 1200
@@ -236,6 +278,7 @@ export function applyTuningBuild(base: Vehicle, build: TuningBuild): Vehicle {
     customLaunchRpm: build.customLaunchRpm ?? undefined,
     physics: {
       ...base.physics,
+      gearRatios,
       curbMassKg: weightScale === 1 && exhaustWeightCutKg === 0 ? base.physics.curbMassKg : Math.max(90, rawMass),
       finalDriveRatio: nextFinalDrive,
       peakPowerPs: nextPeakPowerPs,

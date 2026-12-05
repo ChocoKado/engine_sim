@@ -476,6 +476,26 @@ GR Supra 車型基準採較柔和的卸壓聲。選「進氣・渦輪顫振」�
   - **Team Lotus 98T ’86（1986 F1 賽季）**：1,492 cc Renault EF15B 90° 雙渦輪氣動汽門彈簧 V6（`86.0 × 42.8 mm`），FIA 最低車重 540 kg、六速 Hewland 手排；正賽增壓約 900 bhp（912 PS）設定，齒比與空力依 1986 賽季高速賽道近似，75 秒模擬 345.1 km/h。[Classic Team Lotus](https://classicteamlotus.co.uk/en/cars/1986-type-98t/)
   - **Porsche 919 Hybrid ’16（2016 Le Mans 冠軍・LMP1-H）**：1,996 cc 90° 單渦輪 V4（約 500 PS）搭配 8 MJ 級距前軸 294 kW（400 PS）MGU-K 電力出站與動能回收，車重 875 kg、七速序列箱；綜合賽道輸出、齒比與低風阻空力依 2016 勒芒尾速校準近似，75 秒模擬 346.4 km/h。[Porsche Newsroom](https://newsroom.porsche.com/en/motorsports/porsche-motorsport-fia-wec-919-hybrid-technology-12611.html)
 
+## M37 引擎移植與逐檔齒比
+
+- 供體直接引用既有車型設定。2JZ-GTE 取自 1993 Supra A80 RZ、RB26DETT 取自 2000 Skyline GT-R R34 V·spec II、13B-REW 取自 2002 RX-7 Spirit R Type A、1LR-GUE 取自 2010 LFA、機械增壓四缸取自 Ninja H2R。可在移植卡開啟各供體原廠來源。升級零件的效果仍採工坊遊戲模型。
+- 整車質量以車體原重扣除估算原引擎質量，再加估算供體及轉接重量。參數用排量、汽缸／轉子與增壓類別推算，配重、固定座、法規與實車安裝可行性均未建立。變速箱、有效輪胎半徑、道路限速與空力沿用車體，齒比、紅線車速與掉轉圖為運動學推算。75 秒原廠速度表仍用各車原廠預設。
+
+## M38–M41 遊戲參數
+
+- `85–105°C` 甜蜜區、胎溫速率、過載與磨耗臨界、整備金額、掉落和車流賞金為遊戲參數。引擎煙霧及像素拉花均採示意。幽靈碼使用使用者在模擬器內的 400 公尺軌跡，取樣精度為 0.2 秒、0.1 m 與 0.1 km/h。
+- 手把採瀏覽器的標準映射，依裝置與瀏覽器能力啟用震動。[W3C Gamepad](https://www.w3.org/TR/gamepad/)
+
+## M42 五款經典車（2026-12-05）
+
+- **M42-A Toyota Sprinter Trueno AE86 四喉，1983 日規車體**。A 級原廠基礎為 1,587 cc 4A-GEU 16V，原車 130 PS／6,600 RPM。沿用 TRD 文件所列 T50 原廠五速與 `4.300` 終傳。四具獨立節氣門、190 PS／9,200 RPM、10,200 RPM 斷油、950 kg 和較突出的進氣聲採 D 級改裝示意。噴射位置為 `unknown`。[Toyota 車系歷史](https://www.toyota.co.jp/jpn/company/history/75years/vehicle_lineage/car/id60009032/) · [TRD 齒比檔案](https://www.trdparts.jp/parts/archive/list_race-mis_ae86.html) · [TRD 4A-G 16V 競技零件檔案](https://www.trdparts.jp/parts/archive/parts_engine-4a-g16.html)
+- **M42-E Mitsubishi Lancer Evolution VI TME，2000 日規 GSR**。A 級時期型錄列 1,997 cc 4G63、280 PS／6,500 RPM、373 Nm／2,750 RPM、1,360 kg、五速與 `4.529` 終傳。鈦鋁合金渦輪的升壓與洩壓聲、轉速上限與四驅整體抓地採 D 級模型。程式將驅動力合併計算。[Mitsubishi 車系歷史](https://www.mitsubishi-motors.com/en/company/history/car/) · [1999 原廠型錄存檔](https://www.nengun.com/oem/mitsubishi/lancer-evolution-vi-cp9a/lancer-evolution-vi-tommi-makinen-edition-december-1999-brochure)
+- **M42-F Mazda Savanna RX-7 FC3S，1985 日規前期**。A 級 Mazda 資料列 `654 × 2 cc`、1,240 kg、185 PS／6,500 RPM、25.0 kgf·m／3,500 RPM 與單顆雙渦流渦輪。B 級競賽技術表提供 S4 Turbo 五個齒比。`4.10` 終傳是跨年式近似，ECU 斷油、渦輪響應及聲學採 D 級。[Mazda 車系歷史](https://www2.mazda.com/en/stories/craftmanship/greatcar/p15.html) · [Mazda 轉子引擎資料，第 17 頁](https://filecache.mediaroom.com/mr5mr_mazdaca/210703/download/Mazda_Rotary%20Press_Information%202017.pdf#page=17) · [MotorSport NZ 組別技術表，第 28 頁](https://motorsport.org.nz/wp-content/uploads/2025-26-Sch-M-Approved-02-10-2025-Amended-19-12-2025.pdf#page=28)
+- **M42-Y Yamaha YZF-R7 OW-02，1999 年 5FL 歐規道路版**。A 級 Yamaha 資料列 749 cc 五汽門直四、106 PS／11,000 RPM、72.6 Nm／9,000 RPM、176 kg 乾重。原廠手冊另載滿油裝備重量 207 kg、六速、`88/47` 初級與 `43/17` 終傳。斷油、滾動半徑和聲學採 D 級模型。[Yamaha 展示館](https://global.yamaha-motor.com/showroom/cp/collection/yzf-r7_ow02/) · [Yamaha 原廠手冊存檔](https://manualzz.com/doc/14256776/yamaha-yzf-r7-motorcycle-owner%E2%80%99s-service-manual)
+- **M42-H Honda RC211V，2002 MotoGP NV5A 年末版**。A 級 Honda 技術資料列 990 cc、75.5° V5、175.5 kW／15,000 RPM、117.4 Nm／11,500 RPM。點火順序 `2–5–3–4–1`，間隔為 `75.5°／104.5°／180°／75.5°／284.5°`，前排 `1–3–5` 與後排 `2–4` 各自匯入一支排氣管。150 kg 含少量燃油、各檔齒比、斷油及聲學採 D 級近似。速度審計另列 Honda 底盤史記載的 2002 NV5A 約 320 km/h，賽道與齒比未知。[Honda 動力技術史](https://global.honda/en/tech/motorsports/MotoGP/RC211V_part03/) · [Honda 底盤技術史](https://global.honda/en/tech/motorsports/MotoGP/RC211V_part04/)
+
+四款無同版來源的實測極速維持 `unknown`，模擬速度由 `scripts/speed-audit.mjs` 計算。車型設定分別位於 `data/road-cars.ts`、`data/expanded-yamaha-kawasaki.ts`、`data/honda.ts`，核對見 `tests/m42-legendary-models.test.mjs`。
+
 ## 4. 開發者引用習慣
 
 每新增或修改一筆真實規格，請保存來源 URL、核對日、年式/地區/型號、原始值、單位、證據等級（A/B/C/D），以及對應的設定檔/測試；找不到資料就填 `unknown` 而不是猜。

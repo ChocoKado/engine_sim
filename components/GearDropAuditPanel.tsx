@@ -5,7 +5,7 @@ import { calibrationProfiles } from "../data/calibration-profiles";
 import type { Vehicle } from "../data/vehicles";
 import { ACOUSTIC_FINGERPRINT_CARDS } from "../lib/acoustic-calibration";
 import { simulateOpponentDragRun } from "../lib/drag-race";
-import { computeBenchmarkAudit, computeGearRatioTable, simulateTopSpeedKmh } from "../lib/gear-drop-audit";
+import { computeBenchmarkAudit, computeGearRatioTable, parseVehicleVersionMeta, simulateTopSpeedKmh } from "../lib/gear-drop-audit";
 
 function formatPct(pct: number | null): string {
   if (pct === null) return "待補實測";
@@ -39,6 +39,8 @@ export function GearDropAuditPanel({
   const fingerprint = ACOUSTIC_FINGERPRINT_CARDS[baseVehicle.id] ?? null;
   const calProfile = calibrationProfiles[baseVehicle.id] ?? null;
   const isModified = vehicle !== baseVehicle;
+  const limiterStatus = parseVehicleVersionMeta(vehicle, roadSpeedLimitDisabled).limiterStatus;
+  const comparisonLabel = isModified ? "與原廠參考差距" : "誤差";
 
   return (
     <div className="gear-audit-panel" aria-label="傳動齒比掉轉與實測速度核對表">
@@ -49,7 +51,7 @@ export function GearDropAuditPanel({
         </div>
         <div>
           <span>限速器狀態</span>
-          <strong>{audit.meta.limiterStatus}{isModified ? "（含改裝齒比）" : ""}</strong>
+          <strong>{limiterStatus}</strong>
         </div>
         <div>
           <span>初級／終傳減速比</span>
@@ -116,14 +118,14 @@ export function GearDropAuditPanel({
             <span>0–100 km/h</span>
             <strong>{simRun.zeroTo100Seconds !== null ? `${simRun.zeroTo100Seconds.toFixed(2)} s` : "—"}</strong>
             <small>
-              實測 {audit.benchmark?.referenceZeroTo100S ? `${audit.benchmark.referenceZeroTo100S.toFixed(1)} s` : "unknown"} · 誤差 {formatPct(audit.zeroTo100ErrorPct)}
+              實測 {audit.benchmark?.referenceZeroTo100S ? `${audit.benchmark.referenceZeroTo100S.toFixed(1)} s` : "unknown"} · {comparisonLabel} {formatPct(audit.zeroTo100ErrorPct)}
             </small>
           </div>
           <div>
             <span>0–400 m 零四</span>
             <strong>{simRun.quarterMileSeconds !== null ? `${simRun.quarterMileSeconds.toFixed(2)} s` : "—"}</strong>
             <small>
-              實測 {audit.benchmark?.referenceQuarterMileS ? `${audit.benchmark.referenceQuarterMileS.toFixed(1)} s` : "unknown"} · 誤差 {formatPct(audit.quarterMileErrorPct)}
+              實測 {audit.benchmark?.referenceQuarterMileS ? `${audit.benchmark.referenceQuarterMileS.toFixed(1)} s` : "unknown"} · {comparisonLabel} {formatPct(audit.quarterMileErrorPct)}
             </small>
           </div>
           <div>
@@ -133,7 +135,7 @@ export function GearDropAuditPanel({
               {audit.benchmark?.referenceTopKmh ? ` / ${audit.benchmark.referenceTopKmh}` : ""}
             </strong>
             <small>
-              {audit.benchmark ? `${audit.benchmark.condition}（誤差 ${formatPct(audit.topSpeedErrorPct)}）` : `齒比極限 ${Math.round(topRow?.speedAtCutoffKmh ?? 0)} km/h · 待補公開實測`}
+              {audit.benchmark ? `${audit.benchmark.condition}（${comparisonLabel} ${formatPct(audit.topSpeedErrorPct)}）` : `齒比極限 ${Math.round(topRow?.speedAtCutoffKmh ?? 0)} km/h · 待補公開實測`}
             </small>
           </div>
         </div>
@@ -141,7 +143,7 @@ export function GearDropAuditPanel({
 
       {(fingerprint || calProfile) && (
         <div className="gear-audit-acoustic-card">
-          <strong>🎧 {fingerprint ? fingerprint.title : `${baseVehicle.name} 聲學與量測卡`}</strong>
+          <strong>🎧 {fingerprint ? fingerprint.title : `${baseVehicle.name} 聲學與量測卡`}{vehicle.engineSourceId ? "（原廠車參考）" : ""}</strong>
           {fingerprint && (
             <>
               <p><strong>主導階次：</strong>{fingerprint.dominantOrders}</p>

@@ -576,8 +576,9 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       firingAnglesRad, exhaustBanks, exhaustFrequencyHz, pulseDecayMs,
       exhaustOpeningRad = 0, exhaustReflectionMs, exhaustBody, brightnessStartRpm = 8000, brightnessMaxRpm,
       supercharger, turbocharger, twoStroke, transmissionType = "quickshifter", rotaryIdleRpm, electricStarter,
-      gearWhineGain = 0, dryClutch = false,
+      gearWhineGain = 0, dryClutch = false, intakeGain = 1,
     } = processorOptions;
+    this.intakeGain = Number.isFinite(intakeGain) ? clamp(intakeGain, 0.5, 1.5) : 1;
     const exhaustOffset = Number.isFinite(exhaustOpeningRad) ? exhaustOpeningRad : 0;
     this.exhaustOffset = exhaustOffset;
     this.firingAnglesRad = firingAnglesRad.map(wrapAngle);
@@ -1118,8 +1119,10 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       const inductionOpen = this.throttle * this.throttle * (0.14 + 0.86 * brightness + blipAccent) * (1 - 0.55 * this.shiftCut);
       const suctionDrive = (0.58 * pressure + 0.52 * intakeSuctionWave * (0.25 + 0.75 * this.throttle)) * inductionOpen;
       const airboxHonk = this.airboxBody.render(intakeSuctionWave * this.throttle * this.throttle * (0.30 + 0.45 * this.load)) * 0.18;
-      const induction = this.intakeTrumpet.render(suctionDrive + 0.04 * inductionOpen * turbulence * voicing.turbulence)
-        * (0.26 + 0.12 * highCam + 0.14 * blipAccent) + airboxHonk;
+      const induction = this.intakeGain * (
+        this.intakeTrumpet.render(suctionDrive + 0.04 * inductionOpen * turbulence * voicing.turbulence)
+          * (0.26 + 0.12 * highCam + 0.14 * blipAccent) + airboxHonk
+      );
 
       // High-RPM valvetrain, straight-cut gearbox mesh whine, and Ducati open dry-clutch rattle.
       this.mechPhase = (this.mechPhase + (this.angularVelocity / REVOLUTION_RAD) / sampleRate) % 1;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Vehicle } from "../data/vehicles";
 import type { TuningProfile } from "../data/tuning";
 import { generateEnvironmentIrSamples, getAcousticEnvironmentPreset } from "../lib/acoustic-ir";
@@ -149,6 +149,10 @@ function buildProcessorOptions(vehicle: Vehicle) {
   };
 }
 
+function audioVehicleKey(vehicle: Vehicle): string {
+  return vehicle.engineSourceId ? `${vehicle.id}/${vehicle.engineSourceId}` : vehicle.id;
+}
+
 export function useEngineAudio(
   vehicle: Vehicle,
   tuning: TuningProfile,
@@ -217,16 +221,17 @@ export function useEngineAudio(
   }, []);
 
   const attachVehicleNode = useCallback((audio: AudioGraph, nextVehicle: Vehicle) => {
+    const key = audioVehicleKey(nextVehicle);
     if (audio.node) {
       audio.node.port.onmessage = null;
       audio.node.onprocessorerror = null;
       audio.node.disconnect();
       audio.node = undefined;
     }
-    if (audio.activeVehicleId && audio.activeVehicleId !== nextVehicle.id) {
+    if (audio.activeVehicleId && audio.activeVehicleId !== key) {
       audio.recordingsByVehicle.get(audio.activeVehicleId)?.stop();
     }
-    audio.activeVehicleId = nextVehicle.id;
+    audio.activeVehicleId = key;
     audio.clockOffsetSeconds = undefined;
 
     const node = new AudioWorkletNode(audio.context, "engine-sound", {
@@ -258,8 +263,8 @@ export function useEngineAudio(
     latestVehicle.current = vehicle;
   }, [vehicle]);
 
-  const { maxBoostBar, releaseStyle, spoolStartRpm, turbineCount } = vehicle.turbocharger ?? {};
-  const { driveRatio, audioGain, whineStyle } = vehicle.supercharger ?? {};
+  const powertrainKey = audioVehicleKey(vehicle);
+  const processorKey = useMemo(() => JSON.stringify(buildProcessorOptions(vehicle)), [vehicle]);
   useEffect(() => {
     const current = latestVehicle.current;
     lastFlame.current = { strength: 0, elapsedMs: 0, durationMs: 150, lastReadMs: 0 };
@@ -270,7 +275,7 @@ export function useEngineAudio(
     if (audio?.moduleLoaded && (audio.context.state as string) !== "closed") {
       attachVehicleNode(audio, current);
     }
-  }, [attachVehicleNode, reportRecording, vehicle.id, maxBoostBar, releaseStyle, spoolStartRpm, turbineCount, driveRatio, audioGain, whineStyle]);
+  }, [attachVehicleNode, reportRecording, powertrainKey, processorKey]);
 
   useEffect(() => {
     latestVoicing.current = tuning.voicing;
@@ -430,7 +435,7 @@ export function useEngineAudio(
     const currentVehicle = latestVehicle.current;
     const ratio = getOverallRatio(currentVehicle, state.gear);
     const { peakTorqueNm } = currentVehicle.physics;
-    const mixer = audio.recordingsByVehicle.get(currentVehicle.id);
+    const mixer = audio.recordingsByVehicle.get(audioVehicleKey(currentVehicle));
     if (mixer) reportRecording(mixer.update(state, requested.current && preferRecording.current));
     else reportRecording(null);
 
@@ -622,7 +627,7 @@ export function useEngineAudio(
 
   async function loadRecording(kind: RecordingKind, file: File, referenceRpm?: number) {
     const audio = graph.current ?? createAudioGraph();
-    const id = latestVehicle.current.id;
+    const id = audioVehicleKey(latestVehicle.current);
     let mixer = audio.recordingsByVehicle.get(id);
     if (!mixer) {
       mixer = new RecordedEngineMixer(audio.context, audio.synthGain, audio.gain);
@@ -632,7 +637,7 @@ export function useEngineAudio(
   }
 
   function removeRecording(kind: RecordingKind) {
-    graph.current?.recordingsByVehicle.get(latestVehicle.current.id)?.remove(kind);
+    graph.current?.recordingsByVehicle.get(audioVehicleKey(latestVehicle.current))?.remove(kind);
   }
 
   function selectRecording(preferred: boolean) {
@@ -659,7 +664,7 @@ export function useEngineAudio(
       await Promise.race([ready, timeoutReached]);
       if (graph.current !== audio) return;
 
-      if (!audio.node || audio.activeVehicleId !== latestVehicle.current.id) {
+      if (!audio.node || audio.activeVehicleId !== audioVehicleKey(latestVehicle.current)) {
         attachVehicleNode(audio, latestVehicle.current);
       } else if (wasSuspended) {
         audio.clockOffsetSeconds = undefined;

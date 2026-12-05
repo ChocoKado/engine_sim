@@ -8,10 +8,11 @@ import type { PerformanceTimer } from "./simulation.ts";
 
 export const OPPONENT_REACTION_SECONDS = 0.115;
 
-export function opponentElapsedSeconds(perfTimer: PerformanceTimer, greenAtMs: number | null | undefined, nowMs: number): number {
+export function opponentElapsedSeconds(perfTimer: PerformanceTimer, greenAtMs: number | null | undefined, nowMs: number,
+  reactionSeconds = OPPONENT_REACTION_SECONDS): number {
   if (greenAtMs === undefined) return perfTimer.quarterMileSeconds ?? perfTimer.elapsedSeconds;
   if (greenAtMs === null) return 0;
-  return Math.max(0, (nowMs - greenAtMs) / 1000 - OPPONENT_REACTION_SECONDS);
+  return Math.max(0, (nowMs - greenAtMs) / 1000 - reactionSeconds);
 }
 
 export interface CatalogOpponent {
@@ -29,6 +30,8 @@ export interface OpponentDragRun {
   zeroTo200Seconds: number | null;
   quarterMileSeconds: number | null;
   quarterMileSpeedKmh: number | null;
+  reactionTimeSeconds?: number;
+  recorded?: boolean;
 }
 
 export const ALL_TERRESTRIAL_OPPONENTS: readonly CatalogOpponent[] = [
@@ -167,6 +170,14 @@ export function sampleOpponentAtTime(
       speedKmh: run.quarterMileSpeedKmh ?? run.speedsKmh[run.speedsKmh.length - 1],
       finished: true,
     };
+  }
+  const lastSampleTime = (run.distancesM.length - 1) * run.sampleIntervalSeconds;
+  if (run.recorded && run.quarterMileSeconds !== null && elapsedSeconds > lastSampleTime) {
+    const distance = run.distancesM.at(-1) ?? 0;
+    const speed = run.speedsKmh.at(-1) ?? 0;
+    const fraction = (elapsedSeconds - lastSampleTime) / Math.max(0.001, run.quarterMileSeconds - lastSampleTime);
+    return { distanceM: distance + (400 - distance) * fraction,
+      speedKmh: speed + ((run.quarterMileSpeedKmh ?? speed) - speed) * fraction, finished: false };
   }
   const exactIndex = elapsedSeconds / run.sampleIntervalSeconds;
   const idx0 = Math.min(run.distancesM.length - 1, Math.floor(exactIndex));

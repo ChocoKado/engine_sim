@@ -13,6 +13,51 @@ const alternatingTen = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1] as const;
 // Inertia, effective tire radius, loss, traction, exhaust response and spool tuning are simulation estimates.
 export const expandedRoadCars = [
   defineCar({
+    id: "toyota-ae86-itb", brand: "Toyota", name: "Sprinter Trueno AE86 四喉", version: "1983 日規車體・四喉高轉改裝示意",
+    engine: "4A-GE 16V 四獨立節氣門直列四缸", displacementCc: 1587,
+    source: "https://global.toyota/en/detail/7739043",
+    cylinderDimensionsMm: [81, 77, 122], firingDegrees: evenFour,
+    cylinderFiringDegrees: [0, 540, 180, 360],
+    exhaustFrequencyHz: 177, pulseDecayMs: 5.7, intakeGain: 1.42,
+    physics: {
+      curbMassKg: 950, gearRatios: [3.587, 2.022, 1.384, 1, 0.861], finalDriveRatio: 4.3,
+      peakTorqueNm: 153, peakTorqueRpm: 7600, peakPowerPs: 190, peakPowerRpm: 9200,
+      idleRpm: 1100, referenceRpm: 10000, fuelCutRpm: 10200, lowRpmTorqueRatio: 0.42,
+      engineInertiaKgM2: 0.104, wheelInertiaKgM2: 3.7, rollingRadiusM: 0.285, dragAreaM2: 0.63, maxDriveAccelerationG: 0.68,
+    },
+  }),
+  defineCar({
+    id: "mitsubishi-lancer-evo-vi-tme", brand: "Mitsubishi", name: "Lancer Evo VI TME", version: "2000 日規 GSR・CP9A・5MT",
+    engine: "4G63 鈦鋁合金渦輪直列四缸・四輪驅動", displacementCc: 1997,
+    source: "https://www.nengun.com/oem/mitsubishi/lancer-evolution-vi-cp9a/lancer-evolution-vi-tommi-makinen-edition-december-1999-brochure",
+    cylinderDimensionsMm: [85, 88, 150], firingDegrees: evenFour,
+    cylinderFiringDegrees: [0, 540, 180, 360],
+    turbocharger: { maxBoostBar: 1.05, spoolStartRpm: 1650, turbineCount: 1, releaseStyle: "recirculating" },
+    exhaustFrequencyHz: 128, pulseDecayMs: 7.7,
+    physics: {
+      curbMassKg: 1360, gearRatios: [2.785, 1.950, 1.407, 1.031, 0.761], finalDriveRatio: 4.529,
+      peakTorqueNm: 373, peakTorqueRpm: 2750, peakPowerPs: 280, peakPowerRpm: 6500,
+      idleRpm: 850, referenceRpm: 7500, fuelCutRpm: 7800, lowRpmTorqueRatio: 0.32,
+      engineInertiaKgM2: 0.17, wheelInertiaKgM2: 4.7, rollingRadiusM: 0.307, dragAreaM2: 0.72,
+      maxDriveAccelerationG: 0.85, drivelineEfficiency: 0.86,
+    },
+  }),
+  defineCar({
+    id: "mazda-rx7-fc3s", brand: "Mazda", name: "Savanna RX-7 FC3S", version: "1985 日規前期・13B Turbo・5MT",
+    engine: "13B 雙轉子・單顆雙渦流渦輪", displacementCc: 1308,
+    source: "https://www2.mazda.com/en/stories/craftmanship/greatcar/p15.html",
+    rotary: { rotors: 2, eccentricityM: 0.015, rotorRadiusM: 0.105, rotorWidthM: 0.080 },
+    firingDegrees: evenFour, cylinderFiringDegrees: [],
+    turbocharger: { maxBoostBar: 0.56, spoolStartRpm: 2200, turbineCount: 1, releaseStyle: "recirculating" },
+    exhaustFrequencyHz: 153, pulseDecayMs: 6.5,
+    physics: {
+      curbMassKg: 1240, gearRatios: [3.48, 2.02, 1.39, 1, 0.76], finalDriveRatio: 4.1,
+      peakTorqueNm: 25 * 9.80665, peakTorqueRpm: 3500, peakPowerPs: 185, peakPowerRpm: 6500,
+      idleRpm: 850, referenceRpm: 7000, fuelCutRpm: 7400, lowRpmTorqueRatio: 0.30,
+      engineInertiaKgM2: 0.14, wheelInertiaKgM2: 4.2, rollingRadiusM: 0.295, dragAreaM2: 0.62, maxDriveAccelerationG: 0.70,
+    },
+  }),
+  defineCar({
     id: "nissan-skyline-gtr-r34", brand: "Nissan", name: "Skyline GT-R R34", version: "2000 日規 V·spec II・6MT",
     engine: "RB26DETT 雙渦輪直列六缸", displacementCc: 2568,
     source: "https://global.nissannews.com/en/releases/skyline-and-skyline-gt-r-undergo-minor-model-change",
