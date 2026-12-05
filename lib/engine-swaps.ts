@@ -1,8 +1,19 @@
 import { cars } from "../data/cars.ts";
+import { enduranceCars } from "../data/endurance-cars.ts";
+import { formulaOneCars } from "../data/formula-one.ts";
 import { vehicles } from "../data/vehicles.ts";
 import type { Vehicle } from "../data/vehicles.ts";
 
-export type EngineSwapId = "2jz" | "rb26" | "13b" | "lfa-v10" | "h2r";
+export type EngineSwapId =
+  | "2jz"
+  | "rb26"
+  | "13b"
+  | "lfa-v10"
+  | "h2r"
+  | "hellcat-v8"
+  | "r26b"
+  | "f2004-v10"
+  | "chiron-w16";
 
 function findDonor(id: string, catalog: readonly Vehicle[] = cars): Vehicle {
   const donor = catalog.find((vehicle) => vehicle.id === id);
@@ -16,6 +27,10 @@ export const ENGINE_SWAP_OPTIONS: readonly { id: EngineSwapId; label: string; ve
   { id: "13b", label: "13B-REW 雙轉子", vehicle: findDonor("mazda-rx7-spirit-r") },
   { id: "lfa-v10", label: "LFA 1LR-GUE V10", vehicle: findDonor("lexus-lfa") },
   { id: "h2r", label: "Ninja H2R 機械增壓", vehicle: findDonor("kawasaki-h2r", vehicles) },
+  { id: "hellcat-v8", label: "Hellcat 6.2 魯式增壓 V8", vehicle: findDonor("dodge-challenger-hellcat") },
+  { id: "r26b", label: "787B R26B 利曼四轉子", vehicle: findDonor("mazda-787b", enduranceCars) },
+  { id: "f2004-v10", label: "Ferrari F2004 萬九轉 V10", vehicle: findDonor("ferrari-f2004", formulaOneCars) },
+  { id: "chiron-w16", label: "Bugatti Chiron 四渦輪 W16", vehicle: findDonor("bugatti-chiron") },
 ];
 
 export function canSwapEngine(vehicle: Vehicle): boolean {

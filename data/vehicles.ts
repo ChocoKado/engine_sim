@@ -97,6 +97,7 @@ export interface Vehicle {
     readonly maxBrakeAccelerationG?: number;
     readonly gripMultiplier?: number;
     readonly coolingMultiplier?: number;
+    readonly wetGripMultiplier?: number;
     readonly hybridAssist?: {
       readonly peakPowerKw: number;
       readonly capacityKj: number;

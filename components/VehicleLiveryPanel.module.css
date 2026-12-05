@@ -1,71 +1,89 @@
 .panel {
   display: grid;
-  gap: .85rem;
+  gap: .5rem;
   min-width: 0;
+}
+
+.compact {
+  gap: .3rem;
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: .24rem;
+}
+
+.tabs > button {
+  min-width: 0;
+  min-height: 1.9rem;
+  padding: .16rem .2rem;
+  font-size: .72rem;
 }
 
 .heading {
   margin: 0;
-  font-size: .95rem;
+  font-size: .9rem;
 }
 
 .groups,
 .collectibles {
   display: grid;
-  gap: .55rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+  gap: .32rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .group {
   display: grid;
-  gap: .4rem;
+  gap: .28rem;
   min-inline-size: 0;
   margin: 0;
-  padding: .45rem;
+  padding: .32rem .38rem;
   border: 1px solid var(--line);
   border-radius: .45rem;
 }
 
 .group legend {
-  padding-inline: .25rem;
-  font-size: .78rem;
+  padding-inline: .2rem;
+  font-size: .72rem;
 }
 
 .choices {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: .35rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .26rem;
 }
 
 .choice {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: .3rem;
+  gap: .24rem;
   min-width: 0;
-  min-height: 44px;
-  padding: .3rem;
-  font-size: .78rem;
+  min-height: 2.05rem;
+  padding: .2rem .25rem;
+  font-size: .72rem;
 }
 
 .swatch {
-  width: .72rem;
-  height: .72rem;
-  flex: 0 0 .72rem;
+  width: .68rem;
+  height: .68rem;
+  flex: 0 0 .68rem;
   border: 1px solid #94a3b8;
   border-radius: 2px;
 }
 
 .number {
+  grid-column: span 2;
   min-width: 0;
   width: 100%;
-  min-height: 44px;
-  padding: .35rem .5rem;
+  min-height: 2.05rem;
+  padding: .22rem .45rem;
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: .4rem;
-  font: inherit;
+  font-size: .76rem;
 }
 
 .crate {
@@ -73,17 +91,23 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: .35rem .6rem;
+  gap: .28rem .5rem;
+  font-size: .73rem;
 }
 
 .lootButton {
   flex-direction: column;
   align-items: flex-start;
   text-align: start;
-  padding: .5rem;
+  padding: .3rem .35rem;
   overflow-wrap: anywhere;
+}
+
+.lootButton strong {
+  font-size: .72rem;
 }
 
 .lootButton small {
   color: var(--muted);
+  font-size: .64rem;
 }

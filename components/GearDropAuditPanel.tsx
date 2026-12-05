@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { calibrationProfiles } from "../data/calibration-profiles";
 import type { Vehicle } from "../data/vehicles";
 import { ACOUSTIC_FINGERPRINT_CARDS } from "../lib/acoustic-calibration";
@@ -41,9 +41,21 @@ export function GearDropAuditPanel({
   const isModified = vehicle !== baseVehicle;
   const limiterStatus = parseVehicleVersionMeta(vehicle, roadSpeedLimitDisabled).limiterStatus;
   const comparisonLabel = isModified ? "與原廠參考差距" : "誤差";
+  const [view, setView] = useState<"gears" | "speed" | "sound">("gears");
+  const [gearPage, setGearPage] = useState(0);
+  const pageSize = 4;
+  const pageCount = Math.ceil(gearRows.length / pageSize);
+  const page = Math.min(gearPage, pageCount - 1);
 
   return (
     <div className="gear-audit-panel" aria-label="傳動齒比掉轉與實測速度核對表">
+      <div className="game-view-tabs gear-audit-tabs" role="group" aria-label="校準單頁面">
+        <button type="button" className="mode-button" aria-pressed={view === "gears"} onClick={() => setView("gears")}>逐檔數據</button>
+        <button type="button" className="mode-button" aria-pressed={view === "speed"} onClick={() => setView("speed")}>速度核對</button>
+        {(fingerprint || calProfile) && <button type="button" className="mode-button"
+          aria-pressed={view === "sound"} onClick={() => setView("sound")}>聲音參考</button>}
+      </div>
+      {view === "gears" && <>
       <div className="gear-audit-meta-grid">
         <div>
           <span>年式／市場基準</span>
@@ -67,11 +79,11 @@ export function GearDropAuditPanel({
               <th>齒比 (總比)</th>
               <th>紅線車速</th>
               <th>升檔落點 (掉轉)</th>
-              <th>入彎退檔補油 ({gearRows[0]?.downshiftFromCornerRpm ?? 0}→)</th>
+              <th>退檔補油 ({gearRows[0]?.downshiftFromCornerRpm ?? 0}→)</th>
             </tr>
           </thead>
           <tbody>
-            {gearRows.map((row) => (
+            {gearRows.slice(page * pageSize, (page + 1) * pageSize).map((row) => (
               <tr key={row.gear}>
                 <td><strong>{row.gear} 檔</strong></td>
                 <td>{row.gearRatio.toFixed(3)} <small>({row.overallRatio.toFixed(2)})</small></td>
@@ -101,7 +113,16 @@ export function GearDropAuditPanel({
           </tbody>
         </table>
       </div>
+      {pageCount > 1 && <div className="game-pagination" aria-label="齒比表頁面">
+        <button type="button" className="mode-button" aria-label="上一頁檔位" disabled={page === 0}
+          onClick={() => setGearPage(page - 1)}>‹</button>
+        <span aria-live="polite">{page + 1} / {pageCount}</span>
+        <button type="button" className="mode-button" aria-label="下一頁檔位" disabled={page + 1 === pageCount}
+          onClick={() => setGearPage(page + 1)}>›</button>
+      </div>}
+      </>}
 
+      {view === "speed" &&
       <div className="gear-audit-benchmark-box">
         <div className="gear-audit-bench-head">
           <strong>📊 模擬性能 vs 公開實測／原廠基準{isModified ? "（目前顯示改裝後模擬值）" : ""}</strong>
@@ -140,8 +161,9 @@ export function GearDropAuditPanel({
           </div>
         </div>
       </div>
+      }
 
-      {(fingerprint || calProfile) && (
+      {view === "sound" && (fingerprint || calProfile) && (
         <div className="gear-audit-acoustic-card">
           <strong>🎧 {fingerprint ? fingerprint.title : `${baseVehicle.name} 聲學與量測卡`}{vehicle.engineSourceId ? "（原廠車參考）" : ""}</strong>
           {fingerprint && (

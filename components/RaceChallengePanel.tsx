@@ -250,7 +250,7 @@ function ChallengeBoard({ mode, vehicle, readState, onAwardCash, gamepadConnecte
     : null;
 
   return (
-    <section className={styles.panel} aria-label={mode === "traffic" ? "灣岸車流閃避" : "孤輪平衡挑戰"}>
+    <section className={styles.panel} data-mode={mode} aria-label={mode === "traffic" ? "灣岸車流閃避" : "孤輪平衡挑戰"}>
       <div className={styles.heading}>
         <div>
           <h2>{mode === "traffic" ? "灣岸車流閃避" : "孤輪平衡挑戰"}</h2>

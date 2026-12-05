@@ -20,6 +20,7 @@ import type { PerformanceTimer } from "../lib/simulation";
 import { computePerformanceRating } from "../lib/vehicle-builds";
 import type { TuningBuild } from "../lib/vehicle-builds";
 import { GhostExchange } from "./GhostExchange";
+import { GameDialog } from "./GameDialog";
 
 const CATEGORY_OPTIONS: readonly { value: CatalogOpponent["category"]; label: string }[] = [
   { value: "motorcycle", label: "機車" },
@@ -217,14 +218,11 @@ export function DragRacePanel({
     onEarnCash(cashEarned, won);
   }, [ghost, onEarnCash, oppRating.score, reactionTimeS, timeDelta, treeStage]);
 
+  const [showOpponents, setShowOpponents] = useState(false);
   return (
     <div className="drag-race-panel" role="region" aria-label="0–400 公尺直線加速聖誕樹 PK">
       <div className="drag-race-header">
-        <div>
-          <strong>🏁 0–400 m DRAG STRIP 直線加速賽</strong>
-          <span className="drag-race-sub">聖誕樹倒數、RT 反應時間與像素雙車道</span>
-        </div>
-        <div className="drag-opponent-Pickers">
+        <div className="race-event-actions">
           <button
             type="button"
             className="mode-button pcr-stage-btn"
@@ -232,6 +230,13 @@ export function DragRacePanel({
           >
             🚦 聖誕樹起跑
           </button>
+          <button type="button" className="mode-button" onClick={() => setShowOpponents(true)}>對手</button>
+          <GhostExchange base={baseVehicle} build={build} trace={treeStage === "green" ? completedDrag : null}
+            reactionTime={reactionTimeS} opponentLocked={opponentLocked} ghost={ghost} onGhostChange={setGhost}
+            onApplyRecipe={onApplyRecipe} />
+        </div>
+        {showOpponents && <GameDialog title="直線 PK 對手" onClose={() => setShowOpponents(false)}>
+          <div className="drag-opponent-Pickers">
           <select
             aria-label="對手分類"
             disabled={opponentLocked || Boolean(ghost)}
@@ -280,7 +285,8 @@ export function DragRacePanel({
               同級推薦
             </button>
           )}
-        </div>
+          </div>
+        </GameDialog>}
       </div>
 
       {/* Pixel Car Racer Classic Drag Strip Christmas Tree */}
@@ -295,7 +301,7 @@ export function DragRacePanel({
           <span className="tree-bulb tree-red" data-on={treeStage === "foul" || undefined}>FOUL</span>
         </div>
         <span className="tree-callout" role="status">
-          {treeMessage ?? "點選「🚦 聖誕樹起跑」體驗 0.4s 黃燈倒數與 RT 反應時間對決！"}
+          {treeMessage ?? "按起跑排位，綠燈亮起再給油。"}
         </span>
       </div>
 
@@ -359,9 +365,6 @@ export function DragRacePanel({
           </span>
         )}
       </div>
-      <GhostExchange base={baseVehicle} build={build} trace={treeStage === "green" ? completedDrag : null}
-        reactionTime={reactionTimeS} opponentLocked={opponentLocked} ghost={ghost} onGhostChange={setGhost}
-        onApplyRecipe={onApplyRecipe} />
     </div>
   );
 }

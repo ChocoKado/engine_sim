@@ -5,8 +5,19 @@ import { cars } from "../data/cars.ts";
 import { enduranceCars } from "../data/endurance-cars.ts";
 import { formulaOneCars } from "../data/formula-one.ts";
 import { vehicles } from "../data/vehicles.ts";
-import { resolvePixelVehicleSpec } from "../lib/pixel-art.ts";
+import { resolvePixelVehicleSpec, resolvePixelViewport } from "../lib/pixel-art.ts";
 import { applyTuningBuild, STOCK_TUNING_BUILD } from "../lib/vehicle-builds.ts";
+
+test("pixel camera keeps both axles, wheels, and roadway in wide and portrait frames", () => {
+  for (const [width, height] of [[1382, 226], [818, 84], [360, 112], [280, 155]]) {
+    const view = resolvePixelViewport(width, height);
+    assert.ok(Math.abs(view.width - view.height * width / height) < 1);
+    assert.ok(view.left <= 68 && view.left + view.width >= 202);
+    assert.ok(view.top <= 44 && view.top + view.height === 112);
+  }
+  assert.ok(resolvePixelViewport(818, 84).width > 320, "landscape continues the scenery past the default frame");
+  assert.deepEqual(resolvePixelViewport(0, 0), { width: 320, height: 112, left: 0, top: 0 });
+});
 
 test("M32 removes Three.js dependency and maps all terrestrial vehicles to crisp 2D pixel specs", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));

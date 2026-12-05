@@ -59,7 +59,15 @@ interface RidingControlsProps {
   onPedalChange: (pedal: Pedal, opening: number) => void;
   resetKey: number;
   recordingComparison?: ReactNode;
+  driveSettings?: ReactNode;
 }
+
+const SETTING_PAGES = [
+  { id: "sound", label: "聲音" },
+  { id: "scene", label: "場景" },
+  { id: "drive", label: "駕駛" },
+  { id: "record", label: "錄製" },
+] as const;
 
 function isInteractiveInputTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -517,22 +525,22 @@ export function RidingControls({
   wetSurfaceEnabled = false, onToggleWetSurface,
   manualBlipEnabled = false, onToggleManualBlip,
   nosShotPs = 0,
-  recordingComparison,
+  recordingComparison, driveSettings,
 }: Omit<
   RidingControlsProps,
   "powerOn" | "pitControls" | "engineFailed" | "onToggleEngine" | "onReset" | "audioStatus" | "onToggleAudio"
   | "onShift" | "onPedalChange" | "resetKey" | "nosBottlePct" | "nosActive" | "onNosChange"
 >) {
+  const [page, setPage] = useState<(typeof SETTING_PAGES)[number]["id"]>("sound");
   return (
-    <section className="panel controls-panel" aria-labelledby="controls-title">
-      <div className="control-heading">
-        <div>
-          <h2 id="controls-title">{title}</h2>
-          <p className="controls-shortcut-hint">
-            踏板上滑 0–100% 類比開度，放手自動歸零 · 鍵盤 <code>W/↑</code> 油門、<code>S/↓</code> 煞車、<code>Q/E</code> 換檔{nosShotPs > 0 ? <>、<code>N</code> 氮氣</> : ""}
-          </p>
-        </div>
+    <section className="game-settings" aria-label={title}>
+      <div className="game-view-tabs" role="group" aria-label="電控音訊頁面">
+        {SETTING_PAGES.map(({ id, label }) => (
+          <button key={id} type="button" className="mode-button" aria-pressed={page === id}
+            onClick={() => setPage(id)}>{label}</button>
+        ))}
       </div>
+      {page === "sound" && <>
       <div className="secondary-settings-grid">
         <div className="volume-controls">
           <label className="volume-label" htmlFor="engine-volume">音量</label>
@@ -584,7 +592,8 @@ export function RidingControls({
           ))}
         </div>
       )}
-      {onAcousticEnvironmentChange && (
+      </>}
+      {page === "scene" && onAcousticEnvironmentChange && (
         <div className="acoustic-env-controls" role="group" aria-label="聲學空間與像素場景">
           <span className="acoustic-env-label">場景／聲學</span>
           {ACOUSTIC_ENVIRONMENTS.map((preset) => (
@@ -601,6 +610,7 @@ export function RidingControls({
           ))}
         </div>
       )}
+      {page === "drive" && <>
       <div className="mod-effect-toggles" role="group" aria-label="電控與改裝聲浪特效（可複選）">
         <span className="mod-effect-label">電控／路況</span>
         {onToggleLaunchControl && (
@@ -683,8 +693,13 @@ export function RidingControls({
             進氣・渦輪顫振 (Stu-tu-tu)
           </button>
         )}
+        {driveSettings}
       </div>
-      {recordingComparison}
+      <p className="controls-shortcut-hint">
+        踏板上滑 0–100%，放手歸零。<code>W/↑</code> 油門、<code>S/↓</code> 煞車、<code>Q/E</code> 換檔{nosShotPs > 0 ? <>、<code>N</code> 氮氣</> : ""}。
+      </p>
+      </>}
+      {page === "record" && recordingComparison}
     </section>
   );
 }

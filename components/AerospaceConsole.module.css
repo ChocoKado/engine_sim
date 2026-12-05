@@ -1,17 +1,240 @@
-.options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
-.options:has(label:only-child) { grid-template-columns: minmax(0, 1fr); }
-.detail { color: var(--muted); font-size: .72rem; line-height: 1.25; }
-.instruments { grid-template-columns: minmax(0, 1fr) minmax(5rem, .48fr); align-items: center; }
-.instruments :global(.readout-value) { font-size: clamp(1.55rem, 5vw, 3.1rem); }
-.metric { display: grid; align-content: center; gap: .2rem; }
-.metric output { font: 750 .87rem/1.1 var(--mono); color: var(--accent); }
-.spools { display: grid; gap: .45rem; }
-.progress { width: 100%; height: .55rem; grid-column: 1 / -1; accent-color: var(--accent); }
-.command { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .25rem .55rem; color: var(--muted); font-size: .9rem; }
-.command span:last-of-type { font-family: var(--mono); }
-.command input { grid-column: 1 / -1; }
-.profile { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.console {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  gap: .5rem;
+}
 
-@media (max-width: 390px) {
-  .options:not(:has(label:only-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .45rem;
+}
+
+.header select {
+  min-width: 0;
+  min-height: 2.5rem;
+  padding-inline: .6rem;
+  border: 1px solid var(--line);
+  border-radius: .48rem;
+  color: var(--text);
+  background: var(--surface-elev);
+  font: 700 1rem/1.2 var(--mono);
+}
+
+.views, .profile, .actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .4rem;
+}
+
+.bench {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: .5rem;
+  min-height: 0;
+}
+
+.bench[hidden] { display: none; }
+
+.display {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  overflow: hidden;
+}
+
+.stage {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  isolation: isolate;
+  container-type: size;
+  background:
+    radial-gradient(ellipse at 40% 47%, #14344b 0%, transparent 65%),
+    repeating-linear-gradient(0deg, #578fac18 0 1px, transparent 1px 1.4rem),
+    repeating-linear-gradient(90deg, #578fac18 0 1px, transparent 1px 1.4rem),
+    #09131f;
+}
+
+.stage::before {
+  content: "";
+  position: absolute;
+  inset: 12% 6%;
+  border-inline: 1px solid #6aaac455;
+  border-block: 1px dashed #6aaac438;
+  pointer-events: none;
+}
+
+.stage figcaption {
+  position: absolute;
+  inset: auto .45rem .38rem auto;
+  color: #b1c7d2;
+  font: 650 .68rem/1 var(--mono);
+  background: #09131f;
+  padding: .2rem .32rem;
+  border: 1px solid #35546b;
+  border-radius: .22rem;
+}
+
+.machine {
+  position: relative;
+  margin-inline: auto;
+  width: min(66%, 42rem, 260cqh);
+  aspect-ratio: 3.2;
+  color: #6de8fd;
+}
+
+.housing {
+  position: absolute;
+  z-index: 1;
+  inset: 21% 22% 21% 13%;
+  overflow: hidden;
+  border: 1px solid #80a4b8;
+  border-radius: 20% 6% 6% 20% / 72% 24% 24% 72%;
+  background: linear-gradient(180deg, #8ca9b9 0%, #435b6e 32%, #263a4b 49%, #192c3e 50%, #4c6579 95%);
+  box-shadow: inset 0 2px 2px #d4e8f266, 0 4px 12px #0008;
+}
+
+.core {
+  position: absolute;
+  inset: 28% 8% 28% 22%;
+  border-block: 1px solid currentColor;
+  background: repeating-linear-gradient(115deg, #0c1a29 0 5%, currentColor 6% 8%, #334d64 8% 12%);
+  filter: drop-shadow(0 0 .18rem currentColor);
+}
+
+.mount {
+  position: absolute;
+  inset: 72% 24% 8% 41%;
+  background: repeating-linear-gradient(135deg, #26374b 0 7px, #536982 8px 10px);
+  clip-path: polygon(9% 0, 76% 0, 100% 100%, 0 100%);
+}
+
+.rotor {
+  position: absolute;
+  z-index: 2;
+  inset: 14% auto auto 7%;
+  height: 72%;
+  aspect-ratio: 1;
+  border: 2px solid #80a4b8;
+  border-radius: 50%;
+  background: radial-gradient(circle, #b7ceda 0 12%, #334b60 13% 22%, #132331 23% 65%, #566f83 67% 100%);
+  box-shadow: 0 0 .35rem #0008;
+}
+
+.blade {
+  position: absolute;
+  inset: 50% auto auto 45%;
+  width: 10%;
+  height: 41%;
+  transform-origin: top center;
+  background: linear-gradient(90deg, #a5cddd, #497188);
+  border-radius: 50% 10% 65% 20%;
+}
+
+.machine:is([data-kind="piston"], [data-kind="turboprop"]) .rotor {
+  inset: 0 auto auto 0;
+  height: 100%;
+  border: none;
+  background: radial-gradient(circle, #c0dae8 0 8%, #465e71 9% 15%, transparent 16%);
+  box-shadow: none;
+}
+
+.machine:is([data-kind="piston"], [data-kind="turboprop"]) .blade { height: 48%; }
+.machine[data-kind="piston"] .core { color: #f0ae6d; }
+.machine[data-kind="turbojet"] .housing { inset-block: 28%; }
+
+.exhaust {
+  position: absolute;
+  inset: 35% -5% 35% 71%;
+  transform-origin: left;
+  background: linear-gradient(90deg, #9df4ff, #2fbbea9c 26%, #40a1f400);
+  clip-path: polygon(0 31%, 100% 0, 100% 100%, 0 69%);
+}
+
+.machine[data-kind="rocket"] { color: #ffb16b; }
+.machine[data-kind="rocket"] .housing {
+  inset: 13% 26% 13% 17%;
+  border-radius: 0;
+  clip-path: polygon(0 24%, 33% 24%, 45% 35%, 69% 18%, 100% 2%, 100% 98%, 69% 82%, 45% 65%, 33% 76%, 0 76%);
+}
+.machine[data-kind="rocket"] .exhaust {
+  inset: 19% -6% 19% 68%;
+  background: linear-gradient(90deg, #fff0bd 3%, #ff994e 32%, #fa512a00);
+}
+
+.instruments {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: .38rem .8rem;
+  padding: clamp(.45rem, 1.3vh, 1rem);
+  background: linear-gradient(135deg, var(--surface-elev), var(--surface));
+  border-top: 1px solid var(--line);
+  font: 750 .82rem/1.15 var(--mono);
+}
+
+.output { display: grid; gap: .14rem; }
+.output span, .metric span { color: var(--muted); font-size: .72rem; }
+.output strong { color: var(--accent); font-size: clamp(1.3rem, 4.5vh, 2.8rem); white-space: nowrap; }
+.output small { color: var(--muted); font-size: .77rem; }
+.metric { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .12rem .42rem; }
+.metric output { color: var(--accent); }
+.spools { display: grid; gap: .28rem; }
+.progress { width: 100%; height: .35rem; grid-column: 1 / -1; accent-color: var(--accent); }
+
+.controls, .specs {
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  min-height: 0;
+  gap: clamp(.32rem, 1.55vh, .95rem);
+  padding: clamp(.48rem, 2vh, 1.1rem);
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--surface);
+}
+
+.controls .command {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .15rem .55rem;
+  color: var(--muted);
+  font-size: .83rem;
+}
+
+.command span:nth-child(2) { font: 750 .82rem/1 var(--mono); color: var(--accent); }
+.command input { grid-column: 1 / -1; min-height: clamp(1.75rem, 4.4vh, 2.75rem); }
+.specs { justify-items: start; }
+.specs p { color: var(--muted); margin: .2rem 0 0; }
+.specs strong { color: var(--accent); }
+.specs a { color: var(--accent); padding-block: .55rem; }
+
+@media (min-width: 48rem), (orientation: landscape) and (min-width: 32rem) {
+  .bench { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1.65fr) minmax(10rem, 1fr); }
+  .header select { width: min(100%, 25rem); }
+}
+
+@media (max-height: 30rem) and (orientation: landscape) {
+  .console, .bench { gap: .32rem; }
+  .header select, .views button, .actions button, .profile button { min-height: 2.35rem; }
+  .controls { gap: .32rem; }
+}
+
+@media (max-height: 22rem) and (orientation: landscape) {
+  .controls .command { grid-template-columns: auto minmax(0, 1fr) 2.5rem; }
+  .command span:nth-child(2) { grid-column: 3; grid-row: 1; text-align: right; }
+  .command input { grid-column: 2; grid-row: 1; min-height: 2.25rem; }
 }

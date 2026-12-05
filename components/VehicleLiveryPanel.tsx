@@ -52,8 +52,13 @@ export function VehicleLiveryPanel({
   onGoTournament?: () => void;
 }) {
   const [notice, setNotice] = useState("");
+  const [page, setPage] = useState("lower");
+  const [cratePage, setCratePage] = useState(0);
   const owned = career?.bossCollectibles ?? [];
   const equipped = livery?.collectibles ?? [];
+  const crates = career?.bossCrates ?? [];
+  const crateIndex = Math.min(cratePage, Math.max(0, crates.length - 1));
+  const crateId = crates[crateIndex];
 
   function update(patch: Partial<VehicleLivery>) {
     onChange(normalizeVehicleLivery({ ...livery, ...patch }));
@@ -69,60 +74,63 @@ export function VehicleLiveryPanel({
   }
 
   return (
-    <section className={styles.panel} aria-label="像素拉花與決賽收藏">
-      <h3 className={styles.heading}>拉花與照明</h3>
-      <div className={styles.groups}>
-        <ColorChoices label="雙色下擺" options={LOWER_PAINT_COLORS} selected={livery?.lowerPaint}
-          disabled={disabled} onChange={(lowerPaint) => update({ lowerPaint })} />
-        <ColorChoices label="賽車條紋" options={STRIPE_COLORS} selected={livery?.stripe}
-          disabled={disabled} onChange={(stripe) => update({ stripe })} />
-        <ColorChoices label="底盤霓虹" options={UNDERGLOW_COLORS} selected={livery?.underglow}
-          disabled={disabled} onChange={(underglow) => update({ underglow })} />
+    <section className={`${styles.panel} ${styles.compact}`} aria-label="像素拉花與決賽收藏">
+      <div className={styles.tabs} role="group" aria-label="拉花與收藏分類">
+        {Object.entries({ lower: "下擺", stripe: "條紋", glow: "霓虹", number: "號碼燈", loot: "收藏" }).map(([id, label]) => (
+          <button key={id} type="button" className="mode-button" aria-pressed={id === page} onClick={() => setPage(id)}>{label}</button>
+        ))}
+      </div>
+      {page === "lower" && <ColorChoices label="雙色下擺" options={LOWER_PAINT_COLORS} selected={livery?.lowerPaint}
+        disabled={disabled} onChange={(lowerPaint) => update({ lowerPaint })} />}
+      {page === "stripe" && <ColorChoices label="賽車條紋" options={STRIPE_COLORS} selected={livery?.stripe}
+        disabled={disabled} onChange={(stripe) => update({ stripe })} />}
+      {page === "glow" && <ColorChoices label="底盤霓虹" options={UNDERGLOW_COLORS} selected={livery?.underglow}
+        disabled={disabled} onChange={(underglow) => update({ underglow })} />}
+      {page === "number" && (
         <fieldset className={styles.group} disabled={disabled}>
-          <legend>車門號碼</legend>
-          <input className={styles.number} type="number" inputMode="numeric" min={0} max={99} step={1}
-            aria-label="車門號碼 0 至 99" placeholder="0–99" value={livery?.raceNumber ?? ""}
-            onChange={(event) => {
-              const input = event.currentTarget;
-              if (input.value === "") update({ raceNumber: undefined });
-              else if (input.validity.valid) update({ raceNumber: input.valueAsNumber });
-            }} />
-          <button className={`mode-button ${styles.choice}`} type="button" aria-pressed={livery?.yellowHeadlights === true}
-            disabled={!hasHeadlamps} onClick={() => update({ yellowHeadlights: !livery?.yellowHeadlights })}>
-            黃色頭燈膜
-          </button>
+          <legend>號碼與頭燈</legend>
+          <div className={styles.choices}>
+            <input className={styles.number} type="number" inputMode="numeric" min={0} max={99} step={1}
+              aria-label="車門號碼 0 至 99" placeholder="號碼 0–99" value={livery?.raceNumber ?? ""}
+              onChange={(event) => {
+                const input = event.currentTarget;
+                if (input.value === "") update({ raceNumber: undefined });
+                else if (input.validity.valid) update({ raceNumber: input.valueAsNumber });
+              }} />
+            <button className={`mode-button ${styles.choice}`} type="button" aria-pressed={livery?.yellowHeadlights === true}
+              disabled={!hasHeadlamps} onClick={() => update({ yellowHeadlights: !livery?.yellowHeadlights })}>黃色頭燈膜</button>
+          </div>
         </fieldset>
-      </div>
-
-      <h3 className={styles.heading}>決賽稀有箱與限定收藏</h3>
-      <p className="drag-race-sub">賞金生涯每座盃賽擊敗決賽 Boss 可取得一箱。開箱優先獲得未收藏的外觀零件。</p>
-      {!!career?.bossCrates?.length && (
-        <div className={styles.panel}>
-          {career.bossCrates.map((id) => (
-            <div className={styles.crate} key={id}>
-              <strong>{TOURNAMENT_CUPS.find((cup) => cup.id === id)?.title}</strong>
-              <button className={`mode-button ${styles.choice}`} disabled={disabled || !onChangeCareer} type="button"
-                onClick={() => openCrate(id)}>開啟稀有箱</button>
-            </div>
-          ))}
-        </div>
       )}
-      {notice && <p className="shop-wallet-notice" role="status">{notice}</p>}
-      <div className={styles.collectibles}>
-        {(Object.keys(BOSS_COLLECTIBLES) as BossCollectibleId[]).map((id) => {
-          const isOwned = owned.includes(id);
-          return (
-            <button key={id} className={`mode-button ${styles.choice} ${styles.lootButton}`} type="button"
-              disabled={disabled || !isOwned} aria-pressed={isOwned && equipped.includes(id)}
-              onClick={() => update({ collectibles: equipped.includes(id) ? equipped.filter((item) => item !== id) : [...equipped, id] })}>
-              <strong>{BOSS_COLLECTIBLES[id].label}</strong>
-              <small>{isOwned ? BOSS_COLLECTIBLES[id].description : "待收藏"}</small>
-            </button>
-          );
-        })}
-      </div>
-      {onGoTournament && !career?.bossCrates?.length && (
-        <button className={`mode-button ${styles.choice}`} type="button" onClick={onGoTournament}>前往錦標賽</button>
+      {page === "loot" && (
+        <>
+          <div className={styles.collectibles}>
+            {(Object.keys(BOSS_COLLECTIBLES) as BossCollectibleId[]).map((id) => {
+              const isOwned = owned.includes(id);
+              const item = BOSS_COLLECTIBLES[id];
+              return (
+                <button key={id} className={`mode-button ${styles.choice} ${styles.lootButton}`} type="button" title={item.description}
+                  disabled={disabled || !isOwned} aria-pressed={isOwned && equipped.includes(id)}
+                  onClick={() => update({ collectibles: equipped.includes(id) ? equipped.filter((current) => current !== id) : [...equipped, id] })}>
+                  <strong>{item.label}</strong>
+                  <small>{isOwned ? equipped.includes(id) ? "已裝備" : "可裝備" : "待收藏"}</small>
+                </button>
+              );
+            })}
+          </div>
+          {crateId ? (
+            <div className={styles.crate}>
+              {crates.length > 1 && <button type="button" className="mode-button" aria-label="下一個稀有箱"
+                onClick={() => setCratePage((crateIndex + 1) % crates.length)}>{crateIndex + 1}／{crates.length} ›</button>}
+              <span>{TOURNAMENT_CUPS.find((cup) => cup.id === crateId)?.title}</span>
+              <button className={`mode-button ${styles.choice}`} disabled={disabled || !onChangeCareer} type="button"
+                onClick={() => openCrate(crateId)}>開啟稀有箱</button>
+            </div>
+          ) : onGoTournament && (
+            <button className={`mode-button ${styles.choice}`} type="button" onClick={onGoTournament}>錦標賽決賽可獲稀有箱</button>
+          )}
+          {notice && <small role="status">{notice}</small>}
+        </>
       )}
     </section>
   );

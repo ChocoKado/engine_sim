@@ -2,6 +2,22 @@ import type { Vehicle } from "../data/vehicles.ts";
 import type { TuningBuild } from "./vehicle-builds.ts";
 import { LOWER_PAINT_COLORS, normalizeVehicleLivery, STRIPE_COLORS, UNDERGLOW_COLORS } from "./vehicle-livery.ts";
 
+export const PIXEL_STAGE_WIDTH = 320;
+export const PIXEL_STAGE_HEIGHT = 112;
+
+export function resolvePixelViewport(cssWidth: number, cssHeight: number) {
+  const aspectRatio = cssWidth > 0 && cssHeight > 0 ? cssWidth / cssHeight : PIXEL_STAGE_WIDTH / PIXEL_STAGE_HEIGHT;
+  // Keep the roadway and wheelie envelope in frame. On wide screens, extend the world horizontally.
+  const height = Math.round(Math.max(68, Math.min(PIXEL_STAGE_HEIGHT, PIXEL_STAGE_WIDTH / aspectRatio)));
+  const width = Math.round(Math.max(192, Math.min(1600, height * aspectRatio)));
+  return {
+    width,
+    height,
+    left: Math.floor((PIXEL_STAGE_WIDTH - width) / 2),
+    top: PIXEL_STAGE_HEIGHT - height,
+  };
+}
+
 export type PixelArchetype =
   | "modernBike"
   | "classicBike"
@@ -25,15 +41,22 @@ export interface PixelVehicleSpec {
   readonly rimLipHex: string;
   readonly caliperHex: string;
   readonly rideDropPx: number;
+  readonly rakePitchDeg: number;
   readonly hasFrontIntercooler: boolean;
   readonly hasBlowerScoop: boolean;
+  readonly hasGiantProBlower: boolean;
   readonly hasHoodScoop: boolean;
   readonly hasHalo: boolean;
   readonly hasBigWing: boolean;
+  readonly hasTimeAttackAero: boolean;
   readonly hasHoopWing: boolean;
   readonly hasDucktail: boolean;
   readonly hasTitaniumTip: boolean;
+  readonly hasHoodExitPipe: boolean;
+  readonly hasSidePipe: boolean;
   readonly hasDragSlicks: boolean;
+  readonly hasWheelieBar: boolean;
+  readonly nosFlameMode: "none" | "cyan" | "plasma";
   readonly isOpenTop: boolean;
   readonly lengthPx: number;
   readonly wheelRadiusPx: number;
@@ -93,6 +116,8 @@ const PAINT_PRESET_HEX: Record<NonNullable<TuningBuild["paintPreset"]>, string |
   cyberCyan: "#06b6d4",
   matteBlack: "#1e2430",
   sakuraPink: "#ec4899",
+  goldChrome: "#f59e0b",
+  chameleon: "#7c3aed",
 };
 
 function clampByte(n: number): number {
@@ -119,6 +144,9 @@ function resolveBasePaint(vehicle: Vehicle): { body: string; accent: string; rim
   if (id === "red-bull-rb19") return { body: "#172554", accent: "#facc15", rim: "#dc2626" };
   if (id === "brawn-bgp001" || id === "brawn-gp-bgp-001") return { body: "#f1f5f9", accent: "#bef264", rim: "#cbd5e1" };
   if (id === "subaru-impreza-22b-sti") return { body: "#1656d0", accent: "#f43f5e", rim: "#eab308" };
+  if (id === "toyota-ae86-itb") return { body: "#f8fafc", accent: "#0f172a", rim: "#334155" };
+  if (id === "mitsubishi-lancer-evo-vi-tme") return { body: "#dc2626", accent: "#f8fafc", rim: "#f8fafc" };
+  if (id === "honda-rc211v") return { body: "#ea580c", accent: "#1e293b", rim: "#f97316" };
   if (id === "bugatti-chiron") return { body: "#1d4ed8", accent: "#0f172a", rim: "#cbd5e1" };
   if (id === "honda-civic-type-r-ek9" || id === "honda-integra-type-r-dc2" || id === "honda-nsx-na2") {
     return { body: "#f4f4f0", accent: "#dc2626", rim: "#f8fafc" };
@@ -215,8 +243,9 @@ export function resolvePixelVehicleSpec(vehicle: Vehicle, build?: TuningBuild): 
 
   const stance = build?.stanceLevel ?? "stock";
   const rideDropPx = isBike
-    ? (stance === "slammed" ? 2 : stance === "lowered" ? 1 : 0)
-    : (stance === "slammed" ? 3 : stance === "lowered" ? 2 : 0);
+    ? (stance === "slammed" ? 2 : stance === "lowered" || stance === "dragRake" ? 1 : 0)
+    : (stance === "slammed" ? 3 : stance === "lowered" ? 2 : stance === "dragRake" ? 1 : 0);
+  const rakePitchDeg = stance === "dragRake" ? (isBike ? -1.2 : -1.8) : 0;
 
   const defaultBigWing = Boolean(
     archetype === "enduranceProto" || archetype === "formula1"
@@ -225,33 +254,55 @@ export function resolvePixelVehicleSpec(vehicle: Vehicle, build?: TuningBuild): 
   const defaultHoopWing = /supra-a80|rx-7|nsx/i.test(vehicle.id);
   const wingPref = build?.wingStyle ?? "factory";
   const canCustomWing = !isBike && archetype !== "formula1";
+  const hasTimeAttackAero = canCustomWing && wingPref === "timeAttackAero";
   const hasBigWing = canCustomWing && wingPref !== "factory" ? wingPref === "gtWing" : defaultBigWing;
   const hasHoopWing = canCustomWing && wingPref !== "factory" ? false : defaultHoopWing;
   const hasDucktail = canCustomWing && wingPref === "ducktail";
+
+  const isChameleon = build?.paintPreset === "chameleon";
+  const isGoldChrome = build?.paintPreset === "goldChrome";
+  const shadeHex = isChameleon ? "#1e1b4b" : isGoldChrome ? "#92400e" : adjustHex(body, -42);
+  const highlightHex = isChameleon ? "#2dd4bf" : isGoldChrome ? "#fef08a" : adjustHex(body, 38);
+
+  const intakeExh = build?.intakeExhaustTier ?? "stock";
+  const tireCompound = build?.tireCompound ?? "street";
+  const nosTier = build?.nosTier ?? "none";
 
   return {
     archetype,
     isBike,
     bodyHex: body,
-    shadeHex: adjustHex(body, -42),
-    highlightHex: adjustHex(body, 38),
+    shadeHex,
+    highlightHex,
     accentHex: basePaint.accent,
     rimHex,
     rimLipHex,
     caliperHex: vehicle.brand === "Porsche" ? "#facc15" : "#ef4444",
     rideDropPx,
+    rakePitchDeg,
     hasFrontIntercooler: Boolean(
       vehicle.kind === "car"
-      && ((vehicle.turbocharger && vehicle.turbocharger.maxBoostBar >= 0.85) || build?.intercoolerTier === "raceCore"),
+      && (
+        (vehicle.turbocharger && vehicle.turbocharger.maxBoostBar >= 0.85)
+        || build?.intercoolerTier === "raceCore"
+        || build?.intercoolerTier === "iceTank"
+        || build?.forcedInductionTier === "twincharged"
+      ),
     ),
-    hasBlowerScoop: Boolean(vehicle.supercharger?.whineStyle === "roots"),
+    hasBlowerScoop: Boolean(vehicle.supercharger?.whineStyle === "roots" || build?.forcedInductionTier === "proModBlower"),
+    hasGiantProBlower: build?.forcedInductionTier === "proModBlower",
     hasHoodScoop: vehicle.id === "subaru-impreza-22b-sti",
     hasHalo: MODERN_HALO_F1_IDS.has(vehicle.id),
     hasBigWing,
+    hasTimeAttackAero,
     hasHoopWing,
     hasDucktail,
-    hasTitaniumTip: build?.intakeExhaustTier === "titanium",
-    hasDragSlicks: build?.tireCompound === "dragRadial",
+    hasTitaniumTip: intakeExh === "titanium",
+    hasHoodExitPipe: intakeExh === "hoodExit",
+    hasSidePipe: intakeExh === "shortPipe",
+    hasDragSlicks: tireCompound === "dragRadial" || tireCompound === "fullSlick" || tireCompound === "proDragWrinkle",
+    hasWheelieBar: tireCompound === "proDragWrinkle",
+    nosFlameMode: nosTier === "purgeQuad" ? "plasma" : nosTier !== "none" ? "cyan" : "none",
     isOpenTop: vehicle.id === "porsche-carrera-gt",
     lengthPx: isBike ? 56 : archetype === "formula1" || archetype === "enduranceProto" ? 96 : 88,
     wheelRadiusPx: isBike ? 9 : archetype === "formula1" ? 10 : 9,

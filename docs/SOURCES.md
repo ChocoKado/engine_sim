@@ -496,6 +496,11 @@ GR Supra 車型基準採較柔和的卸壓聲。選「進氣・渦輪顫振」�
 
 四款無同版來源的實測極速維持 `unknown`，模擬速度由 `scripts/speed-audit.mjs` 計算。車型設定分別位於 `data/road-cars.ts`、`data/expanded-yamaha-kawasaki.ts`、`data/honda.ts`，核對見 `tests/m42-legendary-models.test.mjs`。
 
+## M43 全螢幕零捲動佈局與瘋狂改裝擴充（2026-12-05）
+
+- **四款新增移植供體**：直接引用既有已附來源之車型設定——**Mazda 787B ’91**（`R26B` 周邊汽口四轉子）、**Ferrari F2004 ’04**（`Tipo 053` 19,000 RPM V10）、**Dodge Challenger SRT Hellcat**（6.2L 魯式機械增壓 V8）與 **Bugatti Chiron ’16**（8.0L 四渦輪 W16）。整車估算重量、轉接容許量與離合器容量升級仍為街機遊戲近似，未代表實車底盤空間或法規可行性。
+- **Pro-Mod 與狂暴改裝零件聲明**：偏時點火狂暴電腦（`bangBangAntiLag`）、機械＋渦輪雙增壓（`twincharged`）、突出引擎蓋 Pro-Mod 巨型增壓塔（`proModBlower`）、引擎蓋直出煙囪排氣管（`hoodExit`）、等長頭段對稱修正（`equalLength`）、NHRA 皺壁巨胎＋車尾防孤輪架（`proDragWrinkle`）、冰水箱循環（`iceTank`）與四階段電漿笑氣（`purgeQuad`）之倍率、熱負荷及像素火焰／車體配件皆屬 D 級遊戲娛樂近似，與 120 Hz 物理及 AudioWorklet 共用同一即時狀態。
+
 ## 4. 開發者引用習慣
 
 每新增或修改一筆真實規格，請保存來源 URL、核對日、年式/地區/型號、原始值、單位、證據等級（A/B/C/D），以及對應的設定檔/測試；找不到資料就填 `unknown` 而不是猜。

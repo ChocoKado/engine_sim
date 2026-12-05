@@ -132,7 +132,28 @@ const audioLabel: Record<AudioStatus, string> = {
   muted: "啟用聲音", starting: "啟動聲音中", enabled: "靜音", paused: "恢復聲音", unavailable: "重試聲音",
 };
 
-function Bench({ engine }: { engine: AerospaceEngine }) {
+function BenchStage({ engine, state }: { engine: AerospaceEngine; state: AerospaceState }) {
+  const propeller = engine.kind === "piston" || engine.kind === "turboprop";
+  const rocket = engine.kind === "rocket";
+  const blades = propeller ? engine.propellerBlades : 8;
+
+  return <figure className={styles.stage} aria-label={`${engine.name} 推進示意`}>
+    <div className={styles.machine} data-kind={engine.kind} aria-hidden="true">
+      <span className={styles.exhaust} style={{ opacity: state.outputLevel, transform: `scaleX(${.4 + state.outputLevel * .6})` }} />
+      <div className={styles.housing}>
+        <div className={styles.core} style={{ opacity: .34 + state.primary * .66 }} />
+      </div>
+      {!rocket && <div className={styles.rotor} style={{ transform: `rotate(${state.shaftAngle}rad)` }}>
+        {Array.from({ length: blades }, (_, index) => <span className={styles.blade} key={index}
+          style={{ transform: `rotate(${index * 360 / blades}deg)` }} />)}
+      </div>}
+      <span className={styles.mount} />
+    </div>
+    <figcaption>台架示意</figcaption>
+  </figure>;
+}
+
+function Bench({ engine, visible }: { engine: AerospaceEngine; visible: boolean }) {
   const [controls, setControls] = useState(INITIAL_AEROSPACE_INPUT);
   const input = useRef(controls);
   const liveState = useRef(INITIAL_AEROSPACE_STATE);
@@ -183,49 +204,37 @@ function Bench({ engine }: { engine: AerospaceEngine }) {
   const outputUnit = propeller ? "kW" : "kN";
   const value = propeller ? state.powerKw : state.thrustKn;
 
-  return <div className="console-layout">
-    <section className="panel dashboard" aria-label="推進儀表">
-      <div className="dashboard-heading">
-        <h2>{engine.name}</h2>
-      </div>
-      <div className={`readouts ${styles.instruments}`}>
-        <div className="speed-readout">
-          <span className="readout-label">{outputLabel}</span>
-          <output className="readout-value" aria-label={outputLabel}>{value.toFixed(1)}</output>
-          <span className="speed-unit">{outputUnit}</span>
+  return <div className={styles.bench} hidden={!visible}>
+    <section className={styles.display} aria-label="推進儀表">
+      <BenchStage engine={engine} state={state} />
+      <div className={styles.instruments}>
+        <div className={styles.output}>
+          <span>{outputLabel}</span>
+          <strong><output aria-label={outputLabel}>{value.toFixed(1)}</output> <small>{outputUnit}</small></strong>
         </div>
         {propeller ? (
           <div className={styles.spools}>
-            <div className={styles.metric}><span className="readout-label">螺旋槳轉速</span><output aria-label="螺旋槳轉速">{Math.round(state.shaftRpm)} RPM</output></div>
-            {engine.kind === "turboprop" && <div className={styles.metric}><span className="readout-label">氣體產生器</span><output aria-label="氣體產生器">{Math.round(state.secondary * 100)}%</output></div>}
+            <div className={styles.metric}><span>螺旋槳轉速</span><output aria-label="螺旋槳轉速">{Math.round(state.shaftRpm)} RPM</output></div>
+            {engine.kind === "turboprop" && <div className={styles.metric}><span>氣體產生器</span><output aria-label="氣體產生器">{Math.round(state.secondary * 100)}%</output></div>}
           </div>
         ) : rocket ? (
-          <div className={styles.metric}><span className="readout-label">推力基準</span><output>
-            {state.vacuum ? "真空" : "海平面"}
-          </output></div>
+          <div className={styles.metric}><span>推力環境</span><output>{state.vacuum ? "真空 · 外部靜音" : "海平面"}</output></div>
         ) : (
           <div className={styles.spools}>
-            <div className={styles.metric}><span className="readout-label">低壓軸 N1</span><output aria-label="N1">{(state.primary * 100).toFixed(0)}%</output></div>
-            <div className={styles.metric}><span className="readout-label">高壓軸 N2</span><output aria-label="N2">{(state.secondary * 100).toFixed(0)}%</output></div>
+            <div className={styles.metric}><span>低壓軸 N1</span><output aria-label="N1">{(state.primary * 100).toFixed(0)}%</output></div>
+            <div className={styles.metric}><span>高壓軸 N2</span><output aria-label="N2">{(state.secondary * 100).toFixed(0)}%</output></div>
           </div>
         )}
         <progress aria-label={`${outputLabel}比例`} className={styles.progress} max={1} value={state.outputLevel} />
       </div>
-      <p className="dashboard-note">
-        定點台架近似，聲浪為物理合成示意。
-        {rocket && state.vacuum && " 真空模式不播放外部聲音。"}
-      </p>
     </section>
 
-    <section className="panel controls-panel" aria-labelledby="bench-control-title">
-      <div className="control-heading">
-        <h2 id="bench-control-title">推進控制</h2>
-        <div className="control-actions">
-          <button type="button" className="audio-toggle" disabled={status === "starting"} onClick={() => void toggle()}>{audioLabel[status]}</button>
-          <button type="button" className={`engine-toggle${controls.enabled ? " engine-running" : ""}`} onClick={() => change({ enabled: !controls.enabled })}>
-            {controls.enabled ? "停止" : "啟動"}
-          </button>
-        </div>
+    <section className={styles.controls} aria-label="推進控制">
+      <div className={styles.actions}>
+        <button type="button" className={`engine-toggle${controls.enabled ? " engine-running" : ""}`} onClick={() => change({ enabled: !controls.enabled })}>
+          {controls.enabled ? "停止" : "啟動"}
+        </button>
+        <button type="button" className="audio-toggle" disabled={status === "starting"} onClick={() => void toggle()}>{audioLabel[status]}</button>
       </div>
       <label className={styles.command}>
         <span>{rocket ? "推力指令" : "油門指令"}</span><span>{Math.round(controls.command * 100)}%</span>
@@ -240,9 +249,9 @@ function Bench({ engine }: { engine: AerospaceEngine }) {
         <button type="button" className="mode-button" aria-pressed={!controls.vacuum} onClick={() => change({ vacuum: false })}>海平面</button>
         <button type="button" className="mode-button" aria-pressed={controls.vacuum} onClick={() => change({ vacuum: true })}>真空</button>
       </div>}
-      <label className="volume-controls">
-        音量<input type="range" min={0} max={100} className="volume-slider" aria-label="音量" value={volume} onChange={(event) => changeVolume(Number(event.currentTarget.value))} />
-        <span className="volume-value">{volume}%</span>
+      <label className={styles.command}>
+        <span>音量</span><span>{volume}%</span>
+        <input type="range" min={0} max={100} className="volume-slider" aria-label="音量" value={volume} onChange={(event) => changeVolume(Number(event.currentTarget.value))} />
       </label>
     </section>
   </div>;
@@ -251,21 +260,25 @@ function Bench({ engine }: { engine: AerospaceEngine }) {
 export function AerospaceConsole({ category }: { category: AerospaceCategory }) {
   const available = aerospaceEngines.filter((engine) => (category === "space") === (engine.kind === "rocket"));
   const [selection, setSelection] = useState<string>(available[0].id);
+  const [view, setView] = useState<"bench" | "specs">("bench");
   const engine = available.find((option) => option.id === selection) ?? available[0];
 
-  return <>
-    <section className="vehicle-section" aria-labelledby="aerospace-title">
-      <div className="section-heading">
-        <div className="vehicle-heading"><h2 id="aerospace-title">選擇引擎</h2><small>{engine.reference}</small></div>
-        <a href={engine.source} target="_blank" rel="noopener noreferrer">規格來源</a>
+  return <div className={styles.console}>
+    <header className={styles.header}>
+      <select aria-label="選擇引擎" value={engine.id} onChange={(event) => setSelection(event.currentTarget.value)}>
+        {available.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+      </select>
+      <div className={styles.views} role="group" aria-label="台架畫面">
+        <button type="button" className="mode-button" aria-pressed={view === "bench"} onClick={() => setView("bench")}>操作</button>
+        <button type="button" className="mode-button" aria-pressed={view === "specs"} onClick={() => setView("specs")}>規格</button>
       </div>
-      <div className={styles.options} role="radiogroup" aria-labelledby="aerospace-title">
-        {available.map((option) => <label className="vehicle-option" key={option.id}>
-          <input type="radio" name="aerospace-engine" value={option.id} checked={engine.id === option.id} onChange={() => setSelection(option.id)} />
-          <span className="vehicle-card"><strong>{option.name}</strong><span className={styles.detail}>{option.detail}</span><span className="radio-indicator" aria-hidden="true" /></span>
-        </label>)}
-      </div>
-    </section>
-    <Bench key={engine.id} engine={engine} />
-  </>;
+    </header>
+    <Bench key={engine.id} engine={engine} visible={view === "bench"} />
+    {view === "specs" && <section className={styles.specs} aria-label="引擎規格">
+      <div><h2>{engine.name}</h2><p>{engine.detail}</p></div>
+      <strong>{engine.reference}</strong>
+      <p>定點台架採近似模型，聲音為物理合成示意。</p>
+      <a href={engine.source} target="_blank" rel="noopener noreferrer">規格來源 ↗</a>
+    </section>}
+  </div>;
 }

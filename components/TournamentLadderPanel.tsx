@@ -18,6 +18,7 @@ import {
 import type { PerformanceTimer } from "../lib/simulation";
 import { computePerformanceRating } from "../lib/vehicle-builds";
 import type { NosTier } from "../lib/vehicle-builds";
+import { GameDialog } from "./GameDialog";
 
 type TreeStage = "idle" | "prestage" | "stage" | "amber1" | "amber2" | "amber3" | "green" | "foul";
 
@@ -59,6 +60,7 @@ export function TournamentLadderPanel({
   const [treeStage, setTreeStage] = useState<TreeStage>("idle");
   const [reactionTimeS, setReactionTimeS] = useState<number | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [showBracket, setShowBracket] = useState(false);
 
   const greenTimestampRef = useRef<number | null>(null);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -194,46 +196,29 @@ export function TournamentLadderPanel({
 
   return (
     <div className="drag-race-panel tournament-panel" role="region" aria-label="分級街頭錦標賽淘汰賽">
-      <div className="tournament-cups-strip" role="tablist" aria-label="選擇錦標賽級別">
-        {TOURNAMENT_CUPS.map((cup) => {
-          const won = career.wonCupIds.includes(cup.id);
-          return (
-            <button
-              key={cup.id}
-              type="button"
-              role="tab"
-              aria-selected={cup.id === activeCup.id}
-              className={`tournament-cup-pill ${won ? "cup-won" : ""}`}
-              onClick={() => {
-                startingRequest.current = null;
-                clearTreeTimers();
-                setSelectedCupId(cup.id);
-                setRound(0);
-                setTreeStage("idle");
-                setStatusBanner(null);
-                onOpponentStartChange(undefined);
-              }}
-            >
-              <span className={`pi-badge pi-tier-${cup.tier.toLowerCase()}`}>{cup.tier}</span>
-              <span>{cup.title.slice(0, 4)}</span>
-              {won && <strong aria-label="已奪冠">🏆</strong>}
-            </button>
-          );
-        })}
-      </div>
-
       <div className="tournament-bracket-head">
-        <div>
-          <strong>🏆 {activeCup.title} · {ROUND_LABELS[round]}</strong>
-          <span className="drag-race-sub">
-            {activeCup.subtitle} · 奪冠總賞金 <strong>${(activeCup.roundBonusCash[0] + activeCup.roundBonusCash[1] + activeCup.roundBonusCash[2] + activeCup.championBonusCash).toLocaleString("en-US")}</strong>
-          </span>
-        </div>
+        <select className="tuning-select" aria-label="選擇錦標賽級別" value={activeCup.id}
+          onChange={(event) => {
+            startingRequest.current = null;
+            clearTreeTimers();
+            setSelectedCupId(event.currentTarget.value);
+            setRound(0);
+            setTreeStage("idle");
+            setStatusBanner(null);
+            onOpponentStartChange(undefined);
+          }}>
+          {TOURNAMENT_CUPS.map((cup) => <option key={cup.id} value={cup.id}>
+            {career.wonCupIds.includes(cup.id) ? "🏆 " : ""}{cup.title}
+          </option>)}
+        </select>
         <button type="button" className="mode-button pcr-stage-btn" onClick={startRoundTree}>
           🚦 {round === 0 ? "八強排位起跑" : `${ROUND_LABELS[round]}起跑`}
         </button>
+        <button type="button" className="mode-button" onClick={() => setShowBracket(true)}>賽程</button>
       </div>
 
+      {showBracket && <GameDialog title={activeCup.title} onClose={() => setShowBracket(false)}>
+      <p>{activeCup.subtitle} · 奪冠總賞金 <strong>${(activeCup.roundBonusCash[0] + activeCup.roundBonusCash[1] + activeCup.roundBonusCash[2] + activeCup.championBonusCash).toLocaleString("en-US")}</strong></p>
       <div className="tournament-bracket-steps">
         {bracket.map((opp, idx) => (
           <div key={`${opp.id}-${idx}`} className={`bracket-node ${idx === round ? "active" : idx < round ? "cleared" : ""}`}>
@@ -243,6 +228,7 @@ export function TournamentLadderPanel({
           </div>
         ))}
       </div>
+      </GameDialog>}
 
       <div className="christmas-tree-bar" data-stage={treeStage} aria-live="polite">
         <div className="tree-bulbs" aria-label="錦標賽起跑聖誕樹燈號">

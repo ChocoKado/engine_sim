@@ -380,7 +380,8 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
   // Let a spinning wheel re-couple instead of interpreting its surface speed as road speed when line-lock is released.
   const retainingSlip = state.tireSlipRatio > 0.05 && Math.abs(wheelSpeed * radius - state.vehicleSpeed) > 0.35;
   const tractionActive = Boolean(input.advancedTraction || input.burnoutMode || input.wetSurface || input.dragThermals || retainingSlip);
-  const wetGripScale = input.wetSurface ? 0.62 : 1;
+  const wetCompound = physics.wetGripMultiplier ?? 1;
+  const wetGripScale = input.wetSurface ? 0.62 * wetCompound : 1;
   const roadSpeed = tractionActive ? state.vehicleSpeed : wheelSpeed * radius;
   const roadSpeedKmh = roadSpeed * 3.6;
   const rpm = rpmFromRadiansPerSecond(engineSpeed);
@@ -424,7 +425,7 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
   const airflowPressure = 0.5 * AIR_DENSITY_KG_M3 * roadSpeed ** 2;
   const weight = mass * GRAVITY_MPS2;
   const normalForce = weight + airflowPressure * (physics.downforceAreaM2 ?? 0);
-  const brakeForce = brake * (physics.maxBrakeAccelerationG ?? 0.72) * (input.wetSurface ? 0.68 : 1) * normalForce;
+  const brakeForce = brake * (physics.maxBrakeAccelerationG ?? 0.72) * (input.wetSurface ? 0.68 * wetCompound : 1) * normalForce;
   const driveForceLimit = (physics.maxDriveAccelerationG ?? Infinity) * normalForce;
   const matchedEngineSpeed = wheelSpeed * ratio;
 
@@ -486,8 +487,9 @@ export function stepSimulation(state: SimulationState, input: SimulationInput, v
 
   // Coolant temperature thermodynamics (warms to ~89°C; rises toward 118°C under stationary burnout / NOS; cools with ram-air speed).
   const baseWarmTemp = 28 + 61 * ignition.engineWarmth;
+  const nosThermalLoad = nosInjecting ? 0.45 + 0.55 * Math.min(2.4, requestedNosPs / 180) : 0;
   const thermalLoad = engineOn
-    ? (rpm / Math.max(3000, physics.referenceRpm)) * (0.25 + 0.75 * throttle) * (burnoutHold ? 2.2 : 1) + (nosInjecting ? 0.65 : 0)
+    ? (rpm / Math.max(3000, physics.referenceRpm)) * (0.25 + 0.75 * throttle) * (burnoutHold ? 2.2 : 1) + nosThermalLoad
     : 0;
   const airflowCool = (0.22 + 1.45 * unitInterval(roadSpeed / 34)) * (physics.coolingMultiplier ?? 1);
   const targetTempC = Math.min(120, baseWarmTemp + Math.max(0, thermalLoad - 0.30 * airflowCool) * 26);

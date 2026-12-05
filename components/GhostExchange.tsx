@@ -6,6 +6,7 @@ import { MAX_GHOST_CODE_LENGTH, decodeGhostCode, encodeGhostCode } from "../lib/
 import type { DecodedGhost } from "../lib/ghost-code";
 import type { CompletedDrag } from "../lib/drag-recording";
 import type { TuningBuild } from "../lib/vehicle-builds";
+import { GameDialog } from "./GameDialog";
 
 export function GhostExchange({ base, build, trace, reactionTime, opponentLocked, ghost, onGhostChange, onApplyRecipe }: {
   base: Vehicle;
@@ -20,6 +21,7 @@ export function GhostExchange({ base, build, trace, reactionTime, opponentLocked
   const [code, setCode] = useState("");
   const [notice, setNotice] = useState("");
   const [preview, setPreview] = useState<DecodedGhost | null>(null);
+  const [open, setOpen] = useState(false);
 
   function create(includeTrace: boolean) {
     try {
@@ -43,8 +45,10 @@ export function GhostExchange({ base, build, trace, reactionTime, opponentLocked
   }
 
   return (
-    <details className="recording-comparison ghost-exchange">
-      <summary>👻 改裝配方與幽靈車</summary>
+    <>
+      <button type="button" className="mode-button" aria-label="改裝配方與幽靈車" onClick={() => setOpen(true)}>👻 分享</button>
+      {open && <GameDialog title="改裝配方與幽靈車" onClose={() => setOpen(false)}>
+      <div className="ghost-exchange">
       <div className="replay-controls">
         <button type="button" className="mode-button" onClick={() => create(false)}>產生配方碼</button>
         <button type="button" className="mode-button" onClick={() => create(true)} disabled={!trace || reactionTime === null}>產生本趟幽靈碼</button>
@@ -67,6 +71,8 @@ export function GhostExchange({ base, build, trace, reactionTime, opponentLocked
       {preview && <p>{preview.vehicle.brand} {preview.vehicle.name} · {preview.vehicle.engine} · {preview.vehicle.gears} 速
         {preview.run?.quarterMileSeconds != null && ` · ${preview.run.quarterMileSeconds.toFixed(3)} s`}</p>}
       <p role="status">{notice || "綠燈後完成 400 公尺即可分享實跑軌跡。幽靈車對決不計賞金。"}</p>
-    </details>
+      </div>
+      </GameDialog>}
+    </>
   );
 }

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { OFFLINE_BUILD_ID } from "../lib/offline-assets";
 import "./globals.css";
+import "./game-viewport.css";
 
 export const metadata: Metadata = {
   title: "引擎模擬控制台｜engine_sim",

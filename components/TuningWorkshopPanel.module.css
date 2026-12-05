@@ -1,0 +1,113 @@
+.panel:global(.pcr-workshop-panel) {
+  display: grid;
+  align-content: start;
+  gap: .35rem;
+  padding: .45rem;
+  overflow: visible;
+}
+
+.header,
+.partsHeader,
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .4rem;
+  min-inline-size: 0;
+}
+
+.summary {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+  font-size: .85rem;
+}
+
+.summary span,
+.installed,
+.note,
+.notice {
+  color: var(--muted);
+  font-size: .73rem;
+}
+
+.installed {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel :global(.mode-button) {
+  min-inline-size: 0;
+  min-block-size: 2rem;
+  padding: .18rem .3rem;
+  font-size: .75rem;
+}
+
+.tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: .25rem;
+}
+
+.tabs [aria-selected="true"],
+.tabs [aria-pressed="true"] {
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+  background: color-mix(in srgb, var(--accent-cyan) 15%, var(--surface));
+}
+
+.cards:global(.shop-part-cards) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cards :global(.shop-part-card) {
+  min-block-size: 3.5rem;
+  padding: .28rem .35rem;
+  gap: .1rem;
+  border-inline-start-width: 3px;
+}
+
+.cards :global(.shop-part-card[aria-pressed="true"]) {
+  border-color: var(--accent-cyan);
+}
+
+.pager {
+  display: grid;
+  grid-template-columns: 3rem auto 3rem;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  font: 700 .75rem var(--mono);
+  color: var(--muted);
+  text-align: center;
+}
+
+.note {
+  margin: 0;
+}
+
+.notice {
+  color: var(--accent);
+}
+
+.slider {
+  display: grid;
+  gap: .2rem;
+  font-size: .8rem;
+  padding: .25rem;
+}
+
+.slider input {
+  width: 100%;
+  min-height: 2.75rem;
+  margin: 0;
+  accent-color: var(--accent-cyan);
+}
+
+@media (max-height: 460px) and (orientation: landscape) {
+  .panel:global(.pcr-workshop-panel) { gap: .25rem; padding: .3rem; }
+  .panel :global(.mode-button) { min-block-size: 1.85rem; }
+}

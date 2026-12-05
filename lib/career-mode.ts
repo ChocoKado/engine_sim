@@ -1,6 +1,6 @@
 import type { Vehicle } from "../data/vehicles.ts";
 import { ALL_TERRESTRIAL_OPPONENTS } from "./drag-race.ts";
-import { computePerformanceRating } from "./vehicle-builds.ts";
+import { computePerformanceRating, PERFORMANCE_PARTS } from "./vehicle-builds.ts";
 import type { PerformanceClass, TuningBuild } from "./vehicle-builds.ts";
 import { BOSS_COLLECTIBLES, isBossCollectible } from "./vehicle-livery.ts";
 import type { BossCollectibleId } from "./vehicle-livery.ts";
@@ -143,17 +143,20 @@ export type PartSlot =
   | "paintPreset"
   | "wingStyle";
 
-const SLOT_PRICE_TABLE: Readonly<Record<PartSlot, Readonly<Record<string, number>>>> = {
-  engineSwapId: { "2jz": 12500, rb26: 14600, "13b": 11800, "lfa-v10": 26000, h2r: 22500 },
-  ecuTier: { stock: 0, typeR: 1800, vxFlux: 5800, motecM1: 16500 },
-  forcedInductionTier: { stock: 0, streetBoost: 3200, goldTurbo: 11800, diamondTurbo: 26000 },
-  intakeExhaustTier: { stock: 0, sport: 1400, titanium: 4600 },
-  internalsTier: { stock: 0, forged: 3800, billet: 9600, strokerRace: 21000 },
-  intercoolerTier: { stock: 0, raceCore: 2900 },
-  tireCompound: { street: 0, semiSlick: 2200, dragRadial: 5400 },
-  weightTier: { stock: 0, stage1: 1600, stage2: 4900, tubeChassis: 14500 },
-  nosTier: { none: 0, shot100: 2800, demon250: 8200 },
-  stanceLevel: { stock: 0, lowered: 1100, slammed: 2600 },
+type PerformancePartSlot = keyof typeof PERFORMANCE_PARTS;
+const SLOT_PRICE_TABLE: Readonly<Record<Exclude<PartSlot, PerformancePartSlot>, Readonly<Record<string, number>>>> = {
+  engineSwapId: {
+    "2jz": 12500,
+    rb26: 14600,
+    "13b": 11800,
+    "lfa-v10": 26000,
+    h2r: 22500,
+    "hellcat-v8": 24500,
+    r26b: 32000,
+    "f2004-v10": 39000,
+    "chiron-w16": 58000,
+  },
+  stanceLevel: { stock: 0, lowered: 1100, slammed: 2600, dragRake: 2900 },
   rimStyle: { stock: 0, te37Bronze: 1800, bbsGold: 2200, dragDish: 2500, stealthBlack: 1500 },
   paintPreset: {
     factory: 0,
@@ -163,12 +166,19 @@ const SLOT_PRICE_TABLE: Readonly<Record<PartSlot, Readonly<Record<string, number
     cyberCyan: 1200,
     matteBlack: 1100,
     sakuraPink: 1200,
+    goldChrome: 3600,
+    chameleon: 4200,
   },
-  wingStyle: { factory: 0, wingless: 400, ducktail: 1300, gtWing: 2800 },
+  wingStyle: { factory: 0, wingless: 400, ducktail: 1300, gtWing: 2800, timeAttackAero: 5200 },
 };
 
 export function getPartPrice(slot: PartSlot, value: string): number {
-  return SLOT_PRICE_TABLE[slot]?.[value] ?? 0;
+  if (Object.hasOwn(PERFORMANCE_PARTS, slot)) {
+    const options: Readonly<Record<string, { readonly price: number }>> = PERFORMANCE_PARTS[slot as PerformancePartSlot];
+    return Object.hasOwn(options, value) ? options[value].price : 0;
+  }
+  const options = SLOT_PRICE_TABLE[slot as Exclude<PartSlot, PerformancePartSlot>];
+  return options && Object.hasOwn(options, value) ? options[value] : 0;
 }
 
 export function makeOwnedPartKey(vehicleId: string, slot: PartSlot, value: string): string {
@@ -367,7 +377,8 @@ export function sanitizeCareerState(raw: unknown): CareerState {
 }
 
 export function totalBuildValue(build: TuningBuild): number {
-  return getPartPrice("ecuTier", build.ecuTier)
+  return getPartPrice("engineSwapId", build.engineSwapId ?? "")
+    + getPartPrice("ecuTier", build.ecuTier)
     + getPartPrice("forcedInductionTier", build.forcedInductionTier)
     + getPartPrice("intakeExhaustTier", build.intakeExhaustTier ?? "stock")
     + getPartPrice("internalsTier", build.internalsTier)

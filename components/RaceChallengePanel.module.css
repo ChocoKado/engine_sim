@@ -1,11 +1,17 @@
 .panel {
   display: grid;
-  gap: .65rem;
+  gap: .35rem;
   min-width: 0;
-  padding: .75rem;
+  min-height: 0;
+  padding: .48rem;
   border: 1px solid #394158;
   border-radius: .7rem;
   background: #121722;
+}
+
+.panel[data-mode="traffic"] {
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-auto-rows: max-content;
 }
 
 .heading {
@@ -45,8 +51,8 @@
 .trafficCanvas {
   display: block;
   width: 100%;
-  max-height: 13rem;
-  aspect-ratio: 2;
+  height: 100%;
+  min-height: 0;
   object-fit: contain;
   image-rendering: pixelated;
   border: 1px solid #424964;
@@ -56,7 +62,8 @@
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(6.1rem, 1fr));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   gap: .36rem;
 }
 
@@ -108,11 +115,18 @@
 }
 
 @media (orientation: landscape) and (max-height: 560px) {
-  .trafficCanvas {
-    max-height: 6.5rem;
-  }
   .panel {
-    gap: .4rem;
-    padding: .55rem;
+    gap: .18rem;
+    padding: .28rem;
   }
+}
+
+@media (max-height: 640px) {
+  .heading p, .controls { display: none; }
+  .heading { gap: .22rem; align-items: center; }
+  .heading h2 { margin: 0; font-size: .84rem; }
+  .actions button, .laneActions button { min-height: 2rem; }
+  .stats > div { padding: .16rem .25rem; gap: .05rem; }
+  .stats span, .laneActions span { font-size: .63rem; }
+  .angleMeter { height: .5rem; }
 }

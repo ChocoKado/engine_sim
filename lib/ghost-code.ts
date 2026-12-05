@@ -3,7 +3,7 @@ import type { OpponentDragRun } from "./drag-race.ts";
 import { DRAG_SAMPLE_SECONDS, MAX_DRAG_SECONDS } from "./drag-recording.ts";
 import type { DragTrace } from "./drag-recording.ts";
 import { canSwapEngine, ENGINE_SWAP_OPTIONS } from "./engine-swaps.ts";
-import { applyTuningBuild, STOCK_TUNING_BUILD } from "./vehicle-builds.ts";
+import { applyTuningBuild, PERFORMANCE_PARTS, STOCK_TUNING_BUILD } from "./vehicle-builds.ts";
 import type { TuningBuild } from "./vehicle-builds.ts";
 import { normalizeVehicleLivery } from "./vehicle-livery.ts";
 import type { Vehicle } from "../data/vehicles.ts";
@@ -11,18 +11,20 @@ import type { Vehicle } from "../data/vehicles.ts";
 export const MAX_GHOST_CODE_LENGTH = 4096;
 const PREFIX = "ES1.";
 const PART_OPTIONS = {
-  ecuTier: ["stock", "typeR", "vxFlux", "motecM1"],
-  forcedInductionTier: ["stock", "streetBoost", "goldTurbo", "diamondTurbo"],
-  intakeExhaustTier: ["stock", "sport", "titanium"],
-  internalsTier: ["stock", "forged", "billet", "strokerRace"],
-  intercoolerTier: ["stock", "raceCore"],
-  tireCompound: ["street", "semiSlick", "dragRadial"],
-  weightTier: ["stock", "stage1", "stage2", "tubeChassis"],
-  nosTier: ["none", "shot100", "demon250"],
-  stanceLevel: ["stock", "lowered", "slammed"],
+  stanceLevel: ["stock", "lowered", "slammed", "dragRake"],
   rimStyle: ["stock", "te37Bronze", "bbsGold", "dragDish", "stealthBlack"],
-  paintPreset: ["factory", "midnightPurple", "championshipWhite", "rossoRed", "cyberCyan", "matteBlack", "sakuraPink"],
-  wingStyle: ["factory", "wingless", "ducktail", "gtWing"],
+  paintPreset: [
+    "factory",
+    "midnightPurple",
+    "championshipWhite",
+    "rossoRed",
+    "cyberCyan",
+    "matteBlack",
+    "sakuraPink",
+    "goldChrome",
+    "chameleon",
+  ],
+  wingStyle: ["factory", "wingless", "ducktail", "gtWing", "timeAttackAero"],
 } satisfies Partial<Record<keyof TuningBuild, readonly string[]>>;
 
 export interface DecodedGhost {
@@ -44,6 +46,12 @@ export function readSharedBuild(base: Vehicle, value: unknown): TuningBuild {
     if (input[key] === undefined) continue;
     if (!(options as readonly unknown[]).includes(input[key])) throw new Error("代碼含有未知零件。");
     parts[key] = input[key];
+  }
+  for (const [key, options] of Object.entries(PERFORMANCE_PARTS)) {
+    const selected = input[key];
+    if (selected === undefined) continue;
+    if (typeof selected !== "string" || !Object.hasOwn(options, selected)) throw new Error("代碼含有未知零件。");
+    parts[key] = selected;
   }
   for (const [key, min, max] of [["finalDriveScale", 0.75, 1.30], ["boostTrimBar", -0.3, 0.45]] as const) {
     if (input[key] === undefined) continue;

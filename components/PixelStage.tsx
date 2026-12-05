@@ -7,16 +7,17 @@ import type { AcousticEnvironment } from "../lib/acoustic-ir";
 import { opponentElapsedSeconds, sampleOpponentAtTime, simulateOpponentDragRun } from "../lib/drag-race";
 import type { OpponentDragRun } from "../lib/drag-race";
 import { advanceFlybyPosition } from "../lib/flyby";
-import { resolvePixelVehicleSpec } from "../lib/pixel-art";
+import { PIXEL_STAGE_HEIGHT, PIXEL_STAGE_WIDTH, resolvePixelVehicleSpec, resolvePixelViewport } from "../lib/pixel-art";
 import type { PixelVehicleSpec } from "../lib/pixel-art";
 import { rpmFromRadiansPerSecond } from "../lib/simulation";
 import type { SimulationState } from "../lib/simulation";
 import type { TuningBuild } from "../lib/vehicle-builds";
+import styles from "./PixelStage.module.css";
 
 export type PixelSceneMode = "garage" | "dyno" | "race";
 
-const STAGE_W = 320;
-const STAGE_H = 112;
+const STAGE_W = PIXEL_STAGE_WIDTH;
+const STAGE_H = PIXEL_STAGE_HEIGHT;
 const ROAD_TOP_Y = 78;
 const PLAYER_GROUND_Y = 98;
 const OPPONENT_GROUND_Y = 85;
@@ -36,6 +37,10 @@ function pxRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, 
   if (w <= 0 || h <= 0) return;
   ctx.fillStyle = color;
   ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+}
+
+function firstTile(left: number, spacing: number, offset = 0) {
+  return Math.floor((left + offset) / spacing) * spacing - offset;
 }
 
 function drawPixelWheel(
@@ -140,6 +145,7 @@ function drawPixelVehicle(
   const wheelbase = spec.isBike ? 36 : spec.archetype === "formula1" || spec.archetype === "enduranceProto" ? 58 : 52;
   const frontAxleX = wheelbase;
   const drop = spec.rideDropPx;
+  const effectivePitchDeg = pitchDeg + spec.rakePitchDeg;
 
   // Ground drop shadow
   pxRect(ctx, -11, -1, wheelbase + 22, 2, "rgba(4, 7, 14, 0.72)");
@@ -149,12 +155,14 @@ function drawPixelVehicle(
     pxRect(ctx, 12, 0, wheelbase - 24, 2, `${spec.underglowHex}ad`);
   }
 
-  if (Math.abs(pitchDeg) > 0.15) {
-    ctx.rotate((-pitchDeg * Math.PI) / 180);
+  if (Math.abs(effectivePitchDeg) > 0.15) {
+    ctx.rotate((-effectivePitchDeg * Math.PI) / 180);
   }
 
   let tailTipX = -14;
   let exhaustY = -7 + drop;
+  let hoodPipeX = spec.isBike ? 27 : 42;
+  let hoodPipeY = spec.isBike ? -r - 15 + drop : -19 + drop;
 
   // Shift chassis body down by `drop` (`stanceLevel` lowered / slammed!) while wheels remain on ground!
   ctx.save();
@@ -164,6 +172,8 @@ function drawPixelVehicle(
     const isClassic = spec.archetype === "classicBike";
     tailTipX = -11;
     exhaustY = -9 + drop;
+    hoodPipeX = 27;
+    hoodPipeY = -r - 17 + drop;
 
     pxRect(ctx, 2, -r - 1, 14, 3, "#64748b");
     pxRect(ctx, 2, -r + 1, 12, 1, "#eab308");
@@ -175,11 +185,13 @@ function drawPixelVehicle(
     pxRect(ctx, 15, -r - 6, 9, 5, "#94a3b8");
     pxRect(ctx, 27, -r - 9, 3, 9, "#1e293b");
     pxRect(ctx, 14, -5, 14, 2, "#d97706");
-    // Muffler canister (burnt-blue titanium when titanium exhaust equipped!)
-    pxRect(ctx, -9, -11, 13, 3, spec.hasTitaniumTip ? "#38bdf8" : "#cbd5e1");
-    if (spec.hasRainbowTailpipe) drawRainbowTip(ctx, -9, -11);
-    else if (spec.hasTitaniumTip) pxRect(ctx, -9, -11, 4, 3, "#a855f7");
-    pxRect(ctx, -10, -11, 2, 3, "#0f172a");
+    // Muffler canister (burnt-blue titanium / short side dump / hood-exit chimney!)
+    if (!spec.hasHoodExitPipe) {
+      pxRect(ctx, spec.hasSidePipe ? 8 : -9, -11, spec.hasSidePipe ? 8 : 13, 3, spec.hasTitaniumTip ? "#38bdf8" : "#cbd5e1");
+      if (spec.hasRainbowTailpipe) drawRainbowTip(ctx, -9, -11);
+      else if (spec.hasTitaniumTip) pxRect(ctx, -9, -11, 4, 3, "#a855f7");
+      pxRect(ctx, spec.hasSidePipe ? 7 : -10, -11, 2, 3, "#0f172a");
+    }
 
     pxRect(ctx, 21, -r - 13, 21, 10, "#090d16");
     pxRect(ctx, 22, -r - 12, 19, 8, spec.bodyHex);
@@ -195,6 +207,15 @@ function drawPixelVehicle(
     pxRect(ctx, -8, -r - (isClassic ? 15 : 17), 14, 4, spec.bodyHex);
     pxRect(ctx, -9, -r - (isClassic ? 14 : 16), 2, 2, "#ff2a38");
 
+    if (spec.hasGiantProBlower) {
+      pxRect(ctx, 26, -r - 18, 9, 5, "#e2e8f0");
+      pxRect(ctx, 33, -r - 17, 3, 3, "#ef4444");
+    }
+    if (spec.hasHoodExitPipe) {
+      pxRect(ctx, 26, -r - 18, 3, 6, "#1e293b");
+      pxRect(ctx, 26, -r - 18, 3, 2, "#38bdf8");
+    }
+
     pxRect(ctx, 11, -r - 22, 15, 7, "#1e293b");
     pxRect(ctx, 13, -r - 21, 10, 2, spec.accentHex);
     pxRect(ctx, 25, -r - 25, 8, 7, spec.bodyHex);
@@ -205,6 +226,8 @@ function drawPixelVehicle(
   } else if (spec.archetype === "formula1") {
     tailTipX = -18;
     exhaustY = -10 + drop;
+    hoodPipeX = 11;
+    hoodPipeY = -23 + drop;
     pxRect(ctx, -15, -5, wheelbase + 32, 3, "#0b0f17");
     pxRect(ctx, -12, -13, wheelbase + 22, 8, spec.bodyHex);
     pxRect(ctx, 6, -14, 30, 3, spec.highlightHex);
@@ -219,6 +242,10 @@ function drawPixelVehicle(
     if (spec.hasHalo) {
       pxRect(ctx, 22, -19, 14, 2, "#1e293b");
       pxRect(ctx, 34, -18, 2, 5, "#1e293b");
+    }
+    if (spec.hasHoodExitPipe) {
+      pxRect(ctx, 10, -24, 3, 5, "#1e293b");
+      pxRect(ctx, 10, -24, 3, 2, "#38bdf8");
     }
     pxRect(ctx, -17, -23, 8, 12, spec.accentHex);
     pxRect(ctx, -18, -24, 10, 3, spec.bodyHex);
@@ -242,11 +269,19 @@ function drawPixelVehicle(
     const bodyH = isProto ? 10 : isWedge ? 11 : isMuscle || isGtr || isRally ? 13 : 12;
     const sillY = -4;
     const beltY = sillY - bodyH;
-    tailTipX = bodyLeft - 2;
+    tailTipX = spec.hasSidePipe ? frontAxleX - 10 : bodyLeft - 2;
     exhaustY = -6 + drop;
+    hoodPipeX = isProto || isWedge || isPorsche ? 9 : 43;
+    hoodPipeY = beltY - 6 + drop;
 
     pxRect(ctx, bodyLeft - 1, beltY - 1, bodyW + 2, bodyH + 2, "#070a12");
     pxRect(ctx, bodyLeft - 2, -5, bodyW + 4, 2, "#111827");
+    if (spec.hasTimeAttackAero) {
+      // Aggressive protruding carbon Time Attack front splitter + dive-plane canard!
+      pxRect(ctx, bodyLeft + bodyW - 2, -5, 8, 2, "#0f172a");
+      pxRect(ctx, bodyLeft + bodyW + 2, -5, 4, 1, spec.accentHex);
+      pxRect(ctx, bodyLeft + bodyW - 5, -9, 5, 2, "#1e293b");
+    }
 
     pxRect(ctx, bodyLeft, beltY, bodyW, bodyH, spec.bodyHex);
     pxRect(ctx, bodyLeft + 2, beltY, bodyW - 5, 2, spec.highlightHex);
@@ -295,7 +330,16 @@ function drawPixelVehicle(
       pxRect(ctx, 13, beltY - 5, 5, 5, "#cbd5e1");
     }
 
-    if (spec.hasBlowerScoop) {
+    if (spec.hasGiantProBlower) {
+      // Towering Pro-Mod chrome Roots/Screw Blower + 3-butterfly red Bug-Catcher scoop!
+      const bx = isProto || isWedge || isPorsche ? 6 : 36;
+      pxRect(ctx, bx, beltY - 4, 13, 4, "#94a3b8");
+      pxRect(ctx, bx + 1, beltY - 9, 11, 5, "#f1f5f9");
+      pxRect(ctx, bx + 2, beltY - 8, 9, 1, "#38bdf8");
+      pxRect(ctx, bx + 2, beltY - 13, 12, 4, "#cbd5e1");
+      pxRect(ctx, bx + 11, beltY - 12, 3, 3, "#ef4444");
+      pxRect(ctx, bx + 12, beltY - 11, 1, 1, "#fde047");
+    } else if (spec.hasBlowerScoop) {
       pxRect(ctx, 36, beltY - 6, 11, 6, "#cbd5e1");
       pxRect(ctx, 45, beltY - 5, 3, 4, "#ef4444");
     } else if (spec.hasHoodScoop) {
@@ -303,12 +347,25 @@ function drawPixelVehicle(
       pxRect(ctx, 47, beltY - 2, 2, 2, "#090d16");
     }
 
+    if (spec.hasHoodExitPipe) {
+      const px = isProto || isWedge || isPorsche ? 8 : 42;
+      pxRect(ctx, px, beltY - 6, 4, 6, "#0f172a");
+      pxRect(ctx, px, beltY - 6, 4, 2, "#38bdf8");
+    }
+
     if (spec.hasFrontIntercooler) {
       pxRect(ctx, bodyLeft + bodyW - 6, -9, 5, 4, "#e2e8f0");
       pxRect(ctx, bodyLeft + bodyW - 5, -8, 3, 1, "#38bdf8");
     }
 
-    if (spec.hasBigWing) {
+    if (spec.hasTimeAttackAero) {
+      const wingH = 14;
+      pxRect(ctx, bodyLeft + 2, beltY - wingH, 2, wingH, "#0f172a");
+      pxRect(ctx, bodyLeft + 6, beltY - wingH + 2, 2, wingH - 2, "#0f172a");
+      pxRect(ctx, bodyLeft - 6, beltY - wingH - 2, 14, 2, spec.accentHex);
+      pxRect(ctx, bodyLeft - 5, beltY - wingH + 1, 12, 2, "#e2e8f0");
+      pxRect(ctx, bodyLeft - 6, beltY - wingH - 3, 3, 7, spec.bodyHex);
+    } else if (spec.hasBigWing) {
       const wingH = isProto ? 11 : 10;
       pxRect(ctx, bodyLeft + 2, beltY - wingH, 2, wingH, "#0f172a");
       pxRect(ctx, bodyLeft - 3, beltY - wingH - 2, 10, 3, spec.accentHex);
@@ -344,32 +401,58 @@ function drawPixelVehicle(
         }
       }
     }
-    // Exhaust tip (burnt-blue titanium cannon vs chrome tip!)
+    // Exhaust tip (burnt-blue titanium cannon / side dump / chrome tip!)
     if (spec.raceNumber !== undefined) drawRaceNumber(ctx, spec.raceNumber, 24, beltY + 3);
     if (spec.hasGoldManifold) drawGoldIntake(ctx, isProto || isWedge || isPorsche ? 12 : 36, beltY - 4);
-    if (spec.hasRainbowTailpipe) {
-      drawRainbowTip(ctx, bodyLeft - 5, -7);
-    } else if (spec.hasTitaniumTip) {
-      pxRect(ctx, bodyLeft - 4, -7, 5, 3, "#38bdf8");
-      pxRect(ctx, bodyLeft - 4, -7, 2, 3, "#a855f7");
-    } else {
-      pxRect(ctx, bodyLeft - 2, -7, 3, 2, "#cbd5e1");
+    if (spec.hasSidePipe) {
+      pxRect(ctx, frontAxleX - 11, -7, 4, 3, "#38bdf8");
+      pxRect(ctx, frontAxleX - 10, -6, 2, 2, "#090d16");
+    } else if (!spec.hasHoodExitPipe) {
+      if (spec.hasRainbowTailpipe) {
+        drawRainbowTip(ctx, bodyLeft - 5, -7);
+      } else if (spec.hasTitaniumTip) {
+        pxRect(ctx, bodyLeft - 4, -7, 5, 3, "#38bdf8");
+        pxRect(ctx, bodyLeft - 4, -7, 2, 3, "#a855f7");
+      } else {
+        pxRect(ctx, bodyLeft - 2, -7, 3, 2, "#cbd5e1");
+      }
     }
   }
   ctx.restore();
 
-  drawPixelWheel(ctx, 0, -r, r, rearAngle, spec.rimHex, spec.rimLipHex, spec.caliperHex, discGlow * 0.7, spec.hasDragSlicks);
+  if (spec.hasWheelieBar) {
+    // Extended NHRA triangulated chrome/gold rear Wheelie Bar + caster wheel!
+    const barEnd = spec.isBike ? -22 : -26;
+    pxRect(ctx, barEnd, -4, Math.abs(barEnd) - 5, 2, "#cbd5e1");
+    for (let s = 0; s < 5; s += 1) {
+      pxRect(ctx, -8 - s * 3, -9 + s, 3, 1, "#facc15");
+    }
+    pxRect(ctx, barEnd - 2, -5, 4, 4, "#0f172a");
+    pxRect(ctx, barEnd - 1, -4, 2, 2, "#ef4444");
+  }
+
+  const rearRadius = spec.hasWheelieBar ? r + 1 : r;
+  drawPixelWheel(ctx, 0, -rearRadius, rearRadius, rearAngle, spec.rimHex, spec.rimLipHex, spec.caliperHex, discGlow * 0.7, spec.hasDragSlicks);
   drawPixelWheel(ctx, frontAxleX, -r, r, frontAngle, spec.rimHex, spec.rimLipHex, spec.caliperHex, discGlow, false);
 
-  const jetStrength = Math.max(flameStrength, nosInjecting ? 0.92 : 0);
+  const jetStrength = Math.max(flameStrength, nosInjecting ? 0.94 : 0);
   if (jetStrength > 0.06) {
-    const len = Math.round((nosInjecting ? 14 : 8) + jetStrength * 16 + ((Date.now() >> 5) % 4));
-    const outerColor = nosInjecting ? "#00b4d8" : "#ff4500";
-    const midColor = nosInjecting ? "#00f0ff" : "#ffb703";
-    const coreColor = nosInjecting ? "#e0fbfc" : "#fffbeb";
-    pxRect(ctx, tailTipX - len, exhaustY - 2, len, 5, outerColor);
-    pxRect(ctx, tailTipX - Math.round(len * 0.72), exhaustY - 1, Math.round(len * 0.72), 3, midColor);
-    pxRect(ctx, tailTipX - Math.round(len * 0.42), exhaustY, Math.round(len * 0.42), 1, coreColor);
+    const isPlasma = nosInjecting && spec.nosFlameMode === "plasma";
+    const outerColor = isPlasma ? "#c026d3" : nosInjecting ? "#00b4d8" : "#ff4500";
+    const midColor = isPlasma ? "#e879f9" : nosInjecting ? "#00f0ff" : "#ffb703";
+    const coreColor = isPlasma ? "#fdf4ff" : nosInjecting ? "#e0fbfc" : "#fffbeb";
+    const len = Math.round((nosInjecting ? 15 : 8) + jetStrength * 16 + ((Date.now() >> 5) % 4));
+    if (spec.hasHoodExitPipe) {
+      // Roaring vertical skyward flame column out of the hood/fairing chimney!
+      const hLen = Math.round(len * 0.85);
+      pxRect(ctx, hoodPipeX - 1, hoodPipeY - hLen, 5, hLen, outerColor);
+      pxRect(ctx, hoodPipeX, hoodPipeY - Math.round(hLen * 0.72), 3, Math.round(hLen * 0.72), midColor);
+      pxRect(ctx, hoodPipeX + 1, hoodPipeY - Math.round(hLen * 0.42), 1, Math.round(hLen * 0.42), coreColor);
+    } else {
+      pxRect(ctx, tailTipX - len, exhaustY - 2, len, 5, outerColor);
+      pxRect(ctx, tailTipX - Math.round(len * 0.72), exhaustY - 1, Math.round(len * 0.72), 3, midColor);
+      pxRect(ctx, tailTipX - Math.round(len * 0.42), exhaustY, Math.round(len * 0.42), 1, coreColor);
+    }
   }
 
   ctx.restore();
@@ -400,6 +483,7 @@ export function PixelStage({
   readExhaustFlame: (advanceMs?: number) => number;
   onSpatialAudio?: (frame: SpatialAudioFrame) => void;
 }) {
+  const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [flybyMode, setFlybyMode] = useState(false);
 
@@ -469,6 +553,21 @@ export function PixelStage({
     if (!canvas || !rawCtx) return;
     const ctx: CanvasRenderingContext2D = rawCtx;
     ctx.imageSmoothingEnabled = false;
+    const hostEl = wrapRef.current ?? canvas;
+    let viewport = resolvePixelViewport(STAGE_W, STAGE_H);
+    const resizeCanvas = (width: number, height: number) => {
+      const next = resolvePixelViewport(width, height);
+      if (next.width === viewport.width && next.height === viewport.height
+        && canvas.width === next.width && canvas.height === next.height) return;
+      viewport = next;
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      ctx.imageSmoothingEnabled = false;
+    };
+    const initialRect = hostEl.getBoundingClientRect();
+    resizeCanvas(initialRect.width, initialRect.height);
+    const observer = new ResizeObserver(([entry]) => resizeCanvas(entry.contentRect.width, entry.contentRect.height));
+    observer.observe(hostEl);
 
     let rafId = 0;
     let lastMs = performance.now();
@@ -537,18 +636,34 @@ export function PixelStage({
 
       const scrollPx = isFlyby ? 0 : worldScrollM * 18;
       const isTunnel = !inGarage && !inDyno && env === "tunnel";
+      const { width, height, left, top } = viewport;
+      const right = left + width;
+      ctx.setTransform(1, 0, 0, 1, -left, -top);
 
-      // 1. Scene Backdrop: PCR Garage Showroom vs Dyno Room vs Tunnel vs Wangan Night Highway!
+      // Draw the scene around a fixed camera center, with scenery continuing beyond the original 320px frame.
       if (inGarage) {
-        // Authentic Pixel Car Racer Tuning Garage Showroom!
-        pxRect(ctx, 0, 0, STAGE_W, ROAD_TOP_Y, "#141926");
+        pxRect(ctx, left, 0, width, ROAD_TOP_Y, "#141926");
         for (let y = 10; y < ROAD_TOP_Y; y += 12) {
-          pxRect(ctx, 0, y, STAGE_W, 1, "#1e2638");
+          pxRect(ctx, left, y, width, 1, "#1e2638");
         }
-        // Overhead shop fluorescent light fixture + soft light cone
-        pxRect(ctx, 96, 4, 128, 4, "#e0f2fe");
-        pxRect(ctx, 92, 8, 136, 4, "rgba(186, 230, 253, 0.24)");
-        pxRect(ctx, 78, 12, 164, 66, "rgba(56, 189, 248, 0.05)");
+        // Tiled overhead shop fluorescent light fixtures across ultra-wide desktop & phone landscape!
+        for (let lx = firstTile(left - 32, 208); lx < right + 32; lx += 208) {
+          pxRect(ctx, lx + 40, 4, 128, 4, "#e0f2fe");
+          pxRect(ctx, lx + 36, 8, 136, 4, "rgba(186, 230, 253, 0.24)");
+          pxRect(ctx, lx + 22, 12, 164, 66, "rgba(56, 189, 248, 0.04)");
+        }
+        // Extra multi-bay racing workshop scenery outside the central 0..320 lift bay
+        for (let bayX = firstTile(left - 64, 320); bayX < right + 64; bayX += 320) {
+          if (bayX === 0) continue;
+          pxRect(ctx, bayX + 24, 22, 74, 22, "#0b0f1a");
+          pxRect(ctx, bayX + 28, 26, 44, 4, "#f59e0b");
+          pxRect(ctx, bayX + 28, 33, 58, 3, "#38bdf8");
+          pxRect(ctx, bayX + 128, 44, 52, 34, "#1e293b");
+          pxRect(ctx, bayX + 132, 50, 44, 4, "#ef4444");
+          pxRect(ctx, bayX + 132, 58, 44, 4, "#cbd5e1");
+          pxRect(ctx, bayX + 228, 52, 8, 24, "#a855f7");
+          pxRect(ctx, bayX + 242, 52, 8, 24, "#0284c7");
+        }
         // Blue Two-Post Hydraulic Lift Columns behind vehicle!
         pxRect(ctx, 136, 18, 9, ROAD_TOP_Y - 18, "#1d4ed8");
         pxRect(ctx, 138, 18, 2, ROAD_TOP_Y - 18, "#60a5fa");
@@ -574,33 +689,38 @@ export function PixelStage({
         pxRect(ctx, 264, 56, 8, 20, "#0284c7"); // NOS Bottle 2
         pxRect(ctx, 266, 53, 4, 3, "#eab308");
         // Checkered Garage Showroom Tiles!
-        pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, STAGE_H - ROAD_TOP_Y, "#161d2b");
-        pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, 2, "#38bdf8");
+        pxRect(ctx, left, ROAD_TOP_Y, width, STAGE_H - ROAD_TOP_Y, "#161d2b");
+        pxRect(ctx, left, ROAD_TOP_Y, width, 2, "#38bdf8");
         for (let ty = ROAD_TOP_Y + 2; ty < STAGE_H; ty += 8) {
-          for (let tx = 0; tx < STAGE_W; tx += 16) {
+          for (let tx = firstTile(left, 16); tx < right; tx += 16) {
             const odd = ((tx / 16) + Math.floor((ty - ROAD_TOP_Y) / 8)) % 2 === 0;
             pxRect(ctx, tx, ty, 16, 8, odd ? "#1e2738" : "#131926");
           }
         }
       } else if (isTunnel) {
-        pxRect(ctx, 0, 0, STAGE_W, ROAD_TOP_Y, "#12131c");
-        pxRect(ctx, 0, 0, STAGE_W, 14, "#090a10");
+        pxRect(ctx, left, 0, width, ROAD_TOP_Y, "#12131c");
+        pxRect(ctx, left, 0, width, 14, "#090a10");
         const tunnelOffset = Math.floor(scrollPx * 0.65) % 64;
-        for (let x = -tunnelOffset; x < STAGE_W + 64; x += 64) {
+        for (let x = firstTile(left - 26, 64, tunnelOffset); x < right; x += 64) {
           pxRect(ctx, x, 14, 4, ROAD_TOP_Y - 14, "#1b1e2b");
           pxRect(ctx, x + 22, 6, 18, 4, "#ffb703");
           pxRect(ctx, x + 18, 10, 26, 3, "rgba(255, 183, 3, 0.22)");
         }
-        pxRect(ctx, 0, ROAD_TOP_Y - 8, STAGE_W, 8, "#1f2433");
-        pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, STAGE_H - ROAD_TOP_Y, "#181e29");
+        pxRect(ctx, left, ROAD_TOP_Y - 8, width, 8, "#1f2433");
+        pxRect(ctx, left, ROAD_TOP_Y, width, STAGE_H - ROAD_TOP_Y, "#181e29");
         const dashOffset = Math.floor(scrollPx) % 36;
-        for (let dx = -dashOffset; dx < STAGE_W + 36; dx += 36) {
+        for (let dx = firstTile(left, 36, dashOffset); dx < right; dx += 36) {
           pxRect(ctx, dx, ROAD_TOP_Y + 16, 18, 2, "#eab308");
         }
       } else if (inDyno) {
-        pxRect(ctx, 0, 0, STAGE_W, ROAD_TOP_Y, "#141a28");
+        pxRect(ctx, left, 0, width, ROAD_TOP_Y, "#141a28");
         for (let y = 8; y < ROAD_TOP_Y - 12; y += 10) {
-          pxRect(ctx, 0, y, STAGE_W, 1, "#1f283d");
+          pxRect(ctx, left, y, width, 1, "#1f283d");
+        }
+        // Tiled acoustic dyno-cell wall baffles & ceiling fixtures on wide screens!
+        for (let lx = firstTile(left - 24, 176); lx < right + 24; lx += 176) {
+          pxRect(ctx, lx + 34, 4, 96, 3, "#fef08a");
+          pxRect(ctx, lx + 12, 16, 6, ROAD_TOP_Y - 22, "#1e293b");
         }
         pxRect(ctx, 16, 20, 62, 20, "#0b1120");
         pxRect(ctx, 18, 22, 58, 16, "#172554");
@@ -608,27 +728,33 @@ export function PixelStage({
         pxRect(ctx, 24, 46, 38, 32, "#b91c1c");
         pxRect(ctx, 26, 51, 34, 4, "#cbd5e1");
         pxRect(ctx, 26, 59, 34, 4, "#cbd5e1");
+        // High-velocity dyno ram-air blower fan in front of vehicle!
         pxRect(ctx, 250, 50, 28, 28, "#334155");
         pxRect(ctx, 245, 54, 5, 20, "#38bdf8");
 
-        pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, STAGE_H - ROAD_TOP_Y, "#151b26");
-        pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, 2, "#f59e0b");
+        pxRect(ctx, left, ROAD_TOP_Y, width, STAGE_H - ROAD_TOP_Y, "#151b26");
+        pxRect(ctx, left, ROAD_TOP_Y, width, 2, "#f59e0b");
         const rollerSpin = Math.floor(rearWheelRad * 3) % 5;
         const wb = pSpec.isBike ? 36 : pSpec.archetype === "formula1" || pSpec.archetype === "enduranceProto" ? 58 : 52;
-        for (const rx of [122, 122 + wb]) {
+        const dynoBaseX = pSpec.isBike ? 138 : 122;
+        for (const rx of [dynoBaseX, dynoBaseX + wb]) {
           pxRect(ctx, rx - 10, PLAYER_GROUND_Y - 1, 20, 6, "#475569");
           pxRect(ctx, rx - 8 + rollerSpin, PLAYER_GROUND_Y, 5, 4, "#e2e8f0");
         }
       } else {
         // Wangan Midnight Sky + Parallax Skyline + Road
-        pxRect(ctx, 0, 0, STAGE_W, 28, "#070b18");
-        pxRect(ctx, 0, 28, STAGE_W, 26, "#0d162c");
-        pxRect(ctx, 0, 54, STAGE_W, ROAD_TOP_Y - 54, "#162240");
-        for (let s = 0; s < 18; s += 1) {
-          pxRect(ctx, (s * 53 + 11) % STAGE_W, (s * 17 + 5) % 34, 1, 1, s % 3 === 0 ? "#bae6fd" : "#64748b");
+        pxRect(ctx, left, 0, width, 28, "#070b18");
+        pxRect(ctx, left, 28, width, 26, "#0d162c");
+        pxRect(ctx, left, 54, width, ROAD_TOP_Y - 54, "#162240");
+        if (top < 34) {
+          for (let x = firstTile(left, STAGE_W); x < right; x += STAGE_W) {
+            for (let s = 0; s < 18; s += 1) {
+              pxRect(ctx, x + (s * 53 + 11) % STAGE_W, (s * 17 + 5) % 34, 1, 1, s % 3 === 0 ? "#bae6fd" : "#64748b");
+            }
+          }
         }
         const cityScroll = Math.floor(scrollPx * 0.08);
-        for (let b = -1; b < 14; b += 1) {
+        for (let b = Math.floor(left / 28) - 1; b < Math.ceil(right / 28) + 1; b += 1) {
           const idx = ((b + Math.floor(cityScroll / 28)) % 14 + 14) % 14;
           const bx = b * 28 - (cityScroll % 28);
           const bh = 18 + ((idx * 19) % 28);
@@ -641,20 +767,20 @@ export function PixelStage({
           }
         }
         const lampScroll = Math.floor(scrollPx * 0.45) % 88;
-        for (let lx = -lampScroll; lx < STAGE_W + 88; lx += 88) {
+        for (let lx = firstTile(left - 6, 88, lampScroll); lx < right + 4; lx += 88) {
           pxRect(ctx, lx, 30, 2, ROAD_TOP_Y - 30, "#334155");
           pxRect(ctx, lx - 4, 29, 10, 2, "#64748b");
           pxRect(ctx, lx - 2, 31, 8, 2, "#fde68a");
         }
-        pxRect(ctx, 0, ROAD_TOP_Y - 6, STAGE_W, 3, "#64748b");
-        pxRect(ctx, 0, ROAD_TOP_Y - 3, STAGE_W, 3, "#1e293b");
-        pxRect(ctx, 0, ROAD_TOP_Y, STAGE_W, STAGE_H - ROAD_TOP_Y, state.wetSurface ? "#0d1522" : "#181e29");
+        pxRect(ctx, left, ROAD_TOP_Y - 6, width, 3, "#64748b");
+        pxRect(ctx, left, ROAD_TOP_Y - 3, width, 3, "#1e293b");
+        pxRect(ctx, left, ROAD_TOP_Y, width, STAGE_H - ROAD_TOP_Y, state.wetSurface ? "#0d1522" : "#181e29");
         const dashOffset = Math.floor(scrollPx) % 36;
-        for (let dx = -dashOffset; dx < STAGE_W + 36; dx += 36) {
+        for (let dx = firstTile(left, 36, dashOffset); dx < right; dx += 36) {
           pxRect(ctx, dx, oSpec ? ROAD_TOP_Y + 13 : ROAD_TOP_Y + 16, 18, 2, oSpec ? "#f8fafc" : "#eab308");
         }
         const kerbOffset = Math.floor(scrollPx) % 24;
-        for (let kx = -kerbOffset; kx < STAGE_W + 24; kx += 24) {
+        for (let kx = firstTile(left, 24, kerbOffset); kx < right; kx += 24) {
           pxRect(ctx, kx, ROAD_TOP_Y, 12, 2, "#dc2626");
           pxRect(ctx, kx + 12, ROAD_TOP_Y, 12, 2, "#f1f5f9");
         }
@@ -768,17 +894,20 @@ export function PixelStage({
       ctx.globalAlpha = 1;
 
       if (mode === "race" && state.wetSurface && !inDyno) {
-        for (let rIdx = 0; rIdx < 16; rIdx += 1) {
-          const rx = ((rIdx * 47 - Math.floor(nowMs * 0.25)) % STAGE_W + STAGE_W) % STAGE_W;
-          const ry = (rIdx * 29 + Math.floor(nowMs * 0.38)) % STAGE_H;
+        const streaks = Math.ceil(width / 20);
+        for (let rIdx = 0; rIdx < streaks; rIdx += 1) {
+          const rx = left + ((rIdx * 47 - Math.floor(nowMs * 0.25)) % width + width) % width;
+          const ry = top + (rIdx * 29 + Math.floor(nowMs * 0.38)) % height;
           pxRect(ctx, rx, ry, 2, 5, "rgba(147, 197, 253, 0.42)");
         }
       }
       if (mode === "race" && (state.nosInjecting || speedMps * 3.6 > 220)) {
-        const streakColor = state.nosInjecting ? "rgba(0, 240, 255, 0.55)" : "rgba(255, 255, 255, 0.28)";
+        const streakColor = state.nosInjecting
+          ? (pSpec.nosFlameMode === "plasma" ? "rgba(232, 121, 249, 0.62)" : "rgba(0, 240, 255, 0.55)")
+          : "rgba(255, 255, 255, 0.28)";
         for (let k = 0; k < 6; k += 1) {
-          const sy = 14 + ((k * 17) % (STAGE_H - 22));
-          const sx = ((STAGE_W - Math.floor(nowMs * 0.8 + k * 73)) % STAGE_W + STAGE_W) % STAGE_W;
+          const sy = top + 14 + ((k * 17) % (height - 22));
+          const sx = left + ((width - Math.floor(nowMs * 0.8 + k * 73)) % width + width) % width;
           pxRect(ctx, sx, sy, state.nosInjecting ? 26 : 16, 1, streakColor);
         }
       }
@@ -787,7 +916,10 @@ export function PixelStage({
     }
 
     rafId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(rafId);
+    };
   }, []);
 
   const badgeText = sceneMode === "garage"
@@ -805,12 +937,12 @@ export function PixelStage({
               : "🌃 灣岸夜道";
 
   return (
-    <div className="pixel-stage-wrap" data-scene={sceneMode}>
+    <div ref={wrapRef} className={`pixel-stage-wrap ${styles.wrap}`} data-scene={sceneMode}>
       <canvas
         ref={canvasRef}
         width={STAGE_W}
         height={STAGE_H}
-        className="pixel-stage-canvas"
+        className={`pixel-stage-canvas ${styles.canvas}`}
         aria-label={`${vehicle.brand} ${vehicle.name} 像素動態畫面`}
       />
       <div className="pixel-stage-hud">

@@ -1,6 +1,6 @@
 # engine_sim — 開發進度（持續更新）
 
-**目前狀態：M0–M42 已實作。144 款陸上車、暖胎與維修、像素塗裝及收藏、幽靈車、車流與手把挑戰均已納入驗證。手機與藍牙手把真機待驗。**
+**目前狀態：M0–M43 已實作。全場景 `100dvh` 零捲動單畫面掌機／電腦佈局、橫向全景像素車顯示、9 款移植供體與 Pro-Mod 狂暴改裝零件均已納入 `1,163` 項自動化測試驗證。手機與藍牙手把真機待驗。**
 
 | 里程碑 | 狀態 | 備註 |
 |---|---|---|
@@ -33,6 +33,7 @@
 | M36 | 實作完成，自動化通過 | `D–X` 八級錦標賽賞金生涯（含自由沙盒切換）與 GSX-R750 SRAD／Lotus 98T／919 Hybrid |
 | M37 | 實作完成，真機待驗 | 五款引擎供體、逐檔調校、即時車速鋸齒圖及還原 |
 | M38–M42 | 實作完成，自動化通過，真機待驗 | 暖胎與過載維修、Boss 收藏、配方／幽靈碼、車流／孤輪／手把、五款經典車 |
+| M43 | 實作完成，自動化通過，真機待驗 | 全場景 `100dvh` 零捲動佈局、橫向／電腦寬螢幕全景像素車修復、9 款移植供體與 Pro-Mod 瘋狂改裝 |
 
 ## 每次 Codex 更新格式
 
@@ -303,3 +304,10 @@
 - **M41 車流、孤輪及手把**。Chromium 驗證觸控、鍵盤及模擬標準手把三種變道，扳機與鍵盤輸入獨立，斷線釋放手把輸入。H2R 由實際 Worker 物理完成孤輪落地，模擬振動介面收到回饋。手機和實體藍牙手把待驗。[真機驗收](MOBILE_QA.md)
 - **M42 車庫達 144 款**。AE86 四喉高轉改裝、Evo VI TME、FC3S、R7 OW‑02 及 RC211V V5 已接入車庫、聲學及速度審計。[來源](SOURCES.md#m42-五款經典車2026-12-05) · [車速核對表](../data/SPEED_AUDIT.csv)
 - **本機驗證通過**。`npm test` 1,158 項全數通過，並通過 TypeScript、正式建置與 144 筆速度表重產比對。Chromium 正式版離線重載後可啟動引擎與車流模式，物理 Worker 正常運作。WebKit 以 iPhone 13 尺寸驗證車流觸控變道、暫停及繼續，頁面無橫向溢出。iOS Safari／Android Chrome 與實體藍牙手把待真機驗收。[真機驗收](MOBILE_QA.md)
+
+## 2026-12-05｜M43 全場景 `100dvh` 零捲動佈局、橫向／桌機全景像素車修復與瘋狂街機改裝擴充
+
+- **修復橫向與電腦看不到像素車**：定位並修正 `app/game-viewport.css` 中 `.panel.cockpit-arena`、`.panel.garage-showroom-card`、`.panel.dyno-stage-card` 缺少 `display: grid` 導致 `.race-field` 高度塌陷為 `0px` 的根因；`PixelStage.tsx` 改對外層 `.pixel-stage-wrap` 進行 `ResizeObserver` 觀測並解除 `aspect-ratio: 320/112` 衝突，寬螢幕視口上限擴展至 `1600px` 並鋪滿多工位車庫頂燈／工具櫃與馬力房隔音牆。
+- **全區域單畫面 `100dvh` 零捲動掌機化**：鎖定 `html, body { height: 100dvh; overflow: hidden }`，將車庫整備面板收納進「🔧 整備」`GameDialog`、耐力賽維修區列轉為 `.race-field` 浮動 HUD、馬力房圖表包入彈性 `.dyno-chart-body`，並補齊 `VehicleLiveryPanel` 緊湊分頁樣式與 `TuningWorkshopPanel` 換車／還原自動對齊頁碼，確保車庫、馬力房、競速六子模式與航太台架直橫屏皆免滑動捲動。
+- **擴充 9 款移植供體與 Pro-Mod 瘋狂改裝**：`lib/engine-swaps.ts` 新增 **Mazda 787B R26B 四轉子**、**Ferrari F2004 萬九轉 V10**、**Hellcat 6.2 魯式增壓 V8** 與 **Bugatti Chiron 四渦輪 W16**；`lib/vehicle-builds.ts`、`lib/pixel-art.ts` 與 `PixelStage.tsx` 新增 **偏時點火炸街電腦（`+2,450 RPM`）**、**機械＋渦輪雙增壓（`twincharged`）**、**Pro-Mod 突出引擎蓋巨型增壓塔（`+128%` 馬力＋像素紅蝴蝶閥高塔）**、**引擎蓋直出煙囪管（朝天噴火）**、**前葉子板側排短管**、**等長頭段（消除不等長拍頻）**、**NHRA 皺壁巨胎＋車尾防孤輪架**、**四階段紫紅電漿笑氣（`+480 PS`）**、**24K 土豪金／幻彩變色龍塗裝**、**直線俯衝姿態**與 **Time Attack 前大鏟＋雙層巨翼**，完整支援 `ES1.` 分享碼編解碼。
+- **本機 PASS**：`npm run typecheck`、`npm test`（`1,163 / 1,163` 項全數通過）與 `npm run build` 正式離線建置通過；iOS Safari／Android Chrome 真機直橫屏握持待驗。

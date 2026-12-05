@@ -1,0 +1,24 @@
+.panel:global(.gear-tuning) { gap: .2rem; padding: .25rem; }
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  font: 700 .75rem var(--mono);
+}
+
+.heading button { min-width: 2.1rem; }
+.heading button:last-child:not(:nth-child(3)) { margin-inline-start: auto; }
+.panel figure:global(.gear-plot) { padding: .1rem .35rem; }
+.panel figure svg { height: clamp(3.2rem, 13dvh, 6rem); margin: 0; }
+
+.setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 .2rem;
+  font-size: .75rem;
+}
+
+.setting small { color: var(--muted); }
+.setting input { inline-size: 100%; min-block-size: 2.25rem; margin: 0; accent-color: var(--accent-cyan); }
