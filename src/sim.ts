@@ -73,6 +73,7 @@ export class Simulation {
   t400 = 0
   crank = 0
   throttle = 0
+  brake = 0
   running = true
   // Values by cylinder number. Zero phase denotes TDC before the intake stroke.
   phase: Float64Array
@@ -89,6 +90,8 @@ export class Simulation {
   private geometry = ''
   private cursor = 0
   private shift = 0
+  private quick = false
+  private blip = 0
   private age = 0
   private limiter = false
   private driven = 0
@@ -240,15 +243,41 @@ export class Simulation {
     return sum / cycle
   }
 
-  private road(dt: number, pedal: number) {
+  get shifting() { return this.shift > 0 }
+
+  private coupledRpm(gear: number) {
+    const {gears, final, radius} = this.car
+    return this.speed / 3.6 * gears[gear - 1] * final / radius * 30 / Math.PI
+  }
+
+  /** Request a single sequential gear change. Test the destination gear
+   * against wheel speed, even while the launch clutch is slipping. */
+  quickShift(direction: 1 | -1): 'ok' | 'limit' | 'busy' | 'overrev' {
+    if (!this.running || this.shifting) return 'busy'
+    const gear = this.gear + direction
+    if (gear < 1 || gear > this.car.gears.length) return 'limit'
+    const target = this.coupledRpm(gear)
+    if (direction < 0 && target >= this.car.redline - 60) return 'overrev'
+    this.gear = gear
+    this.quick = true
+    this.shift = direction > 0 ? 0.105 : 0.135
+    this.blip = direction < 0 ? clamp((target - this.rpm) / 1800, 0, 0.88) : 0
+    return 'ok'
+  }
+
+  private road(dt: number, pedal: number, manual: boolean) {
     const car = this.car
     const v = this.speed / 3.6
     const ratio = car.gears[this.gear - 1] * car.final
-    const wheelRpm = v * ratio / car.radius * 30 / Math.PI
-    const launch = car.idle + pedal * (car.redline * 0.47 - car.idle)
-    const target = this.gear === 1 ? Math.max(wheelRpm, launch) : Math.max(wheelRpm, car.idle)
-    this.rpm = approach(this.rpm, target, dt, this.shift > 0 ? 0.067 : 0.038)
-    if (this.shift <= 0) {
+    const wheelRpm = this.coupledRpm(this.gear)
+    // The automatic clutch permits a standing launch without stalling. While
+    // shifting, aim at the new input shaft speed with the wheels disconnected.
+    const launch = car.idle + pedal * (car.redline * 0.47 - car.idle) / this.gear
+    const slipping = (manual || this.gear === 1) && !this.quick && wheelRpm < launch
+    const target = slipping ? launch : Math.max(wheelRpm, car.idle)
+    const tau = this.quick ? 0.024 : this.shifting ? 0.067 : manual && slipping ? 0.115 : 0.038
+    this.rpm = approach(this.rpm, target, dt, tau)
+    if (!manual && !this.shifting) {
       if (wheelRpm > car.redline * 0.975 && this.gear < car.gears.length) {
         this.gear++
         this.shift = 0.205
@@ -258,13 +287,15 @@ export class Simulation {
       }
     }
     const mass = car.mass + 75
-    const drive = this.shift > 0 ? 0 : this.torque * ratio * 0.895 / car.radius
+    const clutch = wheelRpm < car.idle ? clamp(wheelRpm / car.idle + 3 * pedal) : 1
+    const drive = this.shifting || this.limiter ? 0 : this.torque * ratio * 0.895 * clutch / car.radius
     const grip = mass * 9.81 * 0.655
     const loss = 0.5 * 1.2 * car.cdA * v * v + mass * 9.81 * 0.013
-    const accel = (Math.min(drive, grip) - loss) / (mass * 1.033)
+    const braking = mass * 9.81 * (1.05 * this.brake + (this.limiter ? 0.085 : 0))
+    const accel = (Math.min(drive, grip) - loss - braking) / (mass * 1.033)
     const next = Math.max(0, v + accel * dt)
     const dx = 0.5 * (v + next) * dt
-    if (this.elapsed || pedal > 0.01) {
+    if (this.elapsed || dx > 0) {
       // Interpolate crossings so the clocks are insensitive to display FPS.
       if (!this.t100 && next >= 100 / 3.6) this.t100 = this.elapsed + dt * (100 / 3.6 - v) / (next - v)
       if (!this.t200 && next >= 200 / 3.6) this.t200 = this.elapsed + dt * (200 / 3.6 - v) / (next - v)
@@ -275,13 +306,16 @@ export class Simulation {
     this.speed = next * 3.6
   }
 
-  private tick(dt: number, pedal: number, mode: Mode) {
+  private tick(dt: number, pedal: number, mode: Mode, manual: boolean) {
     const s = this.setup, car = this.car
     this.age += dt
     this.shift = Math.max(0, this.shift - dt)
-    if (this.rpm >= car.redline) this.limiter = true
-    if (this.rpm <= car.redline - 240) this.limiter = false
-    this.throttle = this.shift ? 0 : pedal
+    if (!this.shifting) this.quick = false
+    // In a fixed gear the wheels can reach redline before the smoothed tach.
+    const limitRpm = mode === 'road' ? this.coupledRpm(this.gear) : this.rpm
+    if (limitRpm >= car.redline) this.limiter = true
+    if (limitRpm <= car.redline - (mode === 'road' ? 90 : 240)) this.limiter = false
+    this.throttle = this.shifting ? (this.quick && this.shift > 0.045 ? this.blip : 0) : pedal
     const open = this.limiter ? 0 : this.throttle
     this.load = approach(this.load, open, dt, 0.032)
     this.induction(dt, mode === 'free')
@@ -304,6 +338,7 @@ export class Simulation {
     const friction = 65000 + 165 * pistonSpeed ** 2 + atm * (1 - this.load) * 0.82
     this.torque = Math.max(0, (indicated * (1 - this.driven) - friction * capacity / cycle) *
       (1 - this.wear * 0.52))
+    if (this.quick || this.limiter) this.torque = 0
     this.hp = this.torque * this.rpm / 7120.91
     const heat = this.load * rev * (25 + 19 * this.boost + knock * 9 + 95 * lean)
     this.temp = approach(this.temp, 83 + heat - Math.min(9, this.speed * 0.05), dt, 12)
@@ -318,7 +353,7 @@ export class Simulation {
       }
     }
     if (mode === 'road') {
-      this.road(dt, pedal)
+      this.road(dt, pedal, manual)
     } else {
       // A controlled brake load sets the dyno ramp. In neutral the rotating
       // assembly accelerates against inertia, pumping losses and the limiter.
@@ -326,17 +361,24 @@ export class Simulation {
       const inertia = car.inertia * capacity / (Math.PI * 0.25e-9 * car.stock.bore ** 2 *
         car.stock.stroke * car.cylinders)
       const rise = this.torque * 30 / (Math.PI * inertia)
-      const ramp = mode === 'dyno' ? Math.min(rise, (car.redline - car.idle) / 6.9) : rise
+      const sweep = (car.redline - car.idle) / 6.9
+      const ramp = mode === 'dyno' ? Math.min(rise, sweep * Math.sqrt(open)) : rise
       const fall = Math.min(4400, 4.8 * (this.rpm - idle))
-      this.rpm = clamp(this.rpm + dt * (ramp * open - fall * (1 - open)), idle, car.redline + 35)
+      // Map partial pedal travel to a stable speed, limited by available
+      // torque. Leave a little headroom for full throttle to hit fuel cut.
+      const demand = idle + open * (car.redline - idle + 700 * open ** 6)
+      const rate = clamp((demand - this.rpm) * 16, -fall, ramp)
+      const brakeLoad = mode === 'dyno' ? this.brake * (1.55 + rev) * sweep : 0
+      this.rpm = clamp(this.rpm + dt * (rate - brakeLoad), idle, car.redline + 35)
     }
   }
 
-  step(dt: number, pedal: number, mode: Mode) {
+  step(dt: number, pedal: number, mode: Mode, brake = 0, manual = false) {
     if (!this.running || !(dt > 0) || !Number.isFinite(dt)) return
     this.buildCycle()
+    this.brake = clamp(brake)
     const count = Math.ceil(dt * 180)
-    for (let i = 0; i < count && this.running; i++) this.tick(dt / count, clamp(pedal), mode)
+    for (let i = 0; i < count && this.running; i++) this.tick(dt / count, clamp(pedal), mode, manual)
     this.updatePhase()
   }
 }

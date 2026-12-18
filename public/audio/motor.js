@@ -158,6 +158,9 @@ export class EngineVoice {
     const valveStep = (24000/rate)*(1.09-.13*this.ventLevel)
     const variation = pulseStrengths[n]
     const overrun = (1-idle)*(1-load)
+    // At the limiter the pedal stays open while cylinder charge falls. Soften
+    // only new firing pulses, letting the pipe and compressor ring out.
+    const cut = clamp((Math.min(pedal,s.throttle)-s.load-.23)*2)
     const pipeGain = .32+.16*this.open
     for (let i=0; i<left.length; i++) {
       const noise=this.noise(), air=this.noise()
@@ -166,7 +169,7 @@ export class EngineVoice {
       if (this.phase>=this.threshold) {
         this.phase -= this.threshold
         this.fire = (this.fire+1)%n
-        const amplitude = variation[this.fire]*(1+this.noise()*(.11+.16*idle+.36*overrun))
+        const amplitude = variation[this.fire]*(1-.38*cut)*(1+this.noise()*(.11+.16*idle+.36*overrun))
         this.threshold=1+this.noise()*(.01+.046*idle+.013*(1-load))
         const bank = n===8 ? v8Banks[this.fire] : 0
         const strength = amplitude*(1+bank*.39)

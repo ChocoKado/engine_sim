@@ -1,14 +1,15 @@
-import {createIcons,Gamepad2,ChevronDown,ChevronLeft,ChevronRight,Volume2,VolumeX,Settings2,Warehouse,Wrench,Layers,ChartNoAxesCombined,Power,Play,Square,X,Flag,CarFront,Check} from 'lucide'
+import {createIcons,Gamepad2,ChevronDown,ChevronLeft,ChevronRight,Volume2,VolumeX,Settings2,Warehouse,Wrench,Layers,ChartNoAxesCombined,Power,Play,Square,X,Flag,Pin} from 'lucide'
 import {cars,type Setup,type Induction,type Mode} from './sim'
 import {MotorAudio} from './audio'
 import {makeBay} from './scene'
 import {drawCar} from './cars'
 import {drawPart} from './parts'
+import {Pedal} from './pedals'
 import {profile,setProfile,profiles,current,parts,series,family,price,money,litres,tuneName,newMotor,quote,reward,chart,type Pull,type Sprint} from './game'
 
 const $=<T extends HTMLElement=HTMLElement>(q:string)=>document.querySelector<T>(q)!
 const all=(q:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>(q))
-function icons(){createIcons({icons:{Gamepad2,ChevronDown,ChevronLeft,ChevronRight,Volume2,VolumeX,Settings2,Warehouse,Wrench,Layers,ChartNoAxesCombined,Power,Play,Square,X,Flag,CarFront,Check}})}
+function icons(){createIcons({icons:{Gamepad2,ChevronDown,ChevronLeft,ChevronRight,Volume2,VolumeX,Settings2,Warehouse,Wrench,Layers,ChartNoAxesCombined,Power,Play,Square,X,Flag,Pin}})}
 function txt(q:string,value:string|number) {
   const el=$(q)
   if(el.textContent!==String(value))el.textContent=String(value)
@@ -18,12 +19,22 @@ const sheet=$<HTMLDialogElement>('#sheet')
 const draw=makeBay($('#game'))
 const audio=new MotorAudio()
 const cells=Array.from({length:36},()=>$('#bar').appendChild(document.createElement('i')))
-let s=newMotor(),mode:Mode='dyno',active=false,auto=false,pedal=0,autoTime=0
+let s=newMotor(),mode:Mode='road',active=false,auto=false,autoTime=0
 let volume=.42,muted=false,cut=false,exploded=false,split=0,last=0
-let pull:Pull|null=null,roadDone=false,manualLock=false,roadSaved:Sprint|undefined
+let pull:Pull|null=null,roadDone=false,roadSaved:Sprint|undefined
 let message='',error='',lastDraw=0,offAt=0
 let physicsTime=0, timer:number|undefined
-const desc=()=>mode==='road'?'自動換檔，測試 0–100、0–200 km/h 和 400 m':mode==='free'?'空檔負載低，切到馬力機可以建立完整增壓':'按住全油門，向左滑動可減少開度'
+const gas=new Pedal($('#pedal'),takeControl)
+const brake=new Pedal($('#brake'),takeControl)
+let notice='',noticeUntil=0
+function feedback(note:string){
+  notice=note;noticeUntil=performance.now()+1650
+  lastDraw=0
+}
+const desc=()=>auto?'自動測試中，操作踏板或快排即可接手':
+  mode==='free'?'空檔時煞車不影響引擎轉速':
+  gas.fixed?'開度已固定，再按「固定」可釋放兩個踏板':
+  mode==='road'?'左右滑動踏板，放手歸零。用 − / ＋ 快排換檔':'油門向右滑至全開，煞車可增加滾輪阻力'
 function refresh(){
   const i=profile.model
   txt('#vehicle',cars[i].name+' '+series[i])
@@ -37,19 +48,24 @@ function refresh(){
   txt('#label1',mode==='road'?'車速':'馬力')
   txt('#unit1',mode==='road'?'km/h':'hp')
   txt('#label2',mode==='road'?'檔位':'扭力')
-  txt('#unit2',mode==='road'?'AT':'Nm')
+  txt('#unit2',mode==='road'?auto?'AT':'快排':'Nm')
+  $('#shifter').hidden=mode!=='road'
+  brake.enable(mode!=='free')
   all('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(mode===b.dataset.mode)))
   const n=Math.ceil((s.car.redline+350)/1000)
   $('#scale').innerHTML=Array.from({length:n+1},(_,i)=>'<span>'+i+'</span>').join('')
   cells.forEach((c,j)=>{const r=(j+1)*n*1000/cells.length;c.className=r>=s.car.redline?'red':r>s.car.redline*.75?'warm':''})
   $('#power').setAttribute('aria-label',active?'熄火':'點火')
   $('main').classList.toggle('on',active)
-  $('#auto').innerHTML='<i data-lucide="'+(auto?'square':'play')+'"></i><span>'+(auto?'停止測試':mode==='road'?'自動加速':'自動拉轉')+'</span>'
+  const action=auto?'停止測試':mode==='road'?'自動加速':'自動拉轉'
+  $('#auto').setAttribute('aria-label',action)
+  $('#auto').innerHTML='<i data-lucide="'+(auto?'square':'play')+'"></i><span>'+action.slice(0,2)+'<span>'+action.slice(2)+'</span></span>'
   icons()
   lastDraw=0
 }
 function halt(){
-  active=auto=false;pedal=0;manualLock=false;pull=null;offAt=0;autoTime=0
+  active=auto=false;pull=null;offAt=0;autoTime=0;noticeUntil=0
+  release()
   window.clearInterval(timer)
   timer=undefined
   if(mode==='road'&&s.elapsed&&!roadDone){
@@ -58,7 +74,6 @@ function halt(){
     s=newMotor()
   }
   audio.stop()
-  $('#pedal').style.setProperty('--pedal','0')
   refresh()
 }
 function reset(){
@@ -69,7 +84,7 @@ function reset(){
 function ignite(){
   if(s.wear>=1){openGarage();return false}
   if(!active){
-    if(s.elapsed>0||s.rpm>s.car.idle+200)reset()
+    if(s.elapsed>0||s.rpm>s.car.idle+200||s.gear!==1)reset()
     active=true;error=''
     physicsTime=performance.now()
     timer=window.setInterval(runPhysics,1000/60)
@@ -85,48 +100,62 @@ function startAuto(){
   auto=true
   refresh()
 }
-function throttle(v:number){
-  if(manualLock)return
-  if(!pedal){
-    if(auto||roadDone)reset()
-    if(!ignite())return
-    message='';offAt=0
+function takeControl(){
+  if(!ignite())return false
+  // Taking over an automatic run keeps speed, gear, timer and boost.
+  if(auto){
+    auto=false;autoTime=0;refresh()
+    feedback('已接手手動控制')
   }
-  pedal=v
+  message='';offAt=0
+  return true
 }
-function release(){pedal=0;manualLock=false}
+function release(){gas.clear();brake.clear()}
 function changeMode(m:Mode){
   if(mode===m)return
-  mode=m;reset()
+  reset();mode=m;refresh()
 }
-const gas=$('#pedal')
-let touch:number|undefined,anchor=0
-gas.onpointerdown=e=>{
-  if(!e.isPrimary||e.button!==0)return
-  gas.setPointerCapture(e.pointerId)
-  touch=e.pointerId;anchor=e.clientX
-  throttle(1)
+function shift(direction:1|-1){
+  if(mode!=='road'||!takeControl())return
+  const result=s.quickShift(direction)
+  if(result==='overrev')feedback('降檔會超轉，請先減速')
+  else if(result==='limit')feedback(direction>0?'已在最高檔':'已在一檔')
+  else if(result==='ok'){
+    noticeUntil=0
+    paint()
+  }
 }
-gas.onpointermove=e=>{
-  if(e.pointerId===touch&&pedal>0)pedal=Math.min(1,Math.max(.03,1+(e.clientX-anchor)/125))
+// A non-primary finger may never generate a click. Act on pointerdown
+// and reserve click for keyboard and assistive technology activation.
+function multiButton(q:string,fn:()=>void){
+  const el=$(q)
+  el.onpointerdown=e=>{if(e.button===0){e.preventDefault();fn()}}
+  el.onclick=e=>{if(e.detail===0)fn()}
+  el.oncontextmenu=e=>e.preventDefault()
 }
-gas.onpointerup=gas.onpointercancel=gas.onlostpointercapture=e=>{
-  if(e.pointerId===touch){touch=undefined;release()}
-}
-gas.oncontextmenu=e=>e.preventDefault()
-gas.onclick=e=>{if(!e.detail&&!pedal)startAuto()}
+multiButton('#down',()=>shift(-1))
+multiButton('#up',()=>shift(1))
+multiButton('#hold',()=>{
+  gas.fixed=brake.fixed=!gas.fixed
+  if(!gas.fixed)release()
+  $('#hold').setAttribute('aria-pressed',String(gas.fixed))
+  feedback(gas.fixed?'放手後將保留目前開度':'已解除固定，踏板歸零')
+})
+const keys:Record<string,Pedal>={KeyW:gas,Space:gas,KeyS:brake}
 document.addEventListener('keydown',e=>{
   if(e.altKey||e.ctrlKey||e.metaKey||sheet.open)return
-  if(['KeyW','Space'].includes(e.code)){
+  if(keys[e.code]){
     e.preventDefault()
-    if(!e.repeat)throttle(1)
+    if(!e.repeat)keys[e.code].key(e.code,true)
   } else if(!e.repeat){
+    if(e.code==='KeyQ')shift(-1)
+    if(e.code==='KeyE')shift(1)
     if(e.code==='KeyI')active?halt():ignite()
     if(e.code==='KeyD')startAuto()
     if(e.code==='Escape')reset()
   }
 })
-document.addEventListener('keyup',e=>{if(['KeyW','Space'].includes(e.code))release()})
+document.addEventListener('keyup',e=>keys[e.code]?.key(e.code,false))
 document.addEventListener('visibilitychange',()=>{if(document.hidden)halt()})
 window.addEventListener('pagehide',halt)
 window.addEventListener('blur',release)
@@ -137,8 +166,7 @@ btn('#expand',()=>{exploded=!exploded;refresh()})
 all('[data-mode]').forEach(b=>b.onclick=()=>changeMode(b.dataset.mode as Mode))
 
 function finish(note:string){
-  const locked=pedal>0
-  auto=false;pedal=0;manualLock=locked;message=note;pull=null
+  auto=false;release();message=note;pull=null
   offAt=mode==='road'?0.45:2.4
   refresh()
 }
@@ -146,14 +174,15 @@ function advance(dt:number){
   if(!active)return
   if(offAt>0){offAt-=dt;if(offAt<=0){halt();return}}
   if(auto)autoTime+=dt
-  const p=auto?(autoTime>.38?1:0):pedal
-  if(mode==='dyno'&&p>.96&&!pull&&s.rpm<s.car.idle+550)
+  const p=auto?(autoTime>.38?1:0):gas.value
+  const b=auto?0:brake.value
+  if(mode==='dyno'&&p>.96&&!b&&!pull&&s.rpm<s.car.idle+550)
     pull={hp:0,nm:0,rpm:0,points:[],name:tuneName()}
-  s.step(dt,p,mode)
+  s.step(dt,p,mode,b,!auto)
   current().wear=s.wear;current().temp=s.temp
   if(!s.running){halt();message='引擎損壞，請進入車庫維修';return}
   if(pull){
-    if(p<.96){pull=null;return}
+    if(p<.96||b>0){pull=null;return}
     const pts=pull.points
     if(s.rpm>(pts[pts.length-1]?.[0]||0)+45)pts.push([s.rpm,s.hp,s.torque])
     if(s.hp>pull.hp){pull.hp=s.hp;pull.rpm=s.rpm}
@@ -171,10 +200,17 @@ function advance(dt:number){
       current().runs.length=Math.min(current().runs.length,12)
     }
     Object.assign(roadSaved,{t100:s.t100,t200:s.t200,t400:s.t400})
-    if((s.t400&&s.t200)||s.elapsed>36){
+    if((s.t400&&s.t200)||(auto&&s.elapsed>36)){
       roadDone=true
-      finish('400 m　'+secs(s.t400)+'　0–200　'+secs(s.t200)+(s.t400?reward('road'):''))
+      const result='400 m　'+secs(s.t400)+'　0–200　'+secs(s.t200)+(s.t400?reward('road'):'')
+      if(auto)finish(result)
+      else{message=result;refresh()}
     }
+  }
+  if(mode==='road'&&!auto&&s.elapsed&&s.speed===0&&p===0){
+    if(!s.t100&&!s.t400)current().runs.shift()
+    s=newMotor();roadSaved=undefined;roadDone=false
+    feedback('已停車，回到一檔。下次起步重新計時')
   }
   if(auto&&mode==='free'&&(s.rpm>=s.car.redline-80||autoTime>5))finish('收油完成')
   if(auto&&autoTime>14&&mode==='dyno')finish('未達紅線，請調整引擎設定後重試')
@@ -185,16 +221,17 @@ function paint(){
   const max=Math.ceil((s.car.redline+350)/1000)*1000
   cells.forEach((c,i)=>c.classList.toggle('lit',i<Math.round(rpm/max*cells.length)))
   txt('#rpm',rpm)
-  txt('#status',s.wear>=1?'損壞':!active?'待機':s.temp>112?'過熱':rpm>s.car.redline-260?'紅線':s.throttle>0?'加速':rpm>s.car.idle+100?'收油':'怠速')
+  txt('#status',s.wear>=1?'損壞':!active?'待機':s.temp>112?'過熱':s.shifting?'換檔':s.brake>0?'煞車':rpm>s.car.redline-260?'紅線':s.throttle>0?'加速':rpm>s.car.idle+100?'收油':'怠速')
   txt('#hp',mode==='road'?active?Math.round(s.speed):0:active?Math.round(s.hp):0)
-  txt('#nm',mode==='road'?active?s.gear:'N':active?Math.round(s.torque):0)
+  txt('#nm',mode==='road'?active?s.gear:1:active?Math.round(s.torque):0)
   txt('#heat',Math.round(s.temp))
   txt('#boost',active?s.boost.toFixed(2):'0.00')
-  txt('#pedal span',active&&s.throttle>0?'油門 '+Math.round(s.throttle*100)+'%':'按住油門')
-  gas.style.setProperty('--pedal',String(active?s.throttle:0))
+  gas.display(auto?s.throttle:gas.value)
+  brake.display()
+  $('#up').classList.toggle('shift-now',active&&!auto&&rpm>=s.car.redline*.9&&s.gear<s.car.gears.length)
   $('#runData').hidden=cut||mode!=='road'
   if(mode==='road')txt('#runData',Math.round(s.distance)+' m · '+s.elapsed.toFixed(2)+' s')
-  txt('#help',error||message||(cut?'藍色進氣　粉色壓縮　橘色做功　紫色排氣':s.setup.damage&&active?'引擎耐久 '+Math.round(100-s.wear*100)+'%　·　'+Math.round(s.temp)+' °C':desc()))
+  txt('#help',error||(performance.now()<noticeUntil?notice:'')||message||(cut?'藍色進氣　粉色壓縮　橘色做功　紫色排氣':s.setup.damage&&active?'引擎耐久 '+Math.round(100-s.wear*100)+'%　·　'+Math.round(s.temp)+' °C':desc()))
 }
 // Use elapsed time even when the compositor drops frames. Never simulate a
 // whole time gap at once: a shift or throttle lift can occur between frames.
@@ -288,8 +325,10 @@ btn('#options',()=>{
   <label class="range"><span class="between">音量 <output id="vol"></output></span><input type="range" min="0" max="100" id="volume" value="${muted?0:Math.round(volume*100)}"></label>
   <label class="between check">引擎損壞<input id="damage" type="checkbox" ${s.setup.damage?'checked':''}></label>
   <p>高增壓、爆震與過熱會降低耐久。關閉後停止增加磨損，已損壞的引擎可在車庫維修。</p>
-  <h3>操作</h3><p>按住油門由全開起步，向左滑可減小開度。電源鍵可單獨點火或熄火。切換場景或開啟選單會停止測試。</p>
-  <p>鍵盤　空白鍵 / W 踩油門　I 點火　D 自動測試　Esc 重設</p>
+  <h3>雙踏板</h3><p>按住左側煞車或右側油門，向右滑增加開度，向左滑減少。兩側可同時操作。開啟「固定」可在放手後保留開度，再按一次可將兩側歸零。</p>
+  <h3>道路快排</h3><p>從 1 檔起步，按 ＋ 升檔或 − 降檔，無需鬆油門。接近紅線時升檔鍵會亮起。降檔自動補油，若會超轉則維持原檔位。停車並收油會回到 1 檔。</p>
+  <p>按「自動」從靜止開始自動測試，操作踏板或快排即可接手。切換場景或開啟選單會停止測試。</p>
+  <p>鍵盤　W / 空白鍵 油門　S 煞車　Q 降檔　E 升檔　I 點火　D 自動測試　Esc 重設。選取踏板後可用方向鍵微調 1%，Home 歸零。</p>
   <h3>關於 REV ROOM</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現三款車輛。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
   <p><a href="/audio/CREDITS.md" target="_blank" rel="noopener">錄音來源與授權 ↗</a>　<a href="https://github.com/ChocoKado/engine_sim" target="_blank" rel="noopener">GitHub ↗</a></p>`)
   const slider=$<HTMLInputElement>('#volume')

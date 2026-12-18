@@ -218,7 +218,17 @@ export function makeBay(canvas:HTMLCanvasElement) {
       ctx.globalAlpha=1
     }
     ctx.save();ctx.translate(62,y0)
-    drawCar(ctx,model,angle,active?s.throttle*0.65+Math.sin(now/72)*0.42:0)
+    const squat=active?s.throttle*0.65+Math.sin(now/72)*0.42:0
+    drawCar(ctx,model,angle,squat)
+    if(mode==='road'&&active&&s.brake>0){
+      const y=[26,28,25][model]+Math.round(squat)
+      ctx.globalAlpha=.25+.4*s.brake
+      rect('#ff2831',1,y-2,17,7)
+      rect('#ff2831',-3,y-1,7,5)
+      ctx.globalAlpha=1
+      rect('#ff4d42',6,y,10,3)
+      rect('#ffead3',6,y,8,1)
+    }
     ctx.restore()
   }
 }
