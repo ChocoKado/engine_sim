@@ -1,11 +1,11 @@
 import {createIcons,Gamepad2,ChevronDown,ChevronLeft,ChevronRight,Volume2,VolumeX,Settings2,Warehouse,Wrench,Layers,ChartNoAxesCombined,Power,Play,Square,X,Flag,Pin} from 'lucide'
-import {cars,type Setup,type Induction,type Mode} from './sim'
+import {cars,type Mode} from './sim'
 import {MotorAudio,type Track} from './audio'
 import {makeBay} from './scene'
 import {drawCar} from './cars'
-import {drawPart} from './parts'
+import {showWorkshop} from './workshop'
 import {Pedal} from './pedals'
-import {profile,setProfile,profiles,current,parts,series,family,price,money,litres,tuneName,newMotor,quote,reward,chart,type Pull,type Sprint} from './game'
+import {profile,setProfile,profiles,current,series,family,price,money,tuneName,newMotor,reward,chart,type Pull,type Sprint} from './game'
 
 const $=<T extends HTMLElement=HTMLElement>(q:string)=>document.querySelector<T>(q)!
 const all=(q:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>(q))
@@ -261,11 +261,12 @@ function paint(){
   const max=Math.ceil((s.redline+350)/1000)*1000
   cells.forEach((c,i)=>c.classList.toggle('lit',i<Math.round(rpm/max*cells.length)))
   txt('#rpm',rpm)
-  txt('#status',s.wear>=1?'損壞':!active?'待機':s.lockup?'鎖死':s.temp>112?'過熱':disengaged()?'已分離':s.shifting?'換檔':s.brake>0?'煞車':s.limiting?'斷油':s.slip>.12?'打滑':s.clutchSlip>.12?'離合打滑':s.throttle>0?'加速':rpm>s.car.idle+100?'收油':'怠速')
+  txt('#status',s.wear>=1?'損壞':!active?'待機':s.lockup?'鎖死':s.temp>112?'過熱':s.launch?'彈射待命':disengaged()?'已分離':s.shifting?'換檔':s.brake>0?'煞車':s.limiting?'斷油':s.slip>.12?'打滑':s.clutchSlip>.12?'離合打滑':s.throttle>0?'加速':rpm>s.car.idle+100?'收油':'怠速')
   txt('#hp',mode==='road'?active?Math.round(s.speed):0:active?Math.round(s.hp):0)
   txt('#nm',mode==='road'?active?s.gear:1:active?Math.round(s.torque):0)
   txt('#heat',Math.round(s.temp))
   txt('#boost',active?s.boost.toFixed(2):'0.00')
+  $('#boostFill').style.width=active?Math.min(100,s.boost*50)+'%':'0%'
   gas.display(auto?s.throttle:gas.value)
   brake.display()
   $('#up').classList.toggle('shift-now',active&&!auto&&rpm>=s.redline*.9&&s.gear<s.car.gears.length)
@@ -273,7 +274,7 @@ function paint(){
   if(mode==='road')txt('#runData',Math.round(s.distance)+' m · '+s.elapsed.toFixed(2)+' s')
   const target=disengaged()&&s.speed>1
     ? '接合目標 '+Math.round(s.targetRpm)+' rpm　'+(s.targetRpm>s.redline?'先減速或升檔':Math.abs(s.targetRpm-s.rpm)<.08*s.redline?'轉速吻合':s.targetRpm>s.rpm?'補油 ↑':'收油 ↓'):''
-  txt('#help',error||target||(performance.now()<noticeUntil?notice:'')||message||(cut?'藍色進氣　粉色壓縮　橘色做功　紫色排氣':s.setup.damage&&active?'引擎耐久 '+Math.round(100-s.wear*100)+'%　·　'+Math.round(s.temp)+' °C':desc()))
+  txt('#help',error||target||(performance.now()<noticeUntil?notice:'')||(s.launch?'放開離合器起步':'')||message||(cut?'藍色進氣　粉色壓縮　橘色做功　紫色排氣':s.setup.damage&&active?'引擎耐久 '+Math.round(100-s.wear*100)+'%　·　'+Math.round(s.temp)+' °C':desc()))
 }
 // Use elapsed time even when the compositor drops frames. Never simulate a
 // whole time gap at once: a shift or throttle lift can occur between frames.
@@ -288,7 +289,7 @@ function runPhysics(){
     advance(1/60)
     updated=true
   }
-  if(updated&&active)audio.update({running:true,rpm:s.rpm,throttle:s.throttle,load:s.load,spool:s.spool,boost:s.boost,cylinders:s.car.cylinders,induction:s.setup.induction,exhaust:s.setup.exhaust,slip:s.slip,lockup:s.lockup})
+  if(updated&&active)audio.update({running:true,rpm:s.rpm,throttle:s.throttle,load:s.load,spool:s.spool,boost:s.boost,cylinders:s.car.cylinders,induction:s.setup.induction,exhaust:s.setup.exhaust,slip:s.slip,lockup:s.lockup,pipe:s.setup.pipe,pops:s.pops,launch:s.launch})
 }
 function frame(now:number){
   const dt=Math.min(.16,(now-last)*.001)
@@ -372,6 +373,7 @@ btn('#options',()=>{
   <h3>雙踏板</h3><p>按住左側煞車或右側油門，向上滑增加開度，向下滑減少。兩側可同時操作。開啟「固定」可在放手後保留開度，再按一次可將兩側歸零。</p>
   <h3>道路快排</h3><p>從 1 檔起步，按 ＋ 升檔或 − 降檔，無需鬆油門。接近紅線時升檔鍵會亮起。降檔自動補油，若會超轉則維持原檔位。停車並收油會回到 1 檔。</p>
   <h3>手動補油</h3><p>按住離合器，按 − 退檔，依照接合目標補油，再放開離合器。轉速差過大可能鎖死驅動輪。手動退檔可超越快排保護，接合時高過紅線 10% 會傷車。</p>
+  <h3>彈射與回火</h3><p>先安裝競技電腦，在道路測試靜止一檔時按住離合器，油門滑到頂，轉速穩定後放開離合器。搭配運動或直通排氣管，高轉收油或退檔補油後會有回火聲與尾焰。</p>
   <p>按「自動」從靜止開始自動測試，操作踏板或快排即可接手。切換場景或開啟選單會停止測試。</p>
   <p>鍵盤　W / 空白鍵 油門　S 煞車　C 離合器　Q 降檔　E 升檔　I 點火　D 自動測試　Esc 重設。選取踏板後可用方向鍵微調 1%，Home 歸零。</p>
   <h3>關於 REV ROOM</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現六款車輛。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
@@ -391,54 +393,8 @@ btn('#options',()=>{
   damage.onchange=()=>s.setup.damage=damage.checked
 })
 
-type Metric=Exclude<keyof Setup,'induction'|'damage'|'pipe'|'ecu'|'flywheel'|'clutch'>
-const controls:[Metric,string,number,number,number,string][][]=[
-  [['boost','目標增壓',.2,2,.05,' bar'],['size','增壓器尺寸',0,1,.05,'%']],
-  [['bore','缸徑',75,105,.5,' mm'],['stroke','行程',65,110,.1,' mm'],['compression','壓縮比',7,14,.1,' : 1'],['cam','高轉凸輪',0,1,.05,'%']],
-  [['exhaust','排氣通暢度',0,1,.05,'%'],['fuel','供油量',.8,1.2,.01,'%'],['timing','點火提前修正',-8,8,1,'°']]
-]
 function tune(){
-  let draft={...current().setup},tab=0
-  modal('改裝與零件商',`
-    <div class="between"><strong>${s.car.code}</strong><output id="volumeL"></output></div>
-    <div class="switch">${['進氣系統','引擎本體','排氣與 ECU'].map((label,i)=>'<button data-tab="'+i+'">'+label+'</button>').join('')}</div>
-    <div id="editor"></div><p id="cost"></p>`,
-    '<button id="restore">恢復原廠</button><button id="apply" class="primary">安裝</button>')
-  const cost=()=>{
-    const value=quote(draft)
-    txt('#volumeL',litres(draft,profile.model)+' L')
-    txt('#cost',profile.career?'餘額 '+money(profile.cash)+'　改裝費 '+money(value):'')
-    txt('#apply',value>profile.cash?'餘額不足':value?'購買並安裝':'套用改裝')
-    $<HTMLButtonElement>('#apply').disabled=value>profile.cash
-  }
-  function edit(){
-    all('[data-tab]').forEach((b,i)=>{b.setAttribute('aria-pressed',String(tab===i));b.onclick=()=>{tab=i;edit()}})
-    const list=controls[tab].filter(()=>tab!==0||draft.induction!=='na')
-    const hint=tab===1?'加大缸徑或行程會增加排氣量。提高壓縮比會改變效率與爆震風險。':tab===2?'供油量與點火會影響出力和熱負荷。排氣通暢度同時改變排氣聲。':draft.induction==='na'?'自然進氣以大氣壓進氣，沒有增壓器。':'切換不同增壓系統，試聽起壓及收油時的差異。'
-    $('#editor').innerHTML=(tab===0?`<div class="interactive" style="margin-top:12px">${s.car.allowed.induction.map(key=>`<button data-part="${key}" aria-pressed="${key===draft.induction}"><canvas></canvas>${parts[key]}</button>`).join('')}</div>`:'')+
-      list.map(([key,label,min,max,step])=>`<label class="range"><span class="between">${label}<output id="out-${key}"></output></span><input type="range" min="${min}" max="${max}" step="${step}" value="${draft[key]}" id="in-${key}"></label>`).join('')+'<p>'+hint+'</p>'
-    all('[data-part]').forEach(b=>{
-      const key=b.dataset.part as Induction
-      drawPart(b.querySelector('canvas')!,key)
-      b.onclick=()=>{draft.induction=key;edit()}
-    })
-    for(const [key,,min,max,step,unit] of list){
-      const slider=$<HTMLInputElement>('#in-'+key)
-      const display=()=>txt('#out-'+key,(unit==='%'?Math.round(draft[key]*100):draft[key].toFixed(step===1?0:step<.1?2:1))+unit)
-      slider.oninput=()=>{draft[key]=Math.min(max,Math.max(min,+slider.value));display();cost()}
-      display()
-    }
-    cost()
-  }
-  edit()
-  btn('#restore',()=>{draft={...s.car.stock,damage:s.setup.damage};edit()})
-  btn('#apply',()=>{
-    const total=quote(draft)
-    if(total>profile.cash)return
-    profile.cash-=total
-    current().parts.add(draft.induction);current().setup=draft
-    close();reset();message='已安裝 '+tuneName()
-  })
+  showWorkshop(modal,()=>{close();reset();message='已安裝 '+tuneName()})
 }
 btn('#tune',tune)
 btn('#records',()=>{

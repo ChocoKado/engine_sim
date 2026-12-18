@@ -1,6 +1,5 @@
 import {cars,Simulation,type Mode,type Induction,type Setup} from './sim.ts'
-import {parts,inductionPrice} from './data.ts'
-export {parts}
+import {parts,inductionPrice,mods,modKeys} from './data.ts'
 
 export const family=cars.map(c=>c.family)
 export const series=cars.map(c=>c.series)
@@ -11,6 +10,7 @@ export type Pull={hp:number,nm:number,rpm:number,points:number[][],name:string}
 export type Sprint={t100:number,t200:number,t400:number,name:string}
 const entry=(i:number,career:boolean)=>({
   owned:!career||!i,setup:{...cars[i].stock},wear:0,temp:85,
+  installed:new Set(modKeys.map(k=>k+'-0')),
   pulls:[] as Pull[],runs:[] as Sprint[],parts:new Set<Induction>([cars[i].stock.induction,'na'])
 })
 const fresh=(career:boolean)=>({career,model:career?0:1,cash:5500,garage:cars.map((_,i)=>entry(i,career))})
@@ -26,12 +26,24 @@ export function newMotor(){
   return s
 }
 export function quote(s:Setup){
+  const allowed=cars[profile.model].allowed
+  if(!allowed.induction.includes(s.induction)||modKeys.some(k=>!allowed[k].includes(s[k])))return Infinity
   if(!profile.career)return 0
-  const upgrade=!current().parts.has(s.induction)?inductionPrice[s.induction]:0
+  let upgrade=!current().parts.has(s.induction)?inductionPrice[s.induction]:0
+  for(const key of modKeys)if(!current().installed.has(key+'-'+s[key]))upgrade+=mods[key][s[key]]!.price
   let tune=0
   for(const key of ['bore','stroke','compression','size','exhaust','cam','fuel','timing','boost'] as const)
     if(s[key]!==current().setup[key]&&s[key]!==cars[profile.model].stock[key])tune+=['bore','stroke','compression'].includes(key)?700:180
   return upgrade+tune
+}
+export function install(s:Setup){
+  const total=quote(s)
+  if(total>profile.cash)return false
+  profile.cash-=total
+  current().parts.add(s.induction)
+  for(const key of modKeys)current().installed.add(key+'-'+s[key])
+  current().setup={...s}
+  return true
 }
 export function reward(mode:Mode) {
   if(!profile.career)return ''
@@ -42,10 +54,10 @@ export function reward(mode:Mode) {
 export function chart(canvas:HTMLCanvasElement,cur:Pull,previous?:Pull){
   const c=canvas.getContext('2d')!
   const max=Math.ceil(Math.max(cur.hp,cur.nm,previous?.hp||0,previous?.nm||0)/100)*100
-  const limit=Math.ceil(cars[profile.model].redline/1000)*1000
+  const limit=Math.ceil(Math.max(cars[profile.model].redline,cur.points.at(-1)?.[0]||0,previous?.points.at(-1)?.[0]||0)/1000)*1000
   const x=(rpm:number)=>70+rpm/limit*665, y=(v:number)=>288-v/max*250
   c.fillStyle='#131723';c.fillRect(0,0,770,350)
-  c.font='20px monospace';c.textAlign='right'
+  c.font='23px monospace';c.textAlign='right'
   for(let j=0;j<5;j++){
     c.fillStyle='#414858';c.fillRect(70,y(max*j/4),665,1)
     c.fillStyle='#abb3c8';c.fillText(String(max*j/4),61,y(max*j/4)+6)
@@ -53,10 +65,10 @@ export function chart(canvas:HTMLCanvasElement,cur:Pull,previous?:Pull){
   c.textAlign='center'
   for(let i=0;i<=limit;i+=2000)c.fillText(String(i),x(i),324)
   function line(p:Pull,column:number,color:string){
-    c.strokeStyle=color;c.lineWidth=4;c.beginPath()
+    c.strokeStyle=color;c.lineWidth=5;c.beginPath()
     for(const pt of p.points)c.lineTo(x(pt[0]),y(pt[column]))
     c.stroke()
   }
-  if(previous){c.setLineDash([9,9]);line(previous,1,'#bc7359');line(previous,2,'#518886');c.setLineDash([])}
+  if(previous){c.setLineDash([13,9]);line(previous,1,'#bc7359');line(previous,2,'#518886');c.setLineDash([])}
   line(cur,1,'#ff794d');line(cur,2,'#7ce6ce')
 }

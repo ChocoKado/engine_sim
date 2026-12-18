@@ -183,3 +183,25 @@ input[type=checkbox]{height:20px;width:20px}
 #clutch[aria-pressed=true]{background:#275455;border-color:var(--cold);color:var(--cold)}
 #bite{font-size:12px}
 @container(max-width:320px){.pad{padding-inline:7px}.pad b{font-size:19px}#clutch{font-size:13px}#bite{font-size:11px}}
+#boostMeter{display:block;position:relative;top:2px;width:80%;height:4px;border-radius:3px;overflow:hidden;background:#3c4357}
+#boostFill{display:block;height:100%;background:linear-gradient(to right,#6fd5fa,#7ce6ce);width:0}
+.bench-title{color:var(--dim);font-size:13px}
+#previewSpec{white-space:pre}
+.gains{font:700 17px var(--num);margin:7px 0 9px}
+#previewHP{color:var(--hot)}
+#previewNm{color:var(--cold)}
+#previewChart{width:100%;height:auto;image-rendering:auto;border-radius:8px}
+.legend{display:flex;margin-top:6px;gap:16px;color:var(--dim);font-size:12px;align-items:center}
+.legend span:last-child{margin-left:auto}
+.legend span:not(:last-child):before{display:inline-block;content:'';width:22px;border-top:2px dashed;margin:0 6px 4px 0}
+.legend span:nth-child(2):before{border-top-style:solid}
+.tabs button{white-space:nowrap;padding:0}
+.induction{margin-top:12px}
+.induction button{padding-block:6px;gap:2px}
+.induction canvas{width:53px}
+#editor h3{margin:14px 0 8px}
+#editor .interactive small{font:12px var(--num);color:#b5c0dd;margin:1px 0}
+.hardware{grid-template-columns:repeat(auto-fit,minmax(25%,1fr))}
+.hardware button{min-height:46px}
+@media(max-width:700px),(orientation:landscape) and (max-height:530px){#boostMeter{margin:0 auto}.gains{font-size:15px}.tabs button{font-size:13px}}
+@media(max-width:359px){.gains{font-size:13px}.rail{inset-inline:6px}}

@@ -26,7 +26,7 @@ export type Car = {
 }
 
 const standard = {pipe: 0 as const, ecu: 0 as const, flywheel: 0 as const, clutch: 0 as const, launchRpm: 3800, boost: 0.8, exhaust: 0.4, cam: 0.5, fuel: 1, timing: 0, size: 0.5, damage: true}
-// US-spec reference dimensions and manual-gearbox ratios. Each breathing map
+// Vehicle reference dimensions and manual-gearbox ratios. Each breathing map
 // consists of [rpm, effective volumetric efficiency] calibration points.
 export const brands: {name:string;color:string;models:Car[]}[] = [
  {name:'Honda',color:'#ffcd47',models:[
@@ -109,3 +109,14 @@ export const mods = {
     {name:'強化離合器',price:1200,capacity:1.8}
   ]
 } as const
+
+export const modKeys=['pipe','ecu','flywheel','clutch'] as const
+export type ModKey=typeof modKeys[number]
+type Metric=Exclude<keyof Setup,'induction'|'damage'|ModKey>
+export const controls:[Metric,string,number,number,number,string][][]=[
+  [['boost','目標增壓',.2,2,.05,' bar'],['size','增壓器尺寸',0,1,.05,'%']],
+  [['exhaust','排氣通暢度',0,1,.05,'%']],
+  [['launchRpm','彈射轉速',2500,5500,100,' rpm'],['fuel','供油量',.8,1.2,.01,'%'],['timing','點火提前修正',-8,8,1,'°']],
+  [],
+  [['bore','缸徑',75,105,.5,' mm'],['stroke','行程',65,110,.1,' mm'],['compression','壓縮比',7,14,.1,' : 1'],['cam','高轉凸輪',0,1,.05,'%']]
+]
