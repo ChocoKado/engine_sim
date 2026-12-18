@@ -1,0 +1,272 @@
+import {drawCar} from "./cars"
+import type {Simulation} from "./sim"
+export type Mode="free"|"dyno"|"road"
+export function makeBay(canvas:HTMLCanvasElement) {
+  const ctx = canvas.getContext('2d')!;
+  const wall = document.createElement('canvas');
+  wall.width=320; wall.height=180;
+  let pen = wall.getContext('2d')!;
+  function rect(c:string,x:number,y:number,w:number,h=1) { pen.fillStyle=c; pen.fillRect(x,y,w,h); }
+  function step(c:string,x:number,y:number,dx:number,dy:number,n:number,w=1,h=1) {
+    for (let i=0;i<n;i++) rect(c, x+dx*i, y+dy*i,w,h);
+  }
+  function disc(c:string,x:number,y:number,r:number) {
+    for (let v=-r;v<=r;v++) {
+      const u=Math.round(Math.sqrt(r*r-v*v));
+      rect(c,x-u,y+v,u*2+1);
+    }
+  }
+  let seed=87;
+  function rand(n:number) { seed=(Math.imul(seed,1664525)+1013904223)>>>0; return Math.floor(n*seed/4294967296); }
+  const night='#101425', steel='#272e46', mid='#3f4b66', trim='#6c7790';
+  const cream='#ffe6af', amber='#ffac51', red='#fa5233';
+  rect('#111326',0,0,320,180)
+  step('#262a40',0,2,0,5,2,320,2)
+  step('#33384e',3,0,18,0,18,2,12)
+  pen.translate(0,12)
+  rect(steel,0,0,320,148);
+  for(let y=0;y<120;y+=8) {
+    rect('#1f273d',0,y,320);
+    step('#1f273d',(y%16?0:11),y,22,0,15,1,8);
+  }
+  for (let i=0;i<160;i++) rect('#313750',rand(320),rand(104),rand(5)+1);
+  // Open roller shutter and the sunset on the far side of the industrial district.
+  const sky=['#5f65a0','#756fac','#9975af','#bc80aa','#db86a1','#f09196',
+      '#ff9a84','#ffab7c','#ffbd81','#ffc68b','#ffc78c'];
+  sky.forEach((c,i)=>rect(c,60,11+i*7,197,7));
+  for (let i=0;i<52;i++) {
+    const y=rand(6), x=61+rand(167);
+    rect(sky[y+1],x,15+y*7+rand(3),rand(24)+3);
+  }
+  disc('#ffdf9a',210,52,15); disc('#fff3bf',210,52,12);
+  rect('#ffb384',194,56,29); rect('#ffae89',194,59,27,2);
+  for(let i=0;i<2;i++) {
+    const color= i?'#514675':'#996084';
+    for(let x=60;x<257;) {
+      let h=rand(i?25:27)+15, y=(i?81:69)-h, w=7+rand(16);
+      if (x > 172 && x<225) y+=16;
+      rect(color,x,y,w,92-y);
+      rect(color,x+1,y-3,Math.floor(w*0.6),3);
+      if (rand(2)) rect(color,x+3,y-7,1,6);
+      for(let k=y+3;k<80;k+=4) for(let j=x+2;j<x+w-2;j+=4) {
+        if (rand(3)===0) rect(rand(2)?'#faac8d':'#e38986',j,k,2,1);
+      }
+      x+=w+1;
+    }
+  }
+  // Towers and wires.
+  rect('#403858',92,23,2,57); rect('#403858',87,29,11,2);
+  rect('#403858',89,24,9,1); rect('#ff694b',92,21,2);
+  for(let x=0;x<145;x++){
+    const y=29+Math.round(12*Math.sin(x*0.022));
+    rect('#443958',92+x,y,1); rect('#443958',92+x,y+4,1);
+  }
+  rect('#383351',60,73,200,30); rect('#2c2944',61,75,198,2);
+  rect('#605778',60,80,200,1);
+  step('#24243e',61,66,14,0,15,2,18);
+  rect('#24243e',60,67,200,2);
+  rect(night,60,0,199,15); rect('#df7162',62,15,196);
+  for(let i=0;i<3;i++) {
+    rect(mid,62,4+4*i,195,2); rect('#31354f',62,6+4*i,195);
+  }
+  for(const x of [53,253]) {
+    rect(night,x,0,14,107); rect(mid,x+3,5,9,96); rect(steel,x+4,4,6,94);
+    rect('#946176',x+10,15,2,82);
+    rect('#e58a7c',x+11,16,1,71);
+    step(night,x+5,20,0,10,7,2,2);
+    rect(night,x,76,13,25);
+    for(let j=0;j<3;j++)step(amber,x+1,81+7*j,2,-1,5,2,3);
+  }
+  // Vents, pegboard, mounted wrenches, drawers.
+  rect('#1c2036',0,0,320,6); rect(night,0,6,320,3);
+  for(const x of [0,273]) {
+    rect(mid,x,14,49,6); rect(night,x,20,49,2); rect('#7f8293',x,15,49);
+    step(steel,x+2,14,17,0,3,2,6);
+  }
+  rect(night,5,32,40,35); rect(mid,6,33,38,32);
+  for(let y=35;y<65;y+=3) step('#2c334a',8,y,3,0,12);
+  for(let j=0;j<6;j++){
+    const x=10+6*j, y=38+rand(7),c=j<3?'#929cae':amber;
+    rect(night,x,y,2,13);
+    rect(c,x,y,1,8+rand(5)); rect(c,x-1,y,3,3); rect(mid,x,y,1);
+  }
+  rect(night,0,70,52,36); rect(trim,0,70,50,2);
+  rect('#972740',3,74,41,26); rect('#d53839',5,74,38,25);
+  for(let i=0;i<4;i++) {
+    rect('#571a35',5,79+i*6,38); rect('#ff6a4c',6,74+i*6,36);
+    rect('#811b36',12,75+i*6,25,2); rect('#dca48d',12,75+i*6,24);
+  }
+  for(let i=0;i<4;i++) {
+    const x=7+i*8,h=5+rand(5);
+    rect(night,x,70-h,6,h); rect(i%2?'#4497a5':amber,x+1,70-h,4,h-1);
+    rect('#cec8bf',x+2,68-h,2,2); rect('#38485e',x+1,72-h,4,2);
+  }
+  // Painted bay number, utility cabinet and cooling fan.
+  rect('#1f253b',271,26,45,38);
+  rect(mid,272,27,43); rect('#13182c',272,62,43);
+  const digits=['011100010','110110110','110110010','110110010','110110010','110110010','011100111'];
+  digits.forEach((line,j)=>[...line].forEach((p,i)=>{ if(p==='1')rect('#f7ac68',279+i*3,33+j*3,3,3); }));
+  rect(mid,278,57,28); rect(night,284,78,5,28); rect(night,269,102,34,4);
+  disc(night,286,86,19); disc(trim,286,86,17); disc('#333d58',286,86,16);
+  disc('#161e33',286,86,14);
+  for(let i=0;i<6;i++) {
+    const angle=i*Math.PI/3;
+    for(let l=0;l<10;l++) {
+      const a=angle+l*0.064;
+      rect('#4e5c74',283+Math.round(l*Math.cos(a)),83+Math.round(l*Math.sin(a)),6,6);
+    }
+  }
+  disc(mid,286,86,5); disc('#202539',286,86,3);
+  step('#2c354e',272,74,0,4,7,29);
+  rect('#131625',311,59,4,45); rect(mid,312,60,1,40);
+  for(const x of [0,83,184,270]) {
+    rect('#15192c',x,4,51,6); rect('#565b70',x+1,4,49);
+    rect('#c0b4af',x+3,7,45,2); rect('#fff6d2',x+4,8,43,2);
+    rect('#ffe99b22',x+2,10,47,3);
+  }
+  // Floor, inspection pit, paired rollers.
+  rect('#394058',0,105,320,43);
+  rect(mid,0,106,320,2); rect('#1c233a',0,111,320,13);
+  rect('#50263e',54,111,202,13); rect('#101122',54,115,206,6);
+  for(let x=1;x<320;x+=20) rect(steel,x,109,16);
+  rect(night,26,120,268,14); rect('#777789',29,120,262,2);
+  rect('#293448',30,123,260,8); rect('#626077',28,133,264,1);
+  rect('#212739',17,134,286,2);
+  for(let x=33;x<290;x+=10)step('#de864a',x,129,1,-1,6,4,1);
+  for (const x of [99,218]) {
+    rect(night,x-23,118,46,14);
+    for(const k of [x-11,x+11]) {
+      disc('#111322',k,124,8); disc('#4b566a',k,124,7);
+      disc('#272d44',k,124,5); disc('#74768a',k,124,3);
+      rect('#b8b4ad',k-2,117,5);
+    }
+  }
+  for(let y=137;y<148;y++){
+    for(let i=0;i<10;i++)rect(rand(2)?'#2c324c':'#4a475e',rand(315),y,2+rand(9));
+    for(let i=0;i<5;i++)rect('#ed74612f',62+rand(180),y,4+rand(20));
+  }
+  rect('#33374f',0,148,320,20)
+  step('#25293f',0,148,0,12,2,320)
+  for(let y=148;y<168;y++) {
+    for(let i=0;i<14;i++)rect(rand(2)?'#262c40':'#3b4057',rand(320),y,1+rand(15))
+    rect('#b85e5d3b',85+rand(130),y,rand(16))
+  }
+  for(let side=0;side<2;side++) for(let n=0;n<28;n++)
+    rect('#d88350',side===0?30-n:282+n,140+n,7)
+  const street=document.createElement('canvas')
+  street.width=320;street.height=180
+  pen=street.getContext('2d')!
+  const shades=['#403a79','#58549b','#8066af','#a872ac','#c675a3','#e87f93','#ff9983','#ffb979','#ffcd8d']
+  shades.forEach((c,i)=>rect(c,0,i*12,320,12))
+  disc('#ffca8b',239,61,35);disc('#fff0b4',239,61,31)
+  for(let y=54;y<94;y+=5)rect('#ff8872',200,y,76,Math.ceil((y-50)/13))
+  for(let i=0;i<60;i++)rect('#ffdfcc33',rand(320),rand(80),rand(26)+1)
+  rect('#515485',0,100,320,24);rect('#242539',0,124,320,56)
+  rect('#383953',0,139,320,14);rect('#27273c',0,155,320,25)
+  const town=document.createElement('canvas')
+  town.width=320;town.height=110;pen=town.getContext('2d')!
+  for(let level=0;level<2;level++){
+    const c=level?'#373357':'#775480'
+    for(let x=0;x<320;) {
+      const w=6+rand(18),h=level?8+rand(26):24+rand(42), y=108-h
+      rect(c,x,y,w,h);rect(c,x+2,y-4,w-5,4)
+      if(!rand(3))rect(c,x+3,y-11,1,10)
+      for(let k=y+2;k<106;k+=4)for(let j=x+1;j<x+w-1;j+=3)if(rand(3)===0)rect(rand(2)?'#ffa880':'#d98799',j,k,2)
+      x+=w+1
+    }
+  }
+  pen=ctx;ctx.imageSmoothingEnabled=false
+  ctx.scale(3,3)
+  let angle=0
+  return (s:Simulation,model:number,mode:Mode,active:boolean,now:number,dt:number,cut:boolean,explode:number)=>{
+    if(cut){
+      ctx.save()
+      ctx.fillStyle='#101524';ctx.fillRect(0,0,320,180)
+      ctx.translate(0,36);ctx.scale(1,.8)
+      drawMotor(ctx,s,model,active,explode,now)
+      ctx.restore()
+      return
+    }
+    if(mode==='road'){
+      ctx.drawImage(street,0,0)
+      const scroll=Math.round(s.distance*0.6)%320
+      ctx.drawImage(town,-scroll,0);ctx.drawImage(town,320-scroll,0)
+      step('#22243b',-Math.round(s.distance*3)%80,80,80,0,6,2,40)
+      rect('#22243b',0,105,320,2)
+      rect('#6d6576',0,112,320,9);rect('#d5ab9c',0,112,320,2)
+      rect('#444255',0,117,320,2)
+      step('#30324e',-Math.round(s.distance*8)%24,119,24,0,16,3,5)
+      step('#ffc986',-Math.round(s.distance*8)%24,115,24,0,16,4,2)
+      step('#b4a6a5',-Math.round(s.distance*14)%72,156,72,0,6,37,3)
+      step('#4b4763',-Math.round(s.distance*14)%35,148,35,0,11,11)
+      rect('#12101e',58,140,202,6)
+      angle+=s.speed*dt*0.75
+    } else {
+      ctx.drawImage(wall,0,0)
+      if(mode==='dyno' && active) {
+        angle+=Math.min(0.45,Math.max(0,s.rpm-850)*0.00008)*dt*60
+        for(const x of [88,110,207,229])rect(night,Math.round(x+4*Math.cos(-2*angle)),Math.round(136+4*Math.sin(-2*angle)),2,2)
+      }
+    }
+    const y0=mode==='road'?79:69
+    if(active){
+      for (let n=0;n<7;n++) {
+        const age=(now/620+n/7)%1
+        ctx.globalAlpha=(1-age)*0.22
+        rect('#bba7bb',Math.floor(68-age*36),Math.floor(y0+49-age*9+Math.sin(n)*4),5+n,2+n)
+      }
+      ctx.globalAlpha=1
+    }
+    ctx.save();ctx.translate(62,y0)
+    drawCar(ctx,model,angle,active?s.throttle*0.65+Math.sin(now/72)*0.42:0)
+    ctx.restore()
+  }
+}
+
+// Cutaway diagram. Angles come from the simulated crank, and gas colour denotes stroke.
+function drawMotor(c:CanvasRenderingContext2D,s:Simulation,model:number,active:boolean,xp:number,time:number){
+  const box=(color:string,x:number,y:number,w:number,h:number)=>{c.fillStyle=color;c.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h))}
+  const dot=(color:string,x:number,y:number,r:number)=>{c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+  const shaft=(color:string,x:number,y:number,u:number,v:number,w:number)=>{c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke()}
+  box('#101524',0,0,320,180)
+  for(let i=0;i<320;i+=10)box('#1c2539',i,0,1,180)
+  for(let i=0;i<180;i+=10)box('#1c2539',0,i,320,1)
+  const n=[4,6,8][model], width=Math.min(51,276/n),x0=160-n*width/2
+  const steel='#8997ae',dark='#21293d',light='#d9dbe1',hot='#ff7748',cold='#73cee9'
+  const roof=50-xp*20,base=129+xp*13
+  shaft('#394861',x0,base,x0+n*width,base,8)
+  shaft('#8293aa',x0,base-2,x0+n*width,base-2,1)
+  for(let j=0;j<n;j++){
+    const a=s.phase[j],x=x0+width*(j+0.5),r=14, kx=x+r*Math.sin(a),ky=base-r*Math.cos(a)
+    const top=ky-Math.sqrt(39**2-(kx-x)**2)-8-xp*15
+    const stage=Math.floor(a/Math.PI)%4
+    box('#404e66',x-width/2,49,width-1,67)
+    box('#151e2f',x-width/2+3,50,width-7,67)
+    box(steel,x-width/2,49,2,70)
+    if(!xp)box(['#326a8e','#985a54','#ed763f','#653758'][stage],x-width/2+3,49,width-7,top-49)
+    box(dark,x-width/2,roof-21,width-1,21)
+    box(steel,x-width/2+1,roof-5,width-3,5)
+    for(const side of [-1,1]){
+      const open=(side===-1?stage===0:stage===3)
+      const v=roof+(open?Math.abs(Math.sin(a))*5:0)
+      box(side<0?cold:hot,x+side*9-4,roof-11,8,5)
+      box(light,x+side*9-1,v-16,2,16);box(light,x+side*9-5,v-1,10,2)
+      if(open&&active) {
+        const y=(time/38)%15
+        box(side<0?cold:hot,x+side*9,roof+(side<0?y:12-y),2,3)
+      }
+    }
+    box('#e9d6a1',x-2,roof-15,4,16)
+    if(active&&stage===2&&a<Math.PI*2.5&&!xp)dot('#ffec9b',x,roof+3,4)
+    dot('#36455f',x,base,11)
+    shaft('#71839d',x,base,kx,ky,10)
+    dot('#233048',x,base,4)
+    shaft(steel,x,top+8,kx,ky,6);shaft('#515f7c',x,top+8,kx,ky,2)
+    dot('#a6b2c3',kx,ky,5);dot(dark,kx,ky,3)
+    box(steel,x-width/2+4,top,width-9,15)
+    box(light,x-width/2+4,top,width-9,3)
+    for(const i of [4,7])box('#30394d',x-width/2+4,top+i,width-9,1)
+    dot(dark,x,top+11,2.7)
+    c.font='bold 8px monospace';c.textAlign='center';c.fillStyle='#dce1f1';c.fillText(String(j+1),x,170)
+  }
+}

@@ -2,171 +2,72 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>REV ROOM · 聲浪試聽室</title>
-<style>
-:root{color-scheme:dark;--orange:#ff754b;--muted:#a4acbf;--line:#373c4b;--surface:#1c1f2b}
-*{box-sizing:border-box}
-body{margin:0;background:#10121b;color:#f1f3fa;font:15px/1.45 system-ui,"Microsoft JhengHei",sans-serif}
-main{width:min(1032px,93%);margin:clamp(20px,6vh,76px) auto 28px}
-header,.brand,.sound,.caps,.num,.controls,button,.small,.pair,footer{display:flex;align-items:center}
-header,.caps,.pair,footer{justify-content:space-between}
-header{margin-bottom:22px}
-.brand{gap:12px}
-h1{margin:0;letter-spacing:-1.5px;font:italic 1000 29px/1 Arial,sans-serif;letter-spacing:-1.4px;white-space:nowrap}
-h1 span{color:var(--orange)}
-.tag{font-weight:600;margin-left:5px;border-left:1px solid #4c5161;padding-left:16px;color:#b5bbcc;letter-spacing:2px}
-.sound{gap:10px;color:var(--muted)}
-button,input{font:inherit;color:inherit;cursor:pointer}
-button{border:1px solid var(--line);border-radius:10px;background:var(--surface);justify-content:center;gap:12px;font-weight:700;transition:background .14s,border-color .14s}
-button:hover{background:#262b3c;border-color:#6a7287}
-button:focus-visible,input:focus-visible{outline:3px solid #8cc9ff;outline-offset:4px}
-#mute{border:0;border-radius:4px;width:32px;height:32px;padding:0;background:none}
-#mute:hover{color:white}
-input{accent-color:var(--orange);width:98px;margin:0}
-output,.mono,kbd,.caps{font-family:Consolas,"Courier New",monospace;font-variant-numeric:tabular-nums}
-output{min-width:3.4em;text-align:right}
-.console{display:grid;grid-template-columns:2.07fr 1fr;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-canvas{image-rendering:pixelated;display:block}
-#bay{width:100%;height:100%;aspect-ratio:320/148;object-fit:cover}
-.dash{padding:clamp(20px,2.35vw,30px);display:flex;flex-direction:column;justify-content:space-between;gap:15px}
-.caps{color:#bac3d6;font-weight:bold;letter-spacing:1.1px;font-size:14px}
-.light{border-radius:50%;background:currentColor;width:7px;height:7px}
-#state{font-family:system-ui,sans-serif;display:flex;align-items:center;gap:7px;letter-spacing:.08em;font-weight:600;font-size:13px}
-.active #state{color:#8ce2c4}
-.num{gap:10px;align-items:baseline}
-#rpm{font-size:clamp(50px,6.6vw,78px);font-weight:bold;line-height:1;letter-spacing:-3px;color:#fbf6e8}
-.unit{font-size:14px;color:var(--muted);font-weight:600;letter-spacing:1px}
-.meter{height:21px;display:flex;gap:3px;margin-top:8px}
-.meter b{flex:1;background:#393d4b}
-.meter b:nth-child(n+22){background:#63383c}
-.meter .lit{background:#ffe4ac}
-.meter b.lit:nth-child(n+16){background:#ffa158}
-.meter b.lit:nth-child(n+22){background:#ff593d}
-.marks{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:3px}
-.pair{border-top:1px solid var(--line);padding-top:14px;align-items:stretch}
-.pair>div{width:50%}
-.pair>div+div{border-left:1px solid var(--line);padding-left:20px}
-.pair .mono{font-size:25px;font-weight:bold;line-height:1.2}
-.pair small{color:var(--muted);font-size:14px}
-.small{font-size:13px;color:#bac3d6;margin-bottom:4px;letter-spacing:1px}
-.select{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}
-.select button{padding:17px 12px;position:relative;justify-content:start;gap:14px;text-align:left}
-.select canvas{width:clamp(48px,5.3vw,64px)}
-.select button[aria-pressed=true]{border-color:var(--orange);background:#312329;box-shadow:inset 0 0 0 1px var(--orange)}
-.select button[aria-pressed=true] strong{color:#ff976d}
-.select button:after{content:"";width:8px;height:8px;border:1px solid #5c6274;border-radius:50%;position:absolute;right:13px;top:14px}
-.select button[aria-pressed=true]:after{background:var(--orange);border-color:var(--orange)}
-.select strong{display:block;font-size:18px;letter-spacing:.3px}
-.select small{display:block;font-size:13px;color:#b9bfd0;font-weight:500;margin-top:4px}
-.select em{font:600 14px Consolas,monospace;color:#959caf;margin-left:6px}
-.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.controls button{height:60px;font-size:17px;letter-spacing:1px}
-#auto{background:var(--orange);border-color:transparent;color:#271818}
-#auto:hover{background:#ff9062}
-#auto small{font:600 15px Consolas,monospace;opacity:.73}
-#hold{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#hold.on{border-color:var(--orange);color:var(--orange);background:#382529}
-kbd{font-size:12px;color:#c0c8d9;border:1px solid #565d70;padding:2px 8px;border-radius:4px;letter-spacing:1px;line-height:16px}
-footer{margin-top:15px;color:var(--muted);font-size:13px;gap:9px}
-footer .mono{letter-spacing:1px}
-#error{color:#ff947a;text-align:center}
-@media(max-width:920px){
- .select button{gap:8px;padding:12px 8px}
- .select strong{font-size:16px}
- .select em{font-size:12px}
- .select small{font-size:12px}
- .select button:after{right:7px;top:9px}
- .dash{padding:16px;gap:12px}
- .pair{padding-top:10px}
- .pair .mono{font-size:22px}
- .meter{height:16px}
-}
-@media(max-width:760px){
- main{width:min(95%,620px);margin-top:18px}
- .console{grid-template-columns:1fr;border-radius:10px}
- .dash{display:grid;grid-template-columns:1fr 1.1fr;gap:7px 16px;padding:12px 15px 14px}
- .caps{grid-column:span 2;font-size:12px}
- .pair{border-top:0;gap:10px;align-items:center;padding:0}
- .pair>div{width:auto}
- .pair>div+div{padding-left:10px}
- .pair small,.small{font-size:12px}
- .pair .mono{font-size:19px}
- #rpm{font-size:38px;letter-spacing:-1px}
- .meter{height:11px;margin-top:4px;gap:2px}
- .marks{font-size:10px}
- .brand{gap:7px} h1{font-size:23px}
- .brand svg{width:25px}
- header{margin:0 3px 14px}
- .sound{gap:5px;font-size:12px}
- input{width:70px}
- .select{gap:7px;margin:10px 0}
- .select button{flex-direction:column;padding:10px 0;gap:4px;text-align:center}
- .select button:after{height:6px;width:6px}
- .select canvas{width:50px}
- .select em{display:block;margin:0}
- .select small,.tag,kbd,footer .mono{display:none}
- .controls{gap:7px}
- .controls button{height:54px;font-size:15px;gap:6px;letter-spacing:0}
- footer{margin-top:10px;font-size:12px;justify-content:center;text-align:center}
-}
-@media(max-width:410px){
- .dash{padding:12px 10px;column-gap:9px}
- .pair small{font-size:11px} .pair .mono{font-size:17px}
- .pair>div+div{padding-left:7px}
- .unit{font-size:11px}
- .num{gap:5px}
- .select strong{font-size:14px}
- .controls button{font-size:14px}
-}
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10121b">
+<title>REV ROOM · 引擎工房</title>
+<link rel="icon" href="/rev.svg">
+<link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
 <main>
   <header>
-    <div class="brand">
-      <svg width="34" height="25" viewBox="0 0 34 25" fill="#ff754b" aria-hidden="true"><path d="M0 24 8 2h6L6 24zm10 0L18 2h6l-8 22zm10 0L28 2h6l-8 22z"/></svg>
-      <h1>REV<span>ROOM</span></h1><span class="tag">聲浪試聽室</span>
-    </div>
-    <div class="sound">
-      <button id="mute" aria-label="靜音" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
-      <input type="range" id="level" value="35" aria-label="音量"><output for="level">35%</output>
-    </div>
+    <h1><img src="/rev.svg" alt="" width="32" height="24">REV<span>ROOM</span><small>引擎工房</small></h1>
+    <button id="profile"><i data-lucide="gamepad-2"></i><span>自由沙盒</span><i data-lucide="chevron-down"></i></button>
+    <button id="mute" aria-label="靜音"><i data-lucide="volume-2"></i></button>
+    <button id="options" aria-label="設定"><i data-lucide="settings-2"></i></button>
   </header>
-  <section class="console" aria-label="馬力機房">
-    <canvas id="bay" width="320" height="148" role="img" aria-label="夕陽下的馬力機房，紅色像素跑車正在滾輪上"></canvas>
-    <div class="dash">
-      <div class="caps"><span>2.0 L &nbsp; / &nbsp; I4</span><span id="state"><i class="light"></i><span>待機</span></span></div>
-      <div>
-        <div class="num mono"><span id="rpm">0000</span><span class="unit">RPM</span></div>
-        <div class="meter" aria-hidden="true"></div>
-        <div class="mono marks" aria-hidden="true"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
+  <div class="console">
+    <section class="left">
+      <div class="vehicle">
+        <button id="prev" aria-label="上一台車"><i data-lucide="chevron-left"></i></button>
+        <button id="choose"><b id="vehicle"></b><small id="spec"></small></button>
+        <button id="next" aria-label="下一台車"><i data-lucide="chevron-right"></i></button>
       </div>
-      <div class="pair">
-        <div><span class="small">增壓值</span><span class="mono" id="boost">0.00</span> <small>bar</small></div>
-        <div><span class="small">油門</span><span class="mono" id="throttle">0</span> <small>%</small></div>
+      <div class="world">
+        <canvas id="game" width="960" height="540" role="img" aria-label="像素引擎工房"></canvas>
+        <span id="scene">DYNO 01</span>
+        <button id="expand" hidden>分解</button>
+        <div id="runData" hidden></div>
       </div>
-    </div>
-  </section>
-  <section class="select" aria-label="切換進氣方式">
-    <button aria-pressed="false"><canvas width="32" height="28" aria-hidden="true"></canvas><span><strong>自然進氣<em>NA</em></strong><small>聽進排氣與燃燒節奏</small></span></button>
-    <button aria-pressed="true"><canvas width="32" height="28" aria-hidden="true"></canvas><span><strong>渦輪增壓<em>Turbo</em></strong><small>拉高轉速後收油聽洩壓聲</small></span></button>
-    <button aria-pressed="false"><canvas width="32" height="28" aria-hidden="true"></canvas><span><strong>機械增壓<em>Roots</em></strong><small>聽嘯聲隨轉速爬升</small></span></button>
-  </section>
-  <div class="controls">
-    <button id="auto"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><path id="play" d="M3 1l13 8L3 17Z"/></svg><span>自動拉轉</span> <small>8s</small></button>
-    <button id="hold"><svg width="19" height="23" viewBox="0 0 19 23" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><g transform="skewX(-10) translate(5,2)"><rect width="11" height="19" rx="2"/><path d="M3.8 4v11M7.2 4v11"/></g></svg>按住踩油門 <kbd>SPACE</kbd></button>
+      <nav>
+        <button id="garage"><i data-lucide="warehouse"></i>車庫</button>
+        <button id="tune"><i data-lucide="wrench"></i>改裝</button>
+        <button id="cut" aria-pressed="false"><i data-lucide="layers"></i><span>剖面</span></button>
+        <button id="records"><i data-lucide="chart-no-axes-combined"></i>紀錄</button>
+      </nav>
+    </section>
+    <section class="right">
+      <div class="switch" id="modes">
+        <button data-mode="free">空檔</button>
+        <button data-mode="dyno" aria-pressed="true">馬力機</button>
+        <button data-mode="road">加速測試</button>
+      </div>
+      <section class="gauge">
+        <div class="read"><div><b id="rpm">0</b><small>RPM</small></div><span id="status">待機</span></div>
+        <div id="bar" aria-hidden="true"></div>
+        <div id="scale" aria-hidden="true"></div>
+      </section>
+      <div class="stats">
+        <div><small id="label1">馬力</small><strong id="hp">0</strong><em id="unit1">hp</em></div>
+        <div><small id="label2">扭力</small><strong id="nm">0</strong><em id="unit2">Nm</em></div>
+        <div><small>增壓</small><strong id="boost">0.00</strong><em>bar</em></div>
+        <div><small>水溫</small><strong id="heat">85</strong><em>°C</em></div>
+      </div>
+      <div class="pedals">
+        <button id="power" title="點火或熄火" aria-label="點火"><i data-lucide="power"></i></button>
+        <button id="auto"><i data-lucide="play"></i><span>自動拉轉</span></button>
+        <button id="pedal"><svg width="18" height="26" viewBox="0 0 18 26" fill="none" stroke="currentColor" stroke-width="2"><g transform="skewX(-10) translate(5,2)"><rect width="12" height="21" rx="2"/><path d="M4 4v13M8 4v13"/></g></svg><span>按住油門</span></button>
+      </div>
+      <div id="help" role="status"></div>
+    </section>
   </div>
-  <footer><span>即時合成試聽，非實車錄音。播放中也能切換進氣方式。</span><span class="mono">DYNO &nbsp; / &nbsp; 01</span></footer>
-  <p id="error" role="alert"></p>
-  <div id="sample" hidden>
-    <p>自然進氣 → 渦輪增壓 → 機械增壓，每段 8 秒</p>
-    <audio controls preload="none" src="three-pulls.wav"></audio>
-  </div>
+  <div class="foot"><span>REV ROOM &nbsp; / &nbsp; v0.1</span><span>模擬數據僅供遊戲使用</span></div>
 </main>
-<script src="engine.js"></script>
-<script src="coupe.js"></script>
-<script src="room.js"></script>
-<script src="player.js"></script>
+<dialog id="sheet">
+  <div class="title"><h2></h2><button id="close" aria-label="關閉"><i data-lucide="x"></i></button></div>
+  <div id="content"></div>
+  <div id="actions"></div>
+</dialog>
+<script src="/src/main.ts" type="module"></script>
 </body>
 </html>
