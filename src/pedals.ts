@@ -19,8 +19,8 @@ export class Pedal {
     this.number = pad.querySelector('b')!
     const move = (e: PointerEvent) => {
       if (e.pointerId !== this.pointer) return
-      const { left, width } = this.rail.getBoundingClientRect()
-      this.amount = Math.round(Math.min(1, Math.max(0, (e.clientX-left)/width))*100)
+      const { bottom, height } = this.rail.getBoundingClientRect()
+      this.amount = Math.round(Math.min(1, Math.max(0, (bottom-e.clientY)/height))*100)
       this.display()
     }
     pad.onpointerdown = e => {

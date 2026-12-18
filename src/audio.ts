@@ -1,4 +1,6 @@
-type MotorState = {
+const tracks = ['engine','bov','pops','tires'] as const
+export type Track = typeof tracks[number]
+export type MotorState = {
   running: boolean
   rpm: number
   throttle: number
@@ -8,6 +10,11 @@ type MotorState = {
   induction: string
   exhaust: number
   load: number
+  pipe?: 0 | 1 | 2
+  slip?: number
+  lockup?: boolean
+  pops?: number
+  launch?: boolean
 }
 type Message = MotorState | {running: false} | {samples: Float32Array}
 type Send = (message: Message) => void
@@ -24,34 +31,42 @@ async function readBank() {
 }
 
 // Browsers without AudioWorklet, including HTTP over local Wi-Fi.
-async function scheduler(ctx: AudioContext, output: GainNode): Promise<Send> {
+async function scheduler(ctx: AudioContext, tracks: GainNode[]): Promise<Send> {
   // Keep the URL absolute so Vite serves the public worklet source unchanged.
-  const url = new URL('/audio/motor.js', document.baseURI).href
-  const { EngineVoice } = await import(/* @vite-ignore */ url)
-  const voice = new EngineVoice(ctx.sampleRate)
+  const url = new URL('/audio/mixer.js', document.baseURI).href
+  const { MotorMixer } = await import(/* @vite-ignore */ url)
+  const voice = new MotorMixer(ctx.sampleRate)
+  const block = tracks.map(() => [new Float32Array(128),new Float32Array(128)])
   let timer: number | undefined, next = 0
   function fill() {
     next = Math.max(ctx.currentTime + .003, next)
-    while (next < ctx.currentTime + .066 && (voice.running || voice.gain > .0001)) {
-      const buffer = ctx.createBuffer(2,1024,ctx.sampleRate)
-      const left = buffer.getChannelData(0), right = buffer.getChannelData(1)
-      for (let i=0; i<1024; i+=128)
-        voice.process(left.subarray(i,i+128),right.subarray(i,i+128))
-      const node = ctx.createBufferSource()
-      node.buffer = buffer
-      node.connect(output)
-      node.start(next)
-      next += buffer.duration
+    while (next < ctx.currentTime + .066 && voice.active) {
+      const buffers = tracks.map(() => ctx.createBuffer(2,1024,ctx.sampleRate))
+      for (let i=0; i<1024; i+=128) {
+        voice.process(block)
+        for (let j=0; j<tracks.length; j++) {
+          buffers[j].getChannelData(0).set(block[j][0],i)
+          buffers[j].getChannelData(1).set(block[j][1],i)
+        }
+      }
+      // Use exactly the same timestamp for all stems, including the BOV tap.
+      buffers.forEach((buffer,j) => {
+        const node = ctx.createBufferSource()
+        node.buffer = buffer
+        node.connect(tracks[j])
+        node.start(next)
+      })
+      next += buffers[0].duration
     }
-    timer = voice.running || voice.gain > .0001 ? window.setTimeout(fill, 16) : undefined
+    timer = voice.active ? window.setTimeout(fill, 16) : undefined
   }
   return data => {
     voice.control(data)
-    if (timer === undefined && voice.running) fill()
+    if (timer === undefined && voice.active) fill()
   }
 }
 
-async function createVoice(ctx: AudioContext, output: GainNode): Promise<Send> {
+async function createVoice(ctx: AudioContext, tracks: GainNode[]): Promise<Send> {
   if (ctx.audioWorklet) {
     let timer: number | undefined
     try {
@@ -63,9 +78,9 @@ async function createVoice(ctx: AudioContext, output: GainNode): Promise<Send> {
         })
       ])
       const node = new AudioWorkletNode(ctx, 'motor-voice', {
-        numberOfInputs: 0, outputChannelCount: [2]
+        numberOfInputs: 0, numberOfOutputs: tracks.length, outputChannelCount: tracks.map(()=>2)
       })
-      node.connect(output)
+      tracks.forEach((track,index)=>node.connect(track,index))
       return data => node.port.postMessage(data)
     } catch (error) {
       console.info('Using scheduled motor audio', error)
@@ -73,7 +88,26 @@ async function createVoice(ctx: AudioContext, output: GainNode): Promise<Send> {
       window.clearTimeout(timer)
     }
   }
-  return scheduler(ctx, output)
+  return scheduler(ctx, tracks)
+}
+
+// Leave six dB of summing headroom before the waveshaper. Its central section
+// exactly undoes that attenuation, so stock engine samples never get compressed.
+// Only combined peaks above .90 bend toward the .98 ceiling.
+function masterBus(ctx: AudioContext, output: GainNode) {
+  const bus = ctx.createGain()
+  bus.gain.value = .5
+  const limiter = ctx.createWaveShaper()
+  const curve = new Float32Array(8193)
+  for (let i=0; i<curve.length; ++i) {
+    const x = i/2048-2
+    curve[i] = Math.abs(x)<=.9 ? x :
+      Math.sign(x)*(.9+.08*Math.tanh((Math.abs(x)-.9)/.08))
+  }
+  limiter.curve = curve
+  bus.connect(limiter)
+  limiter.connect(output)
+  return bus
 }
 
 export class MotorAudio {
@@ -84,14 +118,32 @@ export class MotorAudio {
   private latest?: MotorState
   private active = false
   private volume = .5
+  private levels: Record<Track,number> = {engine:1, bov:1, pops:1, tires:1}
+  private stems: Partial<Record<Track,GainNode>> = {}
+  private resonance?: BiquadFilterNode
+  private pipe = 0
 
   private async setup(ctx: AudioContext) {
     const output = this.output = ctx.createGain()
     output.gain.value = this.volume
     output.connect(ctx.destination)
+    const bus = masterBus(ctx,output)
+    const filter = this.resonance = ctx.createBiquadFilter()
+    filter.type = 'peaking'
+    filter.frequency.value = 176
+    filter.Q.value = 1.15
+    // Zero dB gives a unity transfer function for the stock pipe.
+    filter.gain.value = this.pipe * 1.25
+    filter.connect(bus)
+    const channels = tracks.map(track => {
+      const node = this.stems[track] = ctx.createGain()
+      node.gain.value = this.levels[track]
+      node.connect(track==='engine' ? filter : bus)
+      return node
+    })
     // The procedural voice is playable immediately, even if the clips fail.
     const bank = readBank().catch(() => undefined)
-    this.send = await createVoice(ctx, output)
+    this.send = await createVoice(ctx, channels)
     void bank.then(samples => {
       if (samples) this.send?.({samples})
     })
@@ -120,7 +172,17 @@ export class MotorAudio {
       this.output.gain.setTargetAtTime(this.volume,this.ctx.currentTime,.012)
   }
 
+  setTrack(track: Track, value: number) {
+    const v = this.levels[track] = Math.min(1,Math.max(0,value))
+    if (this.ctx) this.stems[track]?.gain.setTargetAtTime(v,this.ctx.currentTime,.012)
+  }
+
   update(state: MotorState) {
+    const pipe = state.pipe ?? 0
+    if (pipe !== this.pipe) {
+      this.pipe = pipe
+      if (this.ctx) this.resonance?.gain.setTargetAtTime(pipe*1.25,this.ctx.currentTime,.03)
+    }
     this.latest = state
     if (this.active) this.send?.(state)
   }

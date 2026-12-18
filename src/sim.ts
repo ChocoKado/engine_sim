@@ -1,49 +1,8 @@
 /** Four-stroke, single-zone model for the mobile game. SI internally, engine
  * capacities in mm, display pressures in bar and road speed in km/h. The flow
  * maps, combustion efficiency and wear thresholds are game calibrations. */
-export type Induction = 'na' | 'turbo' | 'twin' | 'sequential' | 'roots' | 'screw'
-  | 'centrifugal' | 'compound' | 'twincharge'
-export type Setup = {
-  bore: number; stroke: number; compression: number; boost: number
-  exhaust: number; cam: number; fuel: number; timing: number; size: number
-  induction: Induction; damage: boolean
-}
-export type Mode = 'free' | 'dyno' | 'road'
-type Car = {
-  name: string; code: string; cylinders: number; redline: number; mass: number; stock: Setup
-  gears: number[]; final: number; radius: number; cdA: number; idle: number
-  order: number[]; ve: [number, number][]; inertia: number
-}
-
-const standard = {boost: 0.8, exhaust: 0.4, cam: 0.5, fuel: 1, timing: 0, size: 0.5, damage: false}
-// US-spec reference dimensions and manual-gearbox ratios. Each breathing map
-// consists of [rpm, effective volumetric efficiency] calibration points.
-export const cars: Car[] = [
-  {
-    name: 'Honda S2000', code: 'F20C', cylinders: 4, redline: 9000, mass: 1274,
-    stock: {...standard, bore: 87, stroke: 84, compression: 11, induction: 'na'},
-    gears: [3.133, 2.045, 1.481, 1.161, 0.971, 0.811], final: 1.16 * 4.1, radius: 0.307,
-    cdA: 0.65, idle: 860, inertia: 0.22, order: [1, 3, 4, 2],
-    ve: [[0,.60],[1000,.74],[2000,.81],[3000,.84],[4000,.87],[5000,.85],
-      [5800,.86],[6200,.92],[7000,.965],[7500,.985],[8300,.992],[9000,.86]],
-  },
-  {
-    name: 'Toyota Supra', code: '2JZ-GTE', cylinders: 6, redline: 6800, mass: 1563,
-    stock: {...standard, bore: 86, stroke: 86, compression: 8.5, induction: 'sequential'},
-    gears: [3.827, 2.36, 1.685, 1.312, 1, 0.793], final: 3.133, radius: 0.319,
-    cdA: 0.63, idle: 790, inertia: 0.32, order: [1, 5, 3, 6, 2, 4],
-    ve: [[0,.61],[1000,.68],[2000,.735],[3000,.76],[4000,.827],
-      [5000,.82],[5600,.808],[6000,.75],[6800,.63]],
-  },
-  {
-    name: 'Ford Mustang GT', code: 'Coyote 5.0', cylinders: 8, redline: 7500, mass: 1681,
-    stock: {...standard, bore: 93, stroke: 92.7, compression: 12, induction: 'na'},
-    gears: [3.24, 2.1, 1.42, 1, 0.81, 0.62], final: 3.55, radius: 0.339,
-    cdA: 0.77, idle: 720, inertia: 0.45, order: [1, 5, 4, 8, 6, 3, 7, 2],
-    ve: [[0,.60],[1000,.79],[2000,.89],[3000,.95],[4000,.99],[4600,1.012],
-      [5000,1.008],[6000,.955],[7000,.875],[7500,.795]],
-  },
-]
+import {cars, type Mode, type Car, type Setup, type Induction} from './data.ts'
+export {cars, type Mode, type Car, type Setup, type Induction} from './data.ts'
 
 const cycle = 4 * Math.PI
 const clamp = (x: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x))
@@ -286,11 +245,11 @@ export class Simulation {
         this.shift = 0.15
       }
     }
-    const mass = car.mass + 75
+    const mass = car.mass + car.driverKg
     const clutch = wheelRpm < car.idle ? clamp(wheelRpm / car.idle + 3 * pedal) : 1
     const drive = this.shifting || this.limiter ? 0 : this.torque * ratio * 0.895 * clutch / car.radius
     const grip = mass * 9.81 * 0.655
-    const loss = 0.5 * 1.2 * car.cdA * v * v + mass * 9.81 * 0.013
+    const loss = 0.5 * 1.2 * car.cd * car.area * v * v + mass * 9.81 * car.crr
     const braking = mass * 9.81 * (1.05 * this.brake + (this.limiter ? 0.085 : 0))
     const accel = (Math.min(drive, grip) - loss - braking) / (mass * 1.033)
     const next = Math.max(0, v + accel * dt)

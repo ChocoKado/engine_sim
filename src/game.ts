@@ -1,18 +1,16 @@
-import {cars,Simulation,type Mode,type Induction,type Setup} from './sim'
+import {cars,Simulation,type Mode,type Induction,type Setup} from './sim.ts'
+import {parts,inductionPrice} from './data.ts'
+export {parts}
 
-export const parts:Record<Induction,string>={
-  na:'自然進氣',turbo:'單渦輪',twin:'並聯雙渦輪',sequential:'序列雙渦輪',
-  roots:'Roots 機增',screw:'雙螺桿機增',centrifugal:'離心式機增',compound:'複合渦輪',twincharge:'渦輪＋機增'
-}
-export const family=['I4','I6','V8']
-export const series=['AP1','A80','S550']
-export const price=[0,12500,16500]
+export const family=cars.map(c=>c.family)
+export const series=cars.map(c=>c.series)
+export const price=cars.map(c=>c.price)
 export const money=(n:number)=>'$'+n.toLocaleString('en-US')
 export const litres=(setup:Setup,i:number)=> (Math.PI*setup.bore**2*setup.stroke*cars[i].cylinders/4e6).toFixed(2)
 export type Pull={hp:number,nm:number,rpm:number,points:number[][],name:string}
 export type Sprint={t100:number,t200:number,t400:number,name:string}
 const entry=(i:number,career:boolean)=>({
-  owned:!career||!i,setup:{...cars[i].stock,damage:career},wear:0,temp:85,
+  owned:!career||!i,setup:{...cars[i].stock},wear:0,temp:85,
   pulls:[] as Pull[],runs:[] as Sprint[],parts:new Set<Induction>([cars[i].stock.induction,'na'])
 })
 const fresh=(career:boolean)=>({career,model:career?0:1,cash:5500,garage:cars.map((_,i)=>entry(i,career))})
@@ -29,7 +27,7 @@ export function newMotor(){
 }
 export function quote(s:Setup){
   if(!profile.career)return 0
-  const upgrade=!current().parts.has(s.induction)?(['compound','twincharge','sequential'].includes(s.induction)?3400:2000):0
+  const upgrade=!current().parts.has(s.induction)?inductionPrice[s.induction]:0
   let tune=0
   for(const key of ['bore','stroke','compression','size','exhaust','cam','fuel','timing','boost'] as const)
     if(s[key]!==current().setup[key]&&s[key]!==cars[profile.model].stock[key])tune+=['bore','stroke','compression'].includes(key)?700:180

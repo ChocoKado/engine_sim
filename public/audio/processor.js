@@ -1,15 +1,14 @@
-import { EngineVoice } from './motor.js'
+import { MotorMixer } from './mixer.js'
 
 class MotorProcessor extends AudioWorkletProcessor {
   constructor() {
     super()
-    this.voice = new EngineVoice(sampleRate)
+    this.voice = new MotorMixer(sampleRate)
     this.port.onmessage = event => this.voice.control(event.data)
   }
 
   process(_inputs, outputs) {
-    const stereo = outputs[0]
-    this.voice.process(stereo[0], stereo[1])
+    this.voice.process(outputs)
     return true
   }
 }

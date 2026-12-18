@@ -4,7 +4,7 @@ import {Pedal} from '../src/pedals.ts'
 
 function pad(engage = () => true) {
   const held = new Set(), attrs = {}, number = {}
-  const rail = {getBoundingClientRect: () => ({left: 30, width: 200})}
+  const rail = {getBoundingClientRect: () => ({bottom: 230, height: 200})}
   const element = {
     querySelector: selector => ({'.rail': rail, b: number})[selector],
     setPointerCapture: id => held.add(id),
@@ -14,8 +14,8 @@ function pad(engage = () => true) {
     style: {setProperty: (key, value) => { attrs[key] = value }}
   }
   const pedal = new Pedal(element, engage)
-  const pointer = (type, pointerId, clientX = 30) => {
-    element['on'+type]({type, pointerId, clientX, button: 0, isPrimary: pointerId === 1, preventDefault(){}})
+  const pointer = (type, pointerId, clientY = 230, clientX = 30) => {
+    element['on'+type]({type, pointerId, clientX, clientY, button: 0, isPrimary: pointerId === 1, preventDefault(){}})
     if (!['pointerdown','pointermove'].includes(type)) held.delete(pointerId)
   }
   const key = (key, modifiers = {}) => element.onkeydown({key, ...modifiers, preventDefault(){}})
@@ -24,23 +24,23 @@ function pad(engage = () => true) {
 
 test('Two thumbs independently control accelerator and brake, ignoring stray pointers', () => {
   const gas = pad(), brake = pad()
-  gas.pointer('pointerdown', 1, 180)
-  brake.pointer('pointerdown', 2, 80)
-  gas.pointer('pointerdown', 3, 50)
+  gas.pointer('pointerdown', 1, 80)
+  brake.pointer('pointerdown', 2, 180)
+  gas.pointer('pointerdown', 3, 210)
   gas.pointer('pointermove', 2, 130)
   brake.pointer('pointerup', 1)
   assert.deepEqual([gas.pedal.value, brake.pedal.value], [.75, .25])
   assert.deepEqual([...gas.held], [1])
   assert.deepEqual([...brake.held], [2])
-  brake.pointer('pointermove', 2, 140)
-  gas.pointer('pointermove', 1, 300)
+  brake.pointer('pointermove', 2, 120)
+  gas.pointer('pointermove', 1, -40)
   assert.deepEqual([gas.pedal.value, brake.pedal.value], [1, .55])
   assert.equal(brake.attrs['--amount'], '55%')
   assert.equal(brake.attrs['aria-valuenow'], '55')
   assert.equal(brake.number.textContent, '55%')
   gas.pointer('pointerup', 1)
   assert.deepEqual([gas.pedal.value, brake.pedal.value], [0, .55])
-  brake.pointer('pointermove', 2, -10)
+  brake.pointer('pointermove', 2, 270)
   assert.equal(brake.pedal.value, 0)
 })
 
@@ -52,7 +52,7 @@ test('Pin survives normal lift but cancellation and unexpected capture loss rele
   pointer('lostpointercapture', 1)
   assert.equal(pedal.value, .5)
   for (const type of ['pointercancel','lostpointercapture']) {
-    pointer('pointerdown', 2, 150)
+    pointer('pointerdown', 2, 110)
     assert.equal(pedal.value, .6)
     pointer(type, 2)
     pointer('pointermove', 2, 200)
@@ -97,4 +97,15 @@ test('Disabling clears captures and keys; rejected engagement cannot actuate the
     assert.equal(pedal.value, 0)
     assert.equal(held.size, 0)
   }
+})
+
+test('Only vertical travel changes opening, with full throttle at the top', () => {
+  const {pointer, pedal} = pad()
+  pointer('pointerdown', 1, 230)
+  assert.equal(pedal.value, 0)
+  pointer('pointermove', 1, 130, 15)
+  pointer('pointermove', 1, 130, 980)
+  assert.equal(pedal.value, .5)
+  pointer('pointermove', 1, 30, 15)
+  assert.equal(pedal.value, 1)
 })

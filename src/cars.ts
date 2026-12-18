@@ -7,11 +7,14 @@ const silver = '#b2bdcc', white = '#fff9df', ice = '#d5faff', amber = '#ff9325'
 const palettes = [
   ['#673226', '#ad5612', '#e18c05', '#ffbc00', '#ffdd14', '#fff787', '#fffdd0'],
   ['#570c27', '#941127', '#c81d21', '#f3331d', '#ff502b', '#ff8853', '#ffe6af'],
-  ['#101638', '#152d68', '#0b449b', '#0869dc', '#168cff', '#57bcff', '#c5fcff']
+  ['#101638', '#152d68', '#0b449b', '#0869dc', '#168cff', '#57bcff', '#c5fcff'],
+  ['#261c36','#582044','#98223a','#cf1837','#ff4258','#ff8795','#ffdbe7'],
+  ['#29303f','#58697c','#92a1b6','#c4d0db','#e2edf3','#fdfdff','#ffffff'],
+  ['#512332','#993423','#d65713','#ff7319','#ff9e21','#ffcb5d','#fff4bc']
 ]
 
-function paintBody(ctx: Context, model: number) {
-  const [dark, shade, low, base, paint, shine, flash] = palettes[model]
+function paintBody(ctx: Context, model: number, paintIndex: number) {
+  const [dark, shade, low, base, paint, shine, flash] = palettes[paintIndex]
   function rect(c: string, x: number, y: number, w: number, h = 1) {
     ctx.fillStyle = c
     ctx.fillRect(x,y,w,h)
@@ -354,17 +357,17 @@ function paintWheel(ctx: Context, x: number, angle: number, model: number) {
   disc(graphite,1)
 }
 
-export function drawCar(ctx: CanvasRenderingContext2D, model: number, wheelAngle: number, squat: number): void {
-  if (!bodies[model]) {
+export function drawCar(ctx: CanvasRenderingContext2D, model: number, wheelAngle: number, squat: number, paintIndex = model): void {
+  if (!bodies[paintIndex]) {
     const canvas = document.createElement('canvas')
     canvas.width = 196
     canvas.height = 64
-    paintBody(canvas.getContext('2d')!, model)
-    bodies[model] = canvas
+    paintBody(canvas.getContext('2d')!, model, paintIndex)
+    bodies[paintIndex] = canvas
   }
   ctx.save()
   ctx.imageSmoothingEnabled = false
-  ctx.drawImage(bodies[model], 0, Math.max(-1,Math.min(2,Math.round(squat))))
+  ctx.drawImage(bodies[paintIndex], 0, Math.max(-1,Math.min(2,Math.round(squat))))
   for (const x of axles) paintWheel(ctx,x,wheelAngle,model)
   ctx.restore()
 }

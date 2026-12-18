@@ -1,6 +1,6 @@
 import {createIcons,Gamepad2,ChevronDown,ChevronLeft,ChevronRight,Volume2,VolumeX,Settings2,Warehouse,Wrench,Layers,ChartNoAxesCombined,Power,Play,Square,X,Flag,Pin} from 'lucide'
 import {cars,type Setup,type Induction,type Mode} from './sim'
-import {MotorAudio} from './audio'
+import {MotorAudio,type Track} from './audio'
 import {makeBay} from './scene'
 import {drawCar} from './cars'
 import {drawPart} from './parts'
@@ -18,6 +18,13 @@ const btn=(q:string,fn:()=>void)=>$(q).onclick=fn
 const sheet=$<HTMLDialogElement>('#sheet')
 const draw=makeBay($('#game'))
 const audio=new MotorAudio()
+const trackLabel:Record<Track,string>={engine:'引擎主聲浪',bov:'渦輪洩壓',pops:'排氣回火',tires:'輪胎摩擦'}
+const levels:Record<Track,number>={engine:100,bov:100,pops:100,tires:100}
+for(const event of ['dblclick','selectstart','contextmenu']){
+  document.addEventListener(event,e=>{
+    if(e.target instanceof Element && e.target.closest('button, .pad, #game'))e.preventDefault()
+  },{capture:true})
+}
 const cells=Array.from({length:36},()=>$('#bar').appendChild(document.createElement('i')))
 let s=newMotor(),mode:Mode='road',active=false,auto=false,autoTime=0
 let volume=.42,muted=false,cut=false,exploded=false,split=0,last=0
@@ -34,7 +41,7 @@ function feedback(note:string){
 const desc=()=>auto?'自動測試中，操作踏板或快排即可接手':
   mode==='free'?'空檔時煞車不影響引擎轉速':
   gas.fixed?'開度已固定，再按「固定」可釋放兩個踏板':
-  mode==='road'?'左右滑動踏板，放手歸零。用 − / ＋ 快排換檔':'油門向右滑至全開，煞車可增加滾輪阻力'
+  mode==='road'?'向上滑動踏板加大開度，放手歸零':'油門向上滑至全開，煞車可增加滾輪阻力'
 function refresh(){
   const i=profile.model
   txt('#vehicle',cars[i].name+' '+series[i])
@@ -255,7 +262,7 @@ function frame(now:number){
   const target=exploded?1:0
   split+=Math.sign(target-split)*Math.min(Math.abs(target-split),dt*3.4)
   if(active||!lastDraw||now-lastDraw>250||split!==target){
-    draw(s,profile.model,mode,active,now,active?dt:0,cut,split)
+    draw(s,s.car.sprite,mode,active,now,active?dt:0,cut,split)
     if(!lastDraw||now-lastDraw>40||!active){paint();lastDraw=now}
   }
   requestAnimationFrame(frame)
@@ -289,7 +296,7 @@ function choose(i:number){
   close();reset()
 }
 function cycle(d:number){
-  const i=(profile.model+d+3)%3
+  const i=(profile.model+d+cars.length)%cars.length
   profile.garage[i].owned?choose(i):openGarage()
 }
 btn('#prev',()=>cycle(-1));btn('#next',()=>cycle(1))
@@ -307,7 +314,7 @@ function openGarage(){
   <p>${profile.career?'完成馬力測試獲得 $1,200，跑完加速測試可獲得 $3,200。':'沙盒已解鎖所有車輛與零件。'}</p>`,
   `<button id="repair">維修與冷卻${cost?' '+money(cost):''}</button><button id="goTune" class="primary">改裝零件</button>`)
   all('.car').forEach((b,i)=>{
-    drawCar(b.querySelector('canvas')!.getContext('2d')!,i,0,0)
+    drawCar(b.querySelector('canvas')!.getContext('2d')!,cars[i].sprite,0,0,cars[i].paint)
     b.onclick=()=>choose(i)
   })
   btn('#repair',()=>{profile.cash-=cost;current().wear=0;current().temp=85;close();reset();message='已完成維修與冷卻'})
@@ -323,22 +330,32 @@ btn('#profile',()=>{
 btn('#options',()=>{
   modal('設定與操作',`
   <label class="range"><span class="between">音量 <output id="vol"></output></span><input type="range" min="0" max="100" id="volume" value="${muted?0:Math.round(volume*100)}"></label>
+  <h3>分軌混音</h3>
+  ${(Object.keys(levels) as Track[]).map(t=>`<label class="range"><span class="between">${trackLabel[t]}<output>${levels[t]}%</output></span><input type="range" data-track="${t}" min="0" max="100" value="${levels[t]}"></label>`).join('')}
   <label class="between check">引擎損壞<input id="damage" type="checkbox" ${s.setup.damage?'checked':''}></label>
   <p>高增壓、爆震與過熱會降低耐久。關閉後停止增加磨損，已損壞的引擎可在車庫維修。</p>
-  <h3>雙踏板</h3><p>按住左側煞車或右側油門，向右滑增加開度，向左滑減少。兩側可同時操作。開啟「固定」可在放手後保留開度，再按一次可將兩側歸零。</p>
+  <h3>雙踏板</h3><p>按住左側煞車或右側油門，向上滑增加開度，向下滑減少。兩側可同時操作。開啟「固定」可在放手後保留開度，再按一次可將兩側歸零。</p>
   <h3>道路快排</h3><p>從 1 檔起步，按 ＋ 升檔或 − 降檔，無需鬆油門。接近紅線時升檔鍵會亮起。降檔自動補油，若會超轉則維持原檔位。停車並收油會回到 1 檔。</p>
   <p>按「自動」從靜止開始自動測試，操作踏板或快排即可接手。切換場景或開啟選單會停止測試。</p>
   <p>鍵盤　W / 空白鍵 油門　S 煞車　Q 降檔　E 升檔　I 點火　D 自動測試　Esc 重設。選取踏板後可用方向鍵微調 1%，Home 歸零。</p>
-  <h3>關於 REV ROOM</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現三款車輛。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
+  <h3>關於 REV ROOM</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現六款車輛。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
   <p><a href="/audio/CREDITS.md" target="_blank" rel="noopener">錄音來源與授權 ↗</a>　<a href="https://github.com/ChocoKado/engine_sim" target="_blank" rel="noopener">GitHub ↗</a></p>`)
   const slider=$<HTMLInputElement>('#volume')
   txt('#vol',slider.value+'%')
   slider.oninput=()=>{volume=+slider.value/100;muted=!volume;txt('#vol',slider.value+'%');setAudio()}
+  for(const fader of document.querySelectorAll<HTMLInputElement>('[data-track]')){
+    const t=fader.dataset.track as Track
+    fader.oninput=()=>{
+      levels[t]=+fader.value
+      fader.parentElement!.querySelector('output')!.value=fader.value+'%'
+      audio.setTrack(t,levels[t]/100)
+    }
+  }
   const damage=$<HTMLInputElement>('#damage')
   damage.onchange=()=>s.setup.damage=damage.checked
 })
 
-type Metric=Exclude<keyof Setup,'induction'|'damage'>
+type Metric=Exclude<keyof Setup,'induction'|'damage'|'pipe'|'ecu'|'flywheel'|'clutch'>
 const controls:[Metric,string,number,number,number,string][][]=[
   [['boost','目標增壓',.2,2,.05,' bar'],['size','增壓器尺寸',0,1,.05,'%']],
   [['bore','缸徑',75,105,.5,' mm'],['stroke','行程',65,110,.1,' mm'],['compression','壓縮比',7,14,.1,' : 1'],['cam','高轉凸輪',0,1,.05,'%']],
@@ -362,7 +379,7 @@ function tune(){
     all('[data-tab]').forEach((b,i)=>{b.setAttribute('aria-pressed',String(tab===i));b.onclick=()=>{tab=i;edit()}})
     const list=controls[tab].filter(()=>tab!==0||draft.induction!=='na')
     const hint=tab===1?'加大缸徑或行程會增加排氣量。提高壓縮比會改變效率與爆震風險。':tab===2?'供油量與點火會影響出力和熱負荷。排氣通暢度同時改變排氣聲。':draft.induction==='na'?'自然進氣以大氣壓進氣，沒有增壓器。':'切換不同增壓系統，試聽起壓及收油時的差異。'
-    $('#editor').innerHTML=(tab===0?`<div class="interactive" style="margin-top:12px">${Object.entries(parts).map(([key,label])=>`<button data-part="${key}" aria-pressed="${key===draft.induction}"><canvas></canvas>${label}</button>`).join('')}</div>`:'')+
+    $('#editor').innerHTML=(tab===0?`<div class="interactive" style="margin-top:12px">${s.car.allowed.induction.map(key=>`<button data-part="${key}" aria-pressed="${key===draft.induction}"><canvas></canvas>${parts[key]}</button>`).join('')}</div>`:'')+
       list.map(([key,label,min,max,step])=>`<label class="range"><span class="between">${label}<output id="out-${key}"></output></span><input type="range" min="${min}" max="${max}" step="${step}" value="${draft[key]}" id="in-${key}"></label>`).join('')+'<p>'+hint+'</p>'
     all('[data-part]').forEach(b=>{
       const key=b.dataset.part as Induction

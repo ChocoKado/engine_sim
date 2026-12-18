@@ -60,6 +60,7 @@ export class EngineVoice {
     this.breath = this.swing = this.rumble = this.wind = this.shaped = this.fly = 0
     this.pipe = new Float32Array(Math.round(rate * .0106))
     this.room = new Float32Array(Math.round(rate * .031))
+    this.ventRoom = new Float32Array(this.room.length)
     this.p = this.r = 0
     this.filters = [[108,1.7],[215,2.3],[380,2.15],[660,2.3],[1210,1.85],
       [312,2.1],[565,2.7],[990,1.8],[2200,1],[5900,1.4],[1650,.9],
@@ -99,7 +100,11 @@ export class EngineVoice {
     }
     this.state = state
   }
-  process(left, right) {
+  process(left, right, bovLeft, bovRight) {
+    if (bovLeft) {
+      bovLeft.fill(0)
+      bovRight.fill(0)
+    }
     if (!this.running && this.gain < .0001) {
       left.fill(0)
       right.fill(0)
@@ -208,7 +213,7 @@ export class EngineVoice {
       const metal=bp[8](blast*noise)*(.055+.084*speed)
       const whoosh=bp[9](air), rush=bp[10](air), high=bp[11](noise), low=bp[12](noise)
       this.hiss=this.hiss*d[9]+(1-d[9])*this.lift
-      let extra = 0
+      let extra = 0, release = 0
       if (turbo || centrifugal) {
         this.turbine=(this.turbine+TAU*whistler*(1+this.breath*.07)/rate)%TAU
         let whir=(Math.sin(this.turbine)+.25*Math.sin(2*this.turbine))*(.022+.021*boost)*spool
@@ -224,6 +229,7 @@ export class EngineVoice {
         }
         const hiss=((whoosh*.69+high*.49)*Math.sqrt(this.hiss)+low*1.05+rush*.83)*this.hiss
         extra=whir+(rush*.21+whoosh*.15)*(.58*boost+.42*spool)+hiss*(samples ? .32 : .71)+vent*.65
+        release=hiss*(samples ? .32 : .71)+vent*.65
       }
       if (rotorDriven) {
         this.rotor=(this.rotor+rotorStep)%TAU
@@ -237,6 +243,22 @@ export class EngineVoice {
       this.r=(this.r+1)%this.room.length
       left[i]=.89*this.gain*Math.tanh(near+extra*.91+reflection*.7+rumble*.16)
       right[i]=.89*this.gain*Math.tanh(near*.94+extra*1.13+reflection*.92-rumble*.16)
+      // Optional stem tap AFTER the original stereo render. The difference
+      // includes the valve's own room tail and the effect of the soft clip.
+      // At unity gain the two stems sum back to the original v0.2 sample.
+      if (bovLeft) {
+        const j = this.r === 0 ? this.room.length-1 : this.r-1
+        const tail = this.ventRoom[j]
+        this.ventRoom[j] = .24*release+.32*tail
+        if (release || tail) {
+          const dry = extra-release, room = reflection-tail
+          const fullL = left[i], fullR = right[i]
+          left[i]=.89*this.gain*Math.tanh(near+dry*.91+room*.7+rumble*.16)
+          right[i]=.89*this.gain*Math.tanh(near*.94+dry*1.13+room*.92-rumble*.16)
+          bovLeft[i]=fullL-left[i]
+          bovRight[i]=fullR-right[i]
+        }
+      }
     }
   }
 }

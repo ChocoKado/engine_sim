@@ -16,8 +16,8 @@ for(const [i,car] of cars.entries()){
       if(s.rpm>car.redline-60)break
     }
     assert.ok(s.rpm>=car.redline-60)
-    assert.ok(Math.abs(peak-[240,320,460][i])<15)
-    for(let n=0;n<1800&&!r.t200;n++)r.step(1/60,1,'road')
+    assert.ok(Math.abs(peak-car.referenceHp)<15)
+    for(let n=0;n<3600&&!r.t200;n++)r.step(1/60,1,'road')
     assert.ok(r.t100>0&&r.t100<r.t400&&r.t200>r.t100)
     assert.ok(r.gear>1)
   })
