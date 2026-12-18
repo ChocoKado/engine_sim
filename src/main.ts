@@ -22,6 +22,7 @@ let s=newMotor(),mode:Mode='dyno',active=false,auto=false,pedal=0,autoTime=0
 let volume=.42,muted=false,cut=false,exploded=false,split=0,last=0
 let pull:Pull|null=null,roadDone=false,manualLock=false,roadSaved:Sprint|undefined
 let message='',error='',lastDraw=0,offAt=0
+let physicsTime=0, timer:number|undefined
 const desc=()=>mode==='road'?'自動換檔，測試 0–100、0–200 km/h 和 400 m':mode==='free'?'空檔負載低，切到馬力機可以建立完整增壓':'按住全油門，向左滑動可減少開度'
 function refresh(){
   const i=profile.model
@@ -49,6 +50,8 @@ function refresh(){
 }
 function halt(){
   active=auto=false;pedal=0;manualLock=false;pull=null;offAt=0;autoTime=0
+  window.clearInterval(timer)
+  timer=undefined
   if(mode==='road'&&s.elapsed&&!roadDone){
     if(roadSaved&&!s.t100&&!s.t400)current().runs.shift()
     roadSaved=undefined
@@ -68,6 +71,8 @@ function ignite(){
   if(!active){
     if(s.elapsed>0||s.rpm>s.car.idle+200)reset()
     active=true;error=''
+    physicsTime=performance.now()
+    timer=window.setInterval(runPhysics,1000/60)
     void audio.start().catch(()=>error='未能啟動音訊，請開啟聲音權限後重新點火')
     refresh()
   }
@@ -147,7 +152,6 @@ function advance(dt:number){
   s.step(dt,p,mode)
   current().wear=s.wear;current().temp=s.temp
   if(!s.running){halt();message='引擎損壞，請進入車庫維修';return}
-  audio.update({running:active,rpm:s.rpm,throttle:s.throttle,load:s.load,spool:s.spool,boost:s.boost,cylinders:s.car.cylinders,induction:s.setup.induction,exhaust:s.setup.exhaust})
   if(pull){
     if(p<.96){pull=null;return}
     const pts=pull.points
@@ -192,10 +196,25 @@ function paint(){
   if(mode==='road')txt('#runData',Math.round(s.distance)+' m · '+s.elapsed.toFixed(2)+' s')
   txt('#help',error||message||(cut?'藍色進氣　粉色壓縮　橘色做功　紫色排氣':s.setup.damage&&active?'引擎耐久 '+Math.round(100-s.wear*100)+'%　·　'+Math.round(s.temp)+' °C':desc()))
 }
+// Use elapsed time even when the compositor drops frames. Never simulate a
+// whole time gap at once: a shift or throttle lift can occur between frames.
+function runPhysics(){
+  if(!active)return
+  const now=performance.now()
+  if(now-physicsTime>2500){halt();message='頁面暫停過久，已熄火';return}
+  const tick=1000/60
+  let updated=false
+  while(active&&now-physicsTime>=tick){
+    physicsTime+=tick
+    advance(1/60)
+    updated=true
+  }
+  if(updated&&active)audio.update({running:true,rpm:s.rpm,throttle:s.throttle,load:s.load,spool:s.spool,boost:s.boost,cylinders:s.car.cylinders,induction:s.setup.induction,exhaust:s.setup.exhaust})
+}
 function frame(now:number){
   const dt=Math.min(.16,(now-last)*.001)
   last=now
-  advance(dt)
+  runPhysics()
   const target=exploded?1:0
   split+=Math.sign(target-split)*Math.min(Math.abs(target-split),dt*3.4)
   if(active||!lastDraw||now-lastDraw>250||split!==target){
