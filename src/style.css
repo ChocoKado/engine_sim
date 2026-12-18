@@ -179,3 +179,7 @@ input[type=checkbox]{height:20px;width:20px}
 @media(orientation:landscape) and (max-height:380px) and (min-width:701px){
  .right{gap:4px}.stats{padding:3px 0}.switch{padding:2px}#help{display:none}
 }
+#clutch{align-self:stretch;flex:0 0 25%;background:#253146;border:1px solid #46628a;flex-direction:column;gap:5px;padding:1px;color:#b7d9ff}
+#clutch[aria-pressed=true]{background:#275455;border-color:var(--cold);color:var(--cold)}
+#bite{font-size:12px}
+@container(max-width:320px){.pad{padding-inline:7px}.pad b{font-size:19px}#clutch{font-size:13px}#bite{font-size:11px}}
