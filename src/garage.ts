@@ -96,14 +96,14 @@ export function showGarage(
 
   function listBrands(focus?:number) {
     const car = cars[profile.model]
-    const {wear, temp} = current()
+    const {wear, temp, setup, tireTemp, tireWear, clutchTemp, clutchWear} = current()
     const health = Math.max(0,Math.round(100*(1-wear)))
     modal('車庫與車商', `<div class="garage">
       ${account()}
       <section class="gr-current">
         ${preview(car)}
         <div>
-          <span class="gr-driver">使用中</span>
+          <span class="gr-driver">使用中 · ${setup.drive}</span>
           <strong>${car.name} <span>${car.series}</span></strong>
           <div class="gr-condition">
             <span>耐久 <b class="${wear>=.3 ? 'gr-alert' : ''}">${health}%</b></span>
@@ -111,6 +111,10 @@ export function showGarage(
           </div>
         </div>
       </section>
+      <div class="thermal">
+        <div>輪胎 · 剩餘胎紋<b>${Math.round(tireTemp)} °C · ${Math.round(100*(1-tireWear))}%</b></div>
+        <div>離合器 · 耐久<b>${Math.round(clutchTemp)} °C · ${Math.round(100*(1-clutchWear))}%</b></div>
+      </div>
       <div class="gr-service">
         <button id="repair" class="secondary" ${cost>profile.cash?'disabled':''}>維修與冷卻${cost?' '+money(cost):''}</button>
         <button id="goTune" class="primary"><i data-lucide="wrench" aria-hidden="true"></i>改裝零件</button>

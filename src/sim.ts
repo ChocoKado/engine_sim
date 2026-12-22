@@ -1,7 +1,7 @@
 /** Four-stroke, single-zone model for the mobile game. SI internally, engine
  * capacities in mm, display pressures in bar and road speed in km/h. The flow
  * maps, combustion efficiency and wear thresholds are game calibrations. */
-import {cars, mods, type Mode, type Car, type Setup, type Induction} from './data.ts'
+import {cars, mods, hasTurbo, type Mode, type Car, type Setup, type Induction} from './data.ts'
 export {cars, type Mode, type Car, type Setup, type Induction} from './data.ts'
 
 const cycle = 4 * Math.PI
@@ -12,6 +12,8 @@ const atm = 101325
 const gamma = 1.32
 const points = 120 // six crank degrees per pressure integration step
 const clutchOpen = 0.8
+const ambient = 25
+const rpmToRad = Math.PI / 30
 
 export class Simulation {
   car: Car
@@ -37,7 +39,15 @@ export class Simulation {
   clutch = 0
   slip = 0
   clutchSlip = 0
+  tireTemp = ambient
+  tireWear = 0
+  clutchTemp = ambient
+  clutchWear = 0
   launch = false
+  antiLag = false
+  twoStep = false
+  knock = 0
+  stalled = false
   pops = 0
   running = true
   // Values by cylinder number. Zero phase denotes TDC before the intake stroke.
@@ -58,6 +68,9 @@ export class Simulation {
   private quick = false
   private pendingDownshift = false
   private lockTimer = 0
+  private stallTimer = 0
+  private antiLagTime = 0
+  private acceleration = 0
   private popTimer = 0
   private popCredit = 0.6
   private overrunArmed = false
@@ -148,7 +161,14 @@ export class Simulation {
       case 'centrifugal': drive = clamp(ratio * (0.85 + 0.3 * s.size)) ** 2; loss = 0.13; break
       case 'twincharge': target = flow * 1.1; drive = belt * 0.8; loss = 0.14; break
     }
-    const energy = Math.sqrt(demand) * (free ? 0.87 : 1)
+    // Retarded combustion adds heat downstream of the intake. Keep turbine
+    // speed up on lift without applying boost or drive torque to closed plates.
+    let energy = Math.sqrt(demand) * (free ? 0.87 : 1)
+    if (this.antiLag) energy = Math.max(energy, 0.84 + 0.11 * this.antiLagTime)
+    if (this.twoStep) {
+      target = Math.max(target, 0.93)
+      target2 = Math.max(target2, 0.8)
+    }
     target = clamp(target) * energy
     target2 = clamp(target2) * energy
     this.turbine = approach(this.turbine, target, dt, target > this.turbine ? lag : 0.58 + 0.3 * s.size)
@@ -219,6 +239,13 @@ export class Simulation {
   get lockup() { return this.lockTimer > 0 }
   get limiting() { return this.limiter }
   get fault() { return this.wear >= 0.3 }
+  private get idle() {
+    // The same small governor corrections can be heard on the road, on the
+    // rollers and in neutral. Fast idle settles as coolant warms up.
+    const cold = clamp((65 - this.temp) / 40)
+    const wobble = 9 * Math.sin(12 * this.age) + 8 * Math.sin(5 * this.age)
+    return this.car.idle + wobble + cold * (350 + 22*Math.sin(17*this.age) + 15*Math.sin(8*this.age))
+  }
 
   private get inertia() {
     const {car, setup} = this
@@ -226,9 +253,13 @@ export class Simulation {
     return car.inertia * relativeSize * mods.flywheel[setup.flywheel].inertia
   }
 
+  private shaft(gear: number) {
+    const ratio = this.setup.ratios?.[gear - 1] ?? this.car.gears[gear - 1]
+    return ratio * (this.setup.finalDrive ?? this.car.final) / this.car.radius
+  }
+
   private coupledRpm(gear: number) {
-    const {gears, final, radius} = this.car
-    return this.speed / 3.6 * gears[gear - 1] * final / radius * 30 / Math.PI
+    return this.speed / 3.6 * this.shaft(gear) / rpmToRad
   }
 
   /** Request a single sequential gear change. Test the destination gear
@@ -252,8 +283,11 @@ export class Simulation {
 
   // Selecting a gear with the clutch open cannot damage the engine. Test
   // mismatch only once the clutch bites, using the speed *then*, not at selection.
-  private reconnect() {
+  private reconnect(fullManual: boolean) {
     if (!this.pendingDownshift || this.shifting || this.clutch >= 0.65) return
+    // A partial take-up may dissipate speed difference as clutch heat.
+    // Wait for firm engagement unless the crank is already being overdriven.
+    if (fullManual && this.clutch > 0.34 && this.rpm <= this.redline * 1.10) return
     this.pendingDownshift = false
     const target = this.targetRpm
     const mismatch = (target - this.rpm) / this.redline
@@ -269,9 +303,12 @@ export class Simulation {
   private exhaustEvents(dt: number) {
     this.popTimer = Math.max(0, this.popTimer - dt)
     if (this.throttle > 0.24 && !this.launch) this.overrunArmed = true
-    if (this.launch && this.rpm >= this.setup.launchRpm - 120 && this.popTimer === 0) {
-      this.pops++
-      this.popTimer = 0.117
+    if (this.twoStep || this.antiLag) {
+      this.overrunArmed = false
+      if (this.popTimer === 0) {
+        this.pops++
+        this.popTimer = this.twoStep ? 0.117 : 0.15
+      }
     } else if (this.throttle < 0.18 && this.overrunArmed) {
       this.overrunArmed = false
       if (this.popTimer || this.rpm <= 0.47 * this.redline || !mods.ecu[this.setup.ecu].overrun) return
@@ -286,7 +323,7 @@ export class Simulation {
   }
 
   private unloaded(dt: number, open: number, dyno: boolean) {
-    const idle = this.car.idle + 9 * Math.sin(12 * this.age) + 8 * Math.sin(5 * this.age)
+    const idle = this.idle
     const inertia = this.inertia
     const rise = this.torque * 30 / (Math.PI * inertia)
     const sweep = (this.redline - this.car.idle) / 6.9
@@ -299,29 +336,63 @@ export class Simulation {
     this.rpm = clamp(this.rpm + dt * (rate - brakeLoad), idle, this.redline + 35)
   }
 
-  private road(dt: number, pedal: number, manual: boolean) {
-    const car = this.car
-    const v = this.speed / 3.6
-    const shaft = car.gears[this.gear - 1] * car.final / car.radius
-    const wheelRpm = this.targetRpm
-    const disconnected = this.clutch >= clutchOpen || this.pendingDownshift
-    if (!manual && !this.shifting && this.clutch < 0.1) {
-      if (wheelRpm > this.redline * 0.975 && this.gear < car.gears.length) {
-        this.gear++
-        this.shift = 0.205
-      } else if (wheelRpm < this.redline * 0.32 && this.gear > 1) {
-        this.gear--
-        this.shift = 0.15
-      }
+  // Paddles leave upshifts to the driver. The assisted clutch only requests
+  // a low-speed recovery gear when coasting, never on a stationary shift.
+  private assistGear(pedal: number, paddles: boolean) {
+    if (this.shifting || this.clutch > 0.1 || this.pendingDownshift) return
+    if (!paddles && this.targetRpm > this.redline * 0.975 && this.gear < this.car.gears.length) {
+      this.gear++
+      this.shift = 0.205
+      return
     }
+    const coasting = this.speed > 0 && pedal < 0.08 && this.targetRpm < this.car.idle * 1.12
+    if (this.gear > 1 && (paddles ? coasting : this.targetRpm < this.redline * 0.32)) {
+      // A very wide custom ratio gap could otherwise cause hunting or
+      // mechanically over-rev the crank even on a low-rpm downshift.
+      if (this.coupledRpm(this.gear - 1) > this.redline * 0.92) return
+      this.gear--
+      this.shift = 0.15
+    }
+  }
+
+  private road(dt: number, pedal: number, paddles: boolean, fullManual: boolean) {
+    const {car,setup} = this
+    const v = this.speed / 3.6
+    const shaft = this.shaft(this.gear)
+    const wheelRpm = this.targetRpm
+    const disconnected = this.clutch >= 0.65 || (!fullManual && this.pendingDownshift) || this.launch
+    const engaged = !disconnected && !this.shifting
     const inertia = this.inertia
-    const cap = car.clutchNm * mods.clutch[this.setup.clutch].capacity * (1 - this.clutch)
+    // 0% clutch means the pressure plate is clamped. Free travel at either
+    // end gives a progressive bite zone between 10% and 65% of pedal stroke.
+    const bite = clamp((0.65 - this.clutch) / 0.55) ** 1.35
+    const fade = clamp((this.clutchTemp - 160)/170)
+    const cap = car.clutchNm * mods.clutch[setup.clutch].capacity *
+      bite * (1 - 0.42 * fade) * (1 - 0.38 * this.clutchWear)
     const overload = Math.max(0, this.torque - cap)
-    const launch = car.idle + pedal * (this.redline * 0.47 - car.idle) / this.gear
-    const slipping = (manual || this.gear === 1) && !this.quick && wheelRpm < launch
-    const target = slipping ? launch : Math.max(wheelRpm, car.idle)
-    if (disconnected) {
+    const idle = this.idle
+    const launch = idle + pedal * (this.redline * 0.47 - idle) / this.gear
+    const slipping = (paddles || this.gear === 1) && !this.quick && wheelRpm < launch
+    const target = slipping ? launch : Math.max(wheelRpm, idle)
+    const closed = this.limiter ? 1 : clamp(1 - this.load * 6)
+    // Closed-throttle pumping plus friction increasing with mean piston
+    // speed. Changing the limiter alone should not change the coast rate.
+    const pistonSpeed = 2 * setup.stroke * 0.001 * this.rpm / 60
+    const pumping = this.swept * car.cylinders * (79000 + 390 * pistonSpeed ** 2) / cycle
+    const retard = pumping * closed * clamp(((fullManual ? this.rpm : wheelRpm) - idle) / 700)
+    const takeup = wheelRpm < idle ? clamp(wheelRpm / idle + 3 * pedal) : 1
+    let wheelTorque = engaged ? clamp(this.torque * takeup - retard, -cap, cap) : 0
+    if (disconnected || (fullManual && this.shifting)) {
       this.unloaded(dt, this.limiter ? 0 : pedal, false)
+    } else if (fullManual) {
+      // Equal and opposite clutch torques accelerate the car and slow the
+      // crank. The idle governor can catch a gentle take-up but not a dump.
+      const governor = car.clutchNm * 0.17 * clamp((idle - this.rpm) / 190) * (1 - pedal)
+      const engine = this.torque + governor - retard
+      const sync = (this.rpm - wheelRpm) * rpmToRad * inertia / 0.042
+      wheelTorque = clamp(engine + sync, -cap, cap)
+      this.rpm = clamp(this.rpm + (engine - wheelTorque) * dt / (inertia * rpmToRad),
+        0, Math.max(this.redline + 35, wheelRpm))
     } else if (overload > 0 && !this.shifting) {
       // Only clutch capacity reaches the wheels. Surplus torque spins up the crank.
       this.rpm = Math.min(this.redline + 35, Math.max(this.rpm, wheelRpm) +
@@ -332,31 +403,51 @@ export class Simulation {
       const maxDelta = cap * 30 * dt / (Math.PI * inertia)
       this.rpm = this.quick || this.shifting ? pull : clamp(pull, this.rpm - maxDelta, this.rpm + maxDelta)
     }
-    const engaged = !disconnected && !this.shifting
+    this.stallTimer = fullManual && engaged && this.rpm < car.idle * 0.55 ? this.stallTimer + dt : 0
+    if (this.stallTimer > 0.085) {
+      this.stalled = true
+      this.stop()
+      return
+    }
     const relative = Math.abs(this.rpm - wheelRpm) / Math.max(this.rpm, wheelRpm, 1)
-    const slippingClutch = engaged && (overload > 0 || this.clutch > 0.1) && this.torque > 0
+    const slippingClutch = engaged && (overload > 0 || this.clutch > 0.1 || fullManual) && Math.abs(wheelTorque) > 1
     this.clutchSlip = approach(this.clutchSlip, slippingClutch ? relative : 0, dt, 0.07)
+    const frictionWatts = Math.abs(wheelTorque) * Math.max(0, Math.abs(this.rpm-wheelRpm)-70) * rpmToRad
+    this.clutchTemp = clamp(this.clutchTemp + dt * (frictionWatts/5200 - (this.clutchTemp-ambient)/65), ambient, 410)
+    if (setup.damage) this.clutchWear = clamp(this.clutchWear + dt*frictionWatts*(1+fade*3)/65e6)
 
-    const mass = car.mass + car.driverKg
+    const awd = setup.drive === 'AWD', fwd = setup.drive === 'FWD'
+    const mass = car.mass + car.driverKg + (awd ? 65 : 0)
     const weight = mass * 9.81
-    const takeup = wheelRpm < car.idle ? clamp(wheelRpm / car.idle + 3 * pedal) : 1
-    const closed = this.limiter ? 1 : clamp(1 - this.load * 6)
-    const pumping = this.swept * car.cylinders * (87000 + 220000 * (this.rpm / this.redline) ** 2) / cycle
-    const retard = pumping * closed * clamp((wheelRpm - car.idle) / 850)
-    const wheelTorque = clamp(this.torque * takeup - retard, -cap, cap)
-    const drive = engaged ? wheelTorque * shaft * 0.895 : 0
-    const grip = weight * (this.lockup ? 0.21 : 0.655)
+    const drive = wheelTorque * shaft * (awd ? 0.84 : fwd ? 0.92 : 0.895)
+    // Approximate dry road. Dynamic front fraction = static fraction minus
+    // acceleration in g times the centre-of-mass height / wheelbase ratio.
+    const front = clamp(0.52 - this.acceleration / 9.81 * 0.20, 0.25, 0.8)
+    const normal = weight * (awd ? 1 : fwd ? front : 1 - front)
+    const cold = clamp((75-this.tireTemp)/50), hot = clamp((this.tireTemp-92)/65)
+    const mu = (1.145 - 0.065*cold - 0.33*hot) * (1-0.32*this.tireWear)
+    const grip = normal * mu * (this.lockup ? 0.37 : 1)
     const loss = 0.5 * 1.225 * car.cd * car.area * v * v + weight * car.crr
-    const braking = weight * 1.05 * this.brake
+    // All four brakes can hold the full contact force even on warm AWD tyres.
+    const braking = weight * Math.max(1.05, mu) * this.brake
     // First solve the coupled acceleration, then limit contact force. Reflected
     // engine inertia is upstream of the tyre, not part of the chassis mass.
     const rolling = mass * 1.033
-    const rotating = engaged && !slipping && !overload ? inertia * shaft ** 2 : 0
+    // In MT the explicit clutch torque above already accounts for inertia.
+    const rotating = !fullManual && engaged && !slipping && !overload ? inertia * shaft ** 2 : 0
     const force = drive - rotating * (drive - loss - braking) / (rolling + rotating)
     const spin = clamp((force - grip) / grip)
     this.slip = approach(this.slip, this.lockup ? 1 : spin, dt, 0.055)
     const traction = this.lockup ? -grip : clamp(force, -grip, grip)
-    const accel = (traction - loss - braking) / rolling
+    const accel = (Math.max(-mu*weight, traction - braking) - loss) / rolling
+    this.acceleration = approach(this.acceleration, accel, dt, 0.07)
+    // Abrasion follows sliding work. With a locked wheel the whole road
+    // speed becomes sliding speed. Normal driving heats tyres gradually.
+    const sliding = this.lockup ? v : spin * (4 + 0.35*v)
+    const scrub = Math.abs(traction) * sliding
+    const heat = (scrub + braking*v*0.018 + weight*car.crr*v*0.45) / (awd ? 18000 : 9000)
+    this.tireTemp = clamp(this.tireTemp + dt*(heat-(this.tireTemp-ambient)*(0.009+0.00025*v)), ambient, 180)
+    if (setup.damage) this.tireWear = clamp(this.tireWear + dt*(v/180000 + scrub*(1+hot*2)/12e6))
     const next = Math.max(0, v + accel * dt)
     const dx = 0.5 * (v + next) * dt
     if (this.elapsed || dx > 0) {
@@ -370,23 +461,38 @@ export class Simulation {
     this.speed = next * 3.6
   }
 
-  private tick(dt: number, pedal: number, mode: Mode, manual: boolean) {
+  private stop() {
+    this.running = this.launch = this.twoStep = this.antiLag = false
+    this.hp = this.torque = this.rpm = this.throttle = this.boost = this.load = this.spool = 0
+    this.slip = this.clutchSlip = this.knock = 0
+  }
+
+  private tick(dt: number, pedal: number, mode: Mode, paddles: boolean, fullManual: boolean) {
     const s = this.setup, car = this.car
     this.age += dt
     this.shift = Math.max(0, this.shift - dt)
     this.lockTimer = Math.max(0, this.lockTimer - dt)
     if (!this.shifting) this.quick = false
-    if (mode === 'road') this.reconnect()
+    if (mode === 'road') {
+      this.reconnect(fullManual)
+      if (!fullManual) this.assistGear(pedal, paddles)
+    }
     const ecu = mods.ecu[s.ecu], pipe = mods.pipe[s.pipe]
-    const detached = mode === 'road' && (this.clutch >= clutchOpen || this.pendingDownshift)
-    this.launch = mode === 'road' && this.clutch >= clutchOpen && this.speed < 1 &&
-      this.gear === 1 && pedal > 0.95 && ecu.launch
+    this.launch = mode === 'road' && this.speed < 1 && this.gear === 1 && pedal > 0.95 &&
+      ecu.launch && (this.clutch >= clutchOpen || (!fullManual && this.brake >= 0.9))
+    this.twoStep = this.launch && s.twoStep && this.rpm >= s.launchRpm - 120
+    const detached = mode === 'road' && (this.clutch >= 0.65 || this.pendingDownshift || this.launch)
     // In a fixed gear the wheels can reach redline before the smoothed tach.
     const coupled = mode === 'road' && !detached && !this.shifting
     const limitRpm = coupled ? Math.max(this.rpm, this.targetRpm) : this.rpm
     if (limitRpm >= this.redline) this.limiter = true
     if (limitRpm <= this.redline - (coupled ? 90 : 240)) this.limiter = false
     this.throttle = this.shifting && !detached ? (this.quick && this.shift > 0.045 ? this.blip : 0) : pedal
+    if (s.antiLag && ecu.overrun && hasTurbo(s.induction) && this.rpm > 2900 && !this.launch) {
+      if (this.throttle > 0.6 && this.spool > 0.4) this.antiLagTime = 1.1
+      else this.antiLagTime = Math.max(0, this.antiLagTime - dt)
+    } else this.antiLagTime = 0
+    this.antiLag = this.antiLagTime > 0 && this.throttle < 0.18
     this.exhaustEvents(dt)
     const open = this.limiter ? 0 : this.throttle
     this.load = approach(this.load, open, dt, 0.032)
@@ -401,6 +507,7 @@ export class Simulation {
     const lean = Math.max(0, 1 - s.fuel)
     const knock = Math.max(0, s.compression + 3.6 * this.boost + 0.17 * s.timing +
       lean * 6 + Math.max(0, this.temp - 100) / 12 - 12.5) * this.load
+    this.knock = clamp(knock / 3)
     const charge = atm * (1 + this.boost) * ve * (0.115 + 0.885 * this.load)
     const intakeK = 308 + 31 * this.boost + 0.23 * (this.temp - 85)
     const efficiency = 0.865 * (1 - 4 * (s.fuel - 1) ** 2 - 0.27 * lean) *
@@ -411,9 +518,12 @@ export class Simulation {
     const friction = 65000 + 165 * pistonSpeed ** 2 + atm * (1 - this.load) * 0.82
     this.torque = Math.max(0, (indicated * (1 - this.driven) - friction * capacity / cycle) *
       (1 - this.wear * 0.52))
-    if (this.quick || this.limiter) this.torque = 0
+    // Launch cuts spark for 36 ms each pulse. The open throttle still
+    // feeds the turbine and stores energy for release.
+    if (this.quick || this.limiter || (this.twoStep && this.popTimer > 0.081)) this.torque = 0
     this.hp = this.torque * this.rpm / 7120.91
-    const heat = this.load * rev * (25 + 19 * Math.max(0, this.boost - 0.65) + knock * 9 + 95 * lean)
+    const heat = this.load * rev * (25 + 19 * Math.max(0, this.boost - 0.65) + knock * 9 + 95 * lean) +
+      (this.antiLag ? 48 : this.twoStep ? 13 : 0)
     this.temp = approach(this.temp, 83 + heat - Math.min(9, this.speed * 0.05), dt, 12)
     if (s.damage) {
       // A normal limiter cut protects the engine. Only abnormal combustion,
@@ -421,22 +531,23 @@ export class Simulation {
       const stress = Math.max(0, this.temp - 114) / 11 + knock * 0.47 + Math.max(0, this.boost - 1.5)
       this.wear = clamp(this.wear + dt * stress ** 2 * 0.027)
       if (this.wear >= 1) {
-        this.running = false
-        this.hp = this.torque = this.rpm = this.throttle = this.boost = this.load = this.spool = 0
+        this.stop()
         return
       }
     }
-    if (mode === 'road') this.road(dt, pedal, manual)
+    if (mode === 'road') this.road(dt, pedal, paddles, fullManual)
     else this.unloaded(dt, open, mode === 'dyno')
   }
 
-  step(dt: number, pedal: number, mode: Mode, brake = 0, manual = false, clutch = 0) {
+  // manual controls gear selection. fullManual additionally gives the driver
+  // direct clutch control, including the possibility of stalling at a stop.
+  step(dt: number, pedal: number, mode: Mode, brake = 0, manual = false, clutch = 0, fullManual = false) {
     if (!this.running || !(dt > 0) || !Number.isFinite(dt)) return
     this.buildCycle()
     this.brake = clamp(brake)
     this.clutch = clamp(clutch)
     const count = Math.ceil(dt * 180)
-    for (let i = 0; i < count && this.running; i++) this.tick(dt / count, clamp(pedal), mode, manual)
+    for (let i = 0; i < count && this.running; i++) this.tick(dt / count, clamp(pedal), mode, manual, fullManual)
     this.updatePhase()
   }
 }

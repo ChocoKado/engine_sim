@@ -1,4 +1,5 @@
 import { EngineVoice } from './motor.js'
+import { MotorDetails } from './details.js'
 
 const TAU = 2*Math.PI
 
@@ -8,6 +9,7 @@ const TAU = 2*Math.PI
 export class MotorMixer {
   constructor(rate) {
     this.motor = new EngineVoice(rate)
+    this.details = new MotorDetails(rate)
     this.rate = rate
     this.popSeed = 47
     this.tireSeed = 811
@@ -17,18 +19,22 @@ export class MotorMixer {
     this.lockup = this.launch = false
     this.popFall = Math.exp(-1/(rate*.037))
     this.crackFall = Math.exp(-1/(rate*.008))
+    this.popHz = 94
+    this.thump = .146
+    this.spark = .21
     this.slew = 1-Math.exp(-1/(rate*.024))
     this.edge = 1-Math.exp(-TAU*3100/rate)
     this.body = 1-Math.exp(-TAU*520/rate)
   }
   get active() {
-    return this.motor.running || this.motor.gain >= .0001 ||
+    return this.motor.running || this.motor.gain >= .0001 || this.details.halt > 0 ||
       this.slip > .0001 || this.pop > .0001 || this.pending > 0
   }
   control(state) {
     const started = this.motor.running
     this.motor.control(state)
     if (state.samples) return
+    this.details.control(state,started)
     if (!state.running) {
       this.target = this.pending = 0
       return
@@ -36,8 +42,13 @@ export class MotorMixer {
     const count = state.pops ?? 0
     // A repeated telemetry packet is not a second ignition. A lower counter
     // means a fresh run. Do not replay a backlog after a suspended tab.
-    if (started && count > this.popCount)
+    if (started && count > this.popCount) {
       this.pending = Math.min(3, this.pending + count-this.popCount)
+      // Latch the reason for the pulse, even if the next telemetry packet
+      // lands before the audio callback consumes it.
+      this.event = this.details.enabled ? state : null
+      if (this.event?.twoStep) this.details.cut = .036
+    }
     if (!started || count < this.popCount) this.pending = this.gap = 0
     this.popCount = count
     this.launch = !!state.launch
@@ -46,7 +57,12 @@ export class MotorMixer {
   }
   process(outputs) {
     const [engine,bov,pops,tires] = outputs
+    const armed = this.motor.armed
     this.motor.process(engine[0],engine[1],bov[0],bov[1])
+    if (this.details.enabled && (this.motor.gain>=.0001 || this.details.halt>0)) {
+      this.details.engine(engine[0],engine[1],this.motor)
+      this.details.air(bov[0],bov[1],this.motor,armed && !this.motor.armed && this.motor.running)
+    }
     this.afterfire(pops[0],pops[1])
     this.friction(tires[0],tires[1])
   }
@@ -61,15 +77,25 @@ export class MotorMixer {
       const noise=this.popSeed/2147483648-1
       if (this.pending && this.gap<=0) {
         this.pending--
-        this.gap = Math.round(this.rate*(this.launch ? .065 : .086))
-        this.crack = this.pop = (this.launch ? .65 : .88)+.1*noise
+        const event = this.event
+        const pipe = event?.pipe ?? 0
+        const twoStep = event?.twoStep
+        const launch = event?.launch ?? this.launch
+        const antiLag = event?.antiLag
+        this.gap = Math.round(this.rate*(launch ? .065 : .086))
+        this.crack = this.pop = (twoStep ? .74 : antiLag ? .83 : launch ? .65 : .88)+.1*noise
+        this.popHz = (pipe===1 ? 76 : pipe===2 ? 113 : 94) + (antiLag ? 42 : twoStep ? 12 : 0)
+        this.thump = twoStep ? .195 : antiLag ? .129 : pipe===2 ? .17 : .146
+        this.spark = (pipe===1 ? .15 : pipe===2 ? .27 : .21) + (antiLag ? .09 : 0)
+        this.popFall = Math.exp(-1/(this.rate*(twoStep ? .028 : antiLag ? .017 : pipe===1 ? .045 : .037)))
+        this.crackFall = Math.exp(-1/(this.rate*(antiLag ? .014 : .008)))
         this.popPhase = 0
       }
       this.gap--
       // Short, muffled gas impulse over a falling pipe resonance.
       this.muffle += (noise-this.muffle)*this.edge
-      this.popPhase += TAU*(94+109*this.pop)/this.rate
-      const signal = .146*Math.sin(this.popPhase)*this.pop + .21*this.muffle*this.crack
+      this.popPhase += TAU*(this.popHz+109*this.pop)/this.rate
+      const signal = this.thump*Math.sin(this.popPhase)*this.pop + this.spark*this.muffle*this.crack
       left[i]=signal
       right[i]=signal*.93
       this.pop*=this.popFall

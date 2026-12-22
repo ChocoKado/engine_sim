@@ -128,3 +128,36 @@
   .gr-metrics b {font-size:13px}
   .gr-card button {font-size:13px}
 }
+
+@media (orientation:landscape) and (min-width:620px) {
+  dialog:has(.garage){width:min(930px,96vw)}
+  .garage:has(.gr-current){display:grid;grid-template-columns:46% 1fr;column-gap:2.3vw;align-items:center}
+  .garage:has(.gr-current)>*{grid-column:1}
+  .garage:has(.gr-current)>h3{grid-area:1 / 2;margin:0 0 10px}
+  .garage:has(.gr-current)>.gr-brands{grid-area:2 / 2 / 4 / 3}
+  .garage:has(.gr-current)>p{grid-area:4 / 2;margin:0}
+  .gr-current{gap:9px;padding:10px}
+  .gr-current strong{font-size:16px}
+  .gr-condition{gap:0 6px;font-size:12px}
+  .gr-condition b{font-size:13px}
+  .gr-brand strong{font-size:clamp(14px,2.2vw,20px);letter-spacing:0}
+  .gr-brand{padding-inline:6px;gap:7px}
+  .gr-service button{font-size:14px}
+  .garage .thermal>div{padding:8px 5px}
+  .gr-brands{gap:6px}
+}
+@media (orientation:landscape) and (max-height:530px) {
+  .garage:has(.gr-models){display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 22px}
+  .gr-models{grid-column:1/-1}
+  .garage:has(.gr-models) .gr-account{gap:8px}
+  .gr-account,.gr-nav{margin-bottom:0}
+  .gr-card{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:4px 10px;padding:10px}
+  .gr-model,.gr-engine{grid-column:1/-1}
+  .gr-engine,.gr-metrics{margin:0}
+  .gr-metrics{gap:4px}
+  .gr-metrics b,.gr-metrics em,.gr-price b{font-size:12px}
+  .gr-metrics>div{gap:1px;font-size:11px}
+  .gr-card .gr-stage{margin:auto}
+  .gr-price{font-size:12px}
+  .gr-price,.gr-card button{grid-row:5}
+}

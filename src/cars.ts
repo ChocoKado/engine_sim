@@ -357,7 +357,7 @@ function paintWheel(ctx: Context, x: number, angle: number, model: number) {
   disc(graphite,1)
 }
 
-export function drawCar(ctx: CanvasRenderingContext2D, model: number, wheelAngle: number, squat: number, paintIndex = model): void {
+export function drawCar(ctx: CanvasRenderingContext2D, model: number, wheelAngle: number, squat: number, paintIndex = model, frontAngle = wheelAngle): void {
   if (!bodies[paintIndex]) {
     const canvas = document.createElement('canvas')
     canvas.width = 196
@@ -368,6 +368,7 @@ export function drawCar(ctx: CanvasRenderingContext2D, model: number, wheelAngle
   ctx.save()
   ctx.imageSmoothingEnabled = false
   ctx.drawImage(bodies[paintIndex], 0, Math.max(-1,Math.min(2,Math.round(squat))))
-  for (const x of axles) paintWheel(ctx,x,wheelAngle,model)
+  paintWheel(ctx,axles[0],wheelAngle,model)
+  paintWheel(ctx,axles[1],frontAngle,model)
   ctx.restore()
 }

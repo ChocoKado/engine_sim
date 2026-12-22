@@ -1,3 +1,4 @@
+import {makeRoadArt} from './roadArt'
 import {drawCar} from "./cars"
 import type {Simulation} from "./sim"
 export type Mode="free"|"dyno"|"road"
@@ -153,31 +154,10 @@ export function makeBay(canvas:HTMLCanvasElement) {
   }
   for(let side=0;side<2;side++) for(let n=0;n<28;n++)
     rect('#d88350',side===0?30-n:282+n,140+n,7)
-  const street=document.createElement('canvas')
-  street.width=320;street.height=180
-  pen=street.getContext('2d')!
-  const shades=['#403a79','#58549b','#8066af','#a872ac','#c675a3','#e87f93','#ff9983','#ffb979','#ffcd8d']
-  shades.forEach((c,i)=>rect(c,0,i*12,320,12))
-  disc('#ffca8b',239,61,35);disc('#fff0b4',239,61,31)
-  for(let y=54;y<94;y+=5)rect('#ff8872',200,y,76,Math.ceil((y-50)/13))
-  for(let i=0;i<60;i++)rect('#ffdfcc33',rand(320),rand(80),rand(26)+1)
-  rect('#515485',0,100,320,24);rect('#242539',0,124,320,56)
-  rect('#383953',0,139,320,14);rect('#27273c',0,155,320,25)
-  const town=document.createElement('canvas')
-  town.width=320;town.height=110;pen=town.getContext('2d')!
-  for(let level=0;level<2;level++){
-    const c=level?'#373357':'#775480'
-    for(let x=0;x<320;) {
-      const w=6+rand(18),h=level?8+rand(26):24+rand(42), y=108-h
-      rect(c,x,y,w,h);rect(c,x+2,y-4,w-5,4)
-      if(!rand(3))rect(c,x+3,y-11,1,10)
-      for(let k=y+2;k<106;k+=4)for(let j=x+1;j<x+w-1;j+=3)if(rand(3)===0)rect(rand(2)?'#ffa880':'#d98799',j,k,2)
-      x+=w+1
-    }
-  }
+  const drawRoad=makeRoadArt()
   pen=ctx;ctx.imageSmoothingEnabled=false
   ctx.scale(3,3)
-  let angle=0, rearOffset=0, lastPops=0, flashAt=-Infinity, launchPop=false
+  let angle=0, drivenOffset=0, lastPops=0, flashAt=-Infinity, launchPop=false
   let lastSim:Simulation|undefined, lastMode:Mode|undefined, lastDistance=0, nextPuff=0
   const smoke:{born:number, distance:number, drift:number, radius:number, life:number}[]=[]
   const marks:{start:number, end:number, born:number, strength:number}[]=[]
@@ -193,7 +173,7 @@ export function makeBay(canvas:HTMLCanvasElement) {
     rect(steam?'#d4ced0':'#fffefa',x-r,y-small,r,1)
     ctx.globalAlpha=1
   }
-  function drawSkid(distance:number,now:number,strength:number) {
+  function drawSkid(distance:number,now:number,strength:number,axles:number[]) {
     // Use the same world coordinates as the lane paint. New rubber stays on the
     // asphalt after the tire has recovered, including the end of a braking run.
     const road=Math.round(distance*14)
@@ -210,20 +190,22 @@ export function makeBay(canvas:HTMLCanvasElement) {
         nextPuff=now+88-52*strength
       }
     }
-    while(marks.length && (now-marks[0].born>2700 || road-Math.round(marks[0].end*14)>106)) marks.shift()
+    while(marks.length && (now-marks[0].born>2700 || road-Math.round(marks[0].end*14)>axles[axles.length-1]+87)) marks.shift()
     for(const mark of marks) {
-      const x=99+Math.round(mark.start*14)-road
-      const width=99+Math.round(mark.end*14)-road-x
+      const left=Math.round(mark.start*14)-road
+      const width=Math.round(mark.end*14)-road-left
       ctx.globalAlpha=Math.min(1,(2700-now+mark.born)/1000)*(.5+.45*mark.strength)
-      rect('#080a14',x,142,width,4)
-      rect('#1b192c',x,144,width)
+      for(const axle of axles){
+        rect('#080a14',left+axle,142,width,4)
+        rect('#1b192c',left+axle,144,width)
+      }
       ctx.globalAlpha=1
     }
     for(let i=smoke.length-1;i>=0;i--) {
       const p=smoke[i], age=(now-p.born)/p.life
-      const x=96-(distance-p.distance)*9-p.drift*age
-      if(age>=1 || x<-15){smoke.splice(i,1);continue}
-      puff(x,141-age*(p.drift*.33+6),2+age*p.radius,.64*(1-age))
+      const offset=3+(distance-p.distance)*9+p.drift*age
+      if(age>=1 || offset>axles[axles.length-1]+95){smoke.splice(i,1);continue}
+      for(const axle of axles)puff(axle-offset,141-age*(p.drift*.33+6),2+age*p.radius,.64*(1-age))
     }
   }
   function drawFlame(model:number,y0:number,squat:number,now:number) {
@@ -253,13 +235,14 @@ export function makeBay(canvas:HTMLCanvasElement) {
     ctx.globalAlpha=1
   }
 
+  const contact={RWD:[99],FWD:[218],AWD:[99,218]}
   return (s:Simulation,model:number,mode:Mode,active:boolean,now:number,dt:number,cut:boolean,explode:number)=>{
     const advancing=active && dt>0
     if(lastSim!==s || lastMode!==mode || s.distance<lastDistance || cut) {
       lastSim=s; lastMode=mode
       lastDistance=s.distance
       lastPops=s.pops
-      rearOffset=0; flashAt=-Infinity; nextPuff=0
+      drivenOffset=0; flashAt=-Infinity; nextPuff=0
       marks.length=0; smoke.length=0
     }
     if(advancing && s.pops>lastPops) {
@@ -269,33 +252,32 @@ export function makeBay(canvas:HTMLCanvasElement) {
     lastPops=s.pops
     if(cut){
       ctx.save()
-      ctx.fillStyle='#101524';ctx.fillRect(0,0,320,180)
-      ctx.translate(0,36);ctx.scale(1,.8)
+      ctx.fillStyle='#101524';ctx.fillRect(0,0,480,216)
+      ctx.scale(1.5,1.2)
       drawMotor(ctx,s,model,active,explode,now)
       ctx.restore()
       return
     }
+    ctx.save()
     if(mode==='road'){
-      ctx.drawImage(street,0,0)
-      const scroll=Math.round(s.distance*0.6)%320
-      ctx.drawImage(town,-scroll,0);ctx.drawImage(town,320-scroll,0)
-      step('#22243b',-Math.round(s.distance*3)%80,80,80,0,6,2,40)
-      rect('#22243b',0,105,320,2)
-      rect('#6d6576',0,112,320,9);rect('#d5ab9c',0,112,320,2)
-      rect('#444255',0,117,320,2)
-      step('#30324e',-Math.round(s.distance*8)%24,119,24,0,16,3,5)
-      step('#ffc986',-Math.round(s.distance*8)%24,115,24,0,16,4,2)
-      step('#b4a6a5',-Math.round(s.distance*14)%72,156,72,0,6,37,3)
-      step('#4b4763',-Math.round(s.distance*14)%35,148,35,0,11,11)
+      drawRoad(ctx,s.distance,now)
+      ctx.translate(80,-20)
       rect('#12101e',58,140,202,6)
-      const roll=advancing?s.speed*dt*.75:0
+      const roll=advancing?s.speed/3.6/s.car.radius*dt:0
       const locked=advancing && s.lockup && s.speed>0
       const spin=advancing && !locked?s.slip:0
       angle+=roll
-      rearOffset+=locked?-roll:spin*dt*34
-      drawSkid(s.distance,now,locked?Math.min(1,s.speed/24):spin>.08?spin:0)
+      drivenOffset+=locked?-roll:spin*dt*34
+      drawSkid(s.distance,now,locked?Math.min(1,s.speed/24):spin>.08?spin:0,contact[s.setup.drive])
       lastDistance=s.distance
     } else {
+      rect('#242940',0,0,480,216)
+      // Extend both workshop walls while keeping the rollers aligned to the wheels.
+      ctx.save();ctx.scale(-1,1)
+      ctx.drawImage(wall,0,0,80,180,-80,-10,80,180)
+      ctx.drawImage(wall,240,0,80,180,-480,-10,80,180)
+      ctx.restore()
+      ctx.translate(80,-10)
       ctx.drawImage(wall,0,0)
       if(mode==='dyno' && active) {
         angle+=Math.min(0.45,Math.max(0,s.rpm-850)*0.00008)*dt*60
@@ -303,7 +285,8 @@ export function makeBay(canvas:HTMLCanvasElement) {
       }
     }
     const y0=mode==='road'?79:69
-    const squat=active?s.throttle*0.65+Math.sin(now/72)*0.42:0
+    const shake=(s.temp<65 ? .28:0)+s.knock*.7+(s.fault ? .23:0)
+    const squat=active?s.throttle*.65+Math.sin(now/72)*.36+(.18+shake)*Math.sin(now/21):0
     if(s.fault) {
       // A hot engine can vent after shutdown. Evaluate the plume directly so
       // engine-off redraws with zero dt never enqueue a batch of particles.
@@ -324,15 +307,10 @@ export function makeBay(canvas:HTMLCanvasElement) {
     }
     if(active) drawFlame(model,y0,squat,now)
     ctx.save();ctx.translate(62,y0)
-    drawCar(ctx,model,angle,squat,s.car.paint)
-    if(mode==='road' && rearOffset!==0) {
-      // The car sprite shares a single wheel angle. Redraw only the driven
-      // axle so wheelspin or a locked rear tire doesn't affect the front.
-      ctx.save()
-      ctx.beginPath();ctx.rect(21,32,33,32);ctx.clip()
-      drawCar(ctx,model,angle+rearOffset,squat,s.car.paint)
-      ctx.restore()
-    }
+    const slipAngle=mode==='road'?drivenOffset:0
+    const rear=angle+(s.setup.drive==='FWD'?0:slipAngle)
+    const front=angle+(s.setup.drive==='RWD'?0:slipAngle)
+    drawCar(ctx,model,rear,squat,s.car.paint,front)
     if(mode==='road'&&active&&s.brake>0){
       const y=[26,28,25][model]+Math.round(squat)
       ctx.globalAlpha=.25+.4*s.brake
@@ -342,6 +320,7 @@ export function makeBay(canvas:HTMLCanvasElement) {
       rect('#ff4d42',6,y,10,3)
       rect('#ffead3',6,y,8,1)
     }
+    ctx.restore()
     ctx.restore()
   }
 }

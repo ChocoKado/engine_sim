@@ -1,0 +1,83 @@
+/* Keep all six categories within reach while scrolling on phones. */
+#content:has(#tuneNav){padding-top:0;scroll-padding-top:60px}
+#content #tuneNav{
+  position:sticky;top:0;z-index:2;margin:0;
+  padding:4px 3px;gap:2px;border-radius:0 0 10px 10px;
+  box-shadow:0 4px 0 var(--panel)
+}
+#tuneNav button{min-width:0;min-height:40px;font-size:clamp(12px,3.7vw,14px)}
+#workarea{padding-top:10px}
+#curveSwitch{
+  width:100%;min-height:36px;padding:0;gap:8px;justify-content:space-between;
+  font-size:13px;color:var(--dim)
+}
+#curveSwitch #previewSpec{margin-left:auto;font-size:14px}
+#curveSwitch i{
+  width:8px;height:8px;margin-right:4px;border-right:2px solid;border-bottom:2px solid;
+  transform:rotate(45deg) translateY(-2px)
+}
+#curveSwitch[aria-expanded=true] i{transform:rotate(225deg) translateY(-2px)}
+#bench .gains{margin:1px 0 7px}
+#editor .drive-layout svg{color:var(--dim)}
+#editor .drive-layout [aria-pressed=true] svg{color:var(--hot)}
+#editor .range input{height:38px}
+#editor .tune-feature{
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+  min-height:56px;padding:8px 0;border-block-start:1px solid var(--line);
+  font-size:14px;font-weight:700;cursor:pointer
+}
+#editor .tune-feature:has(input:disabled){color:var(--dim);cursor:default}
+#editor .tune-feature small{display:block;margin:2px 0 0;line-height:1.45}
+#editor .tune-feature input{flex-shrink:0;margin-right:3px}
+#editor .tune-feature input:disabled{cursor:default}
+#actions #apply{flex-direction:column;gap:1px;line-height:1.2}
+#apply #balance{font-size:12px;font-weight:600}
+#actions #apply:disabled{opacity:1;color:#ffbcb3;border-color:#855551;background:#432a2e}
+
+.gear-heading{margin-bottom:8px}
+.gear-heading strong,.gear-heading span{display:block}
+.gear-heading span{color:var(--dim);font:600 13px var(--num)}
+.gear-heading button{min-height:40px;padding-inline:13px;font-size:13px}
+.final-ratio{
+  display:flex;align-items:center;gap:12px;padding:5px 12px;
+  background:#131723;border-radius:8px;font-size:14px;font-weight:650;white-space:nowrap
+}
+#finalDrive{flex:1;min-width:0;height:40px}
+.gear-slider{
+  display:grid;align-items:center;grid-template-columns:auto 1fr auto 10ch;
+  gap:0 8px;padding:9px 2px 0;border-block-end:1px solid var(--line);
+  font-size:14px;font-variant-numeric:tabular-nums
+}
+#editor .gear-slider input{grid-column:1/-1;height:35px}
+#editor .gear-slider input:disabled{cursor:default;opacity:.4}
+.gear-speed,.gear-shift{font:700 14px var(--num);text-align:right;white-space:nowrap}
+.gear-shift{color:var(--dim);font:500 12px var(--num)}
+@media(max-width:360px){
+  #curveSwitch #previewSpec{font-size:12px}
+  .gear-slider{font-size:13px;column-gap:5px;grid-template-columns:auto 1fr auto 9ch}
+  .gear-speed,#editor .gear-slider output{font-size:13px}
+  .gear-shift{font-size:11px}
+  #content:has(#tuneNav){padding-inline:11px}
+}
+@media(min-width:720px){
+  dialog:has(#tuneNav){width:min(900px,96vw)}
+  #workarea:has(#bench:not([hidden])){
+    display:grid;align-items:start;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:20px
+  }
+  #editor .induction{margin-top:4px}
+  #editor>h3:first-child{margin-top:4px}
+  .gear-sliders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:26px}
+}
+@media(min-width:720px) and (min-height:550px){
+  #bench{position:sticky;top:56px}
+}
+@media(orientation:landscape) and (max-height:530px){
+  dialog:has(#tuneNav){max-height:98dvh}
+  dialog:has(#tuneNav) .title{padding-block:0}
+  dialog:has(#tuneNav) #actions{padding-block:5px}
+  #tuneNav button{min-height:34px}
+  #curveSwitch{min-height:28px}
+  #workarea{padding-top:6px}
+  #editor .induction canvas{width:40px}
+  #editor .induction button{padding-block:3px}
+}

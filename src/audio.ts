@@ -15,8 +15,20 @@ export type MotorState = {
   lockup?: boolean
   pops?: number
   launch?: boolean
+  model?: number
+  detail?: boolean
+  temp?: number
+  knock?: number
+  wear?: number
+  twoStep?: boolean
+  antiLag?: boolean
+  bov?: 'open' | 'recirc' | 'flutter'
+  boostTarget?: number
+  limiting?: boolean
+  gear?: number
+  size?: number
 }
-type Message = MotorState | {running: false} | {samples: Float32Array}
+type Message = MotorState | {running: false; stalled?: boolean} | {samples: Float32Array}
 type Send = (message: Message) => void
 
 // This bank is packed by sample offset. Avoid decodeAudioData, which would
@@ -187,9 +199,9 @@ export class MotorAudio {
     if (this.active) this.send?.(state)
   }
 
-  stop() {
+  stop(stalled = false) {
     this.active = false
     this.latest = undefined
-    this.send?.({running:false})
+    this.send?.({running:false,stalled})
   }
 }

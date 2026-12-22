@@ -1,6 +1,19 @@
 export type Induction = 'na' | 'turbo' | 'twin' | 'sequential' | 'roots' | 'screw'
   | 'centrifugal' | 'compound' | 'twincharge'
+export type Drive = 'FWD'|'RWD'|'AWD'
+export type Gearbox = 'paddle'|'automatic'|'manual'
+export type BlowOff = 'open'|'recirc'|'flutter'
+export const hasTurbo=(induction:Induction)=>['turbo','twin','sequential','compound','twincharge'].includes(induction)
+export const driveCost={FWD:1800,RWD:0,AWD:3500} as const
+// Preserve the exact stock ratios. Round the travel limits inward to 0.01
+// so a range control can never overlap the neighbouring gear.
+export function ratioBounds(ratios:number[],index:number):[number,number]{
+  const low=index===ratios.length-1 ? .45 : Math.ceil(ratios[index+1]*100-1e-8)/100+.05
+  const high=index===0?5.5:Math.floor(ratios[index-1]*100+1e-8)/100-.05
+  return [Number(low.toFixed(2)),Number(high.toFixed(2))]
+}
 export type Setup = {
+  drive:Drive; ratios?:number[]; finalDrive?:number; bov:BlowOff; twoStep:boolean; antiLag:boolean
   bore: number; stroke: number; compression: number; boost: number
   exhaust: number; cam: number; fuel: number; timing: number; size: number
   induction: Induction; damage: boolean
@@ -25,7 +38,9 @@ export type Car = {
   order: number[]; ve: [number, number][]; inertia: number
 }
 
-const standard = {pipe: 0 as const, ecu: 0 as const, flywheel: 0 as const, clutch: 0 as const, launchRpm: 3800, boost: 0.8, exhaust: 0.4, cam: 0.5, fuel: 1, timing: 0, size: 0.5, damage: true}
+const standard = {
+  drive:'RWD' as const, bov:'open' as const, twoStep:true, antiLag:false,
+  pipe: 0 as const, ecu: 0 as const, flywheel: 0 as const, clutch: 0 as const, launchRpm: 3800, boost: 0.8, exhaust: 0.4, cam: 0.5, fuel: 1, timing: 0, size: 0.5, damage: true}
 // Vehicle reference dimensions and manual-gearbox ratios. Each breathing map
 // consists of [rpm, effective volumetric efficiency] calibration points.
 export const brands: {name:string;color:string;models:Car[]}[] = [
@@ -112,7 +127,7 @@ export const mods = {
 
 export const modKeys=['pipe','ecu','flywheel','clutch'] as const
 export type ModKey=typeof modKeys[number]
-type Metric=Exclude<keyof Setup,'induction'|'damage'|ModKey>
+type Metric='boost'|'size'|'bore'|'stroke'|'compression'|'cam'|'launchRpm'|'exhaust'|'fuel'|'timing'
 export const controls:[Metric,string,number,number,number,string][][]=[
   [['boost','目標增壓',.2,2,.05,' bar'],['size','增壓器尺寸',0,1,.05,'%']],
   [['exhaust','排氣通暢度',0,1,.05,'%']],

@@ -8,11 +8,13 @@ export class Pedal {
   private amount = 0
   private shown = -1
   private disabled = false
+  private cancelAmount:number
   private pad: HTMLElement
   private engage: () => boolean
   fixed = false
 
-  constructor(pad: HTMLElement, engage: () => boolean) {
+  constructor(pad: HTMLElement, engage: () => boolean, cancelAmount=0) {
+    this.cancelAmount = cancelAmount
     this.pad = pad
     this.engage = engage
     this.rail = pad.querySelector('.rail')!
@@ -35,7 +37,8 @@ export class Pedal {
     pad.onpointerup = pad.onlostpointercapture = pad.onpointercancel = e => {
       if (e.pointerId !== this.pointer) return
       this.pointer = undefined
-      if (!this.fixed || e.type !== 'pointerup') this.amount = 0
+      if (e.type !== 'pointerup') this.amount = this.cancelAmount
+      else if (!this.fixed) this.amount = 0
       this.display()
     }
     pad.oncontextmenu = e => e.preventDefault()
@@ -59,6 +62,9 @@ export class Pedal {
   key(code: string, down: boolean) {
     if (down) {
       if (this.disabled || !this.engage()) return
+      // A clutch starts fully disengaged. A deliberate key press takes over
+      // the pedal, so releasing C can engage it after a restart.
+      if (this.cancelAmount && this.pointer===undefined) this.amount=0
       this.keys.add(code)
     } else this.keys.delete(code)
     this.display()
@@ -71,12 +77,12 @@ export class Pedal {
     if (!enabled) this.clear()
   }
 
-  clear() {
+  clear(amount=0) {
     const id = this.pointer
     this.pointer = undefined
     if (id !== undefined && this.pad.hasPointerCapture(id)) this.pad.releasePointerCapture(id)
     this.keys.clear()
-    this.amount = 0
+    this.amount = amount
     this.display()
   }
 

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Pedal} from '../src/pedals.ts'
 
-function pad(engage = () => true) {
+function pad(engage = () => true, cancelAmount = 0) {
   const held = new Set(), attrs = {}, number = {}
   const rail = {getBoundingClientRect: () => ({bottom: 230, height: 200})}
   const element = {
@@ -13,7 +13,7 @@ function pad(engage = () => true) {
     setAttribute: (key, value) => { attrs[key] = value },
     style: {setProperty: (key, value) => { attrs[key] = value }}
   }
-  const pedal = new Pedal(element, engage)
+  const pedal = new Pedal(element, engage, cancelAmount)
   const pointer = (type, pointerId, clientY = 230, clientX = 30) => {
     element['on'+type]({type, pointerId, clientX, clientY, button: 0, isPrimary: pointerId === 1, preventDefault(){}})
     if (!['pointerdown','pointermove'].includes(type)) held.delete(pointerId)
@@ -108,4 +108,35 @@ test('Only vertical travel changes opening, with full throttle at the top', () =
   assert.equal(pedal.value, .5)
   pointer('pointermove', 1, 30, 15)
   assert.equal(pedal.value, 1)
+})
+
+test('The analog clutch supports a bite point, intentional release and safe pointer cancellation',()=>{
+  const {pedal,pointer,attrs}=pad(()=>true,100)
+  pedal.clear(100)
+  assert.equal(pedal.value,1)
+  pointer('pointerdown',2,130)
+  assert.equal(pedal.value,.5)
+  pointer('pointermove',2,156)
+  assert.equal(attrs['aria-valuetext'],'37%')
+  pointer('pointercancel',2)
+  assert.equal(pedal.value,1)
+  pedal.key('KeyC',true)
+  assert.equal(pedal.value,1)
+  pedal.key('KeyC',false)
+  assert.equal(pedal.value,0)
+  pointer('pointerdown',2,80)
+  pointer('pointerup',2)
+  assert.equal(pedal.value,0)
+})
+
+test('Three captured pointers can independently operate gas, brake and clutch',()=>{
+  const gas=pad(),brake=pad(),clutch=pad(()=>true,100)
+  gas.pointer('pointerdown',1,30)
+  brake.pointer('pointerdown',2,130)
+  clutch.pointer('pointerdown',3,48)
+  clutch.pointer('pointermove',1,60)
+  gas.pointer('pointerup',2)
+  assert.deepEqual([gas.pedal.value,brake.pedal.value,clutch.pedal.value],[1,.5,.91])
+  clutch.pointer('lostpointercapture',3)
+  assert.deepEqual([gas.pedal.value,brake.pedal.value,clutch.pedal.value],[1,.5,1])
 })

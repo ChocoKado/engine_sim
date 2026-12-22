@@ -1,5 +1,5 @@
 import {cars,Simulation,type Mode,type Induction,type Setup} from './sim.ts'
-import {parts,inductionPrice,mods,modKeys} from './data.ts'
+import {parts,inductionPrice,mods,modKeys,driveCost,type Drive} from './data.ts'
 
 export const family=cars.map(c=>c.family)
 export const series=cars.map(c=>c.series)
@@ -9,7 +9,9 @@ export const litres=(setup:Setup,i:number)=> (Math.PI*setup.bore**2*setup.stroke
 export type Pull={hp:number,nm:number,rpm:number,points:number[][],name:string}
 export type Sprint={t100:number,t200:number,t400:number,name:string}
 const entry=(i:number,career:boolean)=>({
-  owned:!career||!i,setup:{...cars[i].stock},wear:0,temp:85,
+  owned:!career||!i,setup:{...cars[i].stock},wear:0,temp:25,
+  tireTemp:25,tireWear:0,clutchTemp:25,clutchWear:0,
+  drives:new Set<Drive>([cars[i].stock.drive]),
   installed:new Set(modKeys.map(k=>k+'-0')),
   pulls:[] as Pull[],runs:[] as Sprint[],parts:new Set<Induction>([cars[i].stock.induction,'na'])
 })
@@ -23,15 +25,44 @@ export function newMotor(){
   const car=current()
   const s=new Simulation(profile.model,car.setup)
   s.wear=car.wear; s.temp=car.temp
+  s.tireTemp=car.tireTemp; s.tireWear=car.tireWear
+  s.clutchTemp=car.clutchTemp; s.clutchWear=car.clutchWear
   return s
+}
+export function saveCondition(s:Simulation){
+  const car=profile.garage[s.car.id]
+  car.wear=s.wear; car.temp=s.temp
+  car.tireTemp=s.tireTemp; car.tireWear=s.tireWear
+  car.clutchTemp=s.clutchTemp; car.clutchWear=s.clutchWear
+}
+export function serviceCost(){
+  const c=current()
+  // Use the same whole percentages as the three garage gauges.
+  const lowestHealth=Math.round(100*(1-Math.max(c.wear,c.tireWear,c.clutchWear)))
+  return profile.career && lowestHealth<100 ? Math.min(500,profile.cash) : 0
+}
+export function serviceCar(){
+  profile.cash-=serviceCost()
+  const c=current()
+  Object.assign(c,{wear:0,temp:Math.min(c.temp,85),tireTemp:25,tireWear:0,clutchTemp:25,clutchWear:0})
+}
+function sameGearing(a:Setup,b:Setup){
+  const car=cars[profile.model]
+  return (a.finalDrive??car.final)===(b.finalDrive??car.final) &&
+    (a.ratios??car.gears).every((ratio,i)=>ratio===(b.ratios??car.gears)[i])
 }
 export function quote(s:Setup){
   const allowed=cars[profile.model].allowed
   if(!allowed.induction.includes(s.induction)||modKeys.some(k=>!allowed[k].includes(s[k])))return Infinity
+  const ratios=s.ratios??cars[profile.model].gears, final=s.finalDrive??cars[profile.model].final
+  if(!Object.hasOwn(driveCost,s.drive)||!['open','flutter','recirc'].includes(s.bov)||
+    !Number.isFinite(final)||final<2||final>6||ratios.length!==cars[profile.model].gears.length||
+    ratios.some((v,i)=>!Number.isFinite(v)||v<.45||v>5.5||(i>0&&ratios[i-1]-v<.05-1e-8)))return Infinity
   if(!profile.career)return 0
   let upgrade=!current().parts.has(s.induction)?inductionPrice[s.induction]:0
   for(const key of modKeys)if(!current().installed.has(key+'-'+s[key]))upgrade+=mods[key][s[key]]!.price
-  let tune=0
+  if(!current().drives.has(s.drive))upgrade+=driveCost[s.drive]
+  let tune=sameGearing(s,current().setup)||sameGearing(s,cars[profile.model].stock)?0:300
   for(const key of ['bore','stroke','compression','size','exhaust','cam','fuel','timing','boost'] as const)
     if(s[key]!==current().setup[key]&&s[key]!==cars[profile.model].stock[key])tune+=['bore','stroke','compression'].includes(key)?700:180
   return upgrade+tune
@@ -40,9 +71,10 @@ export function install(s:Setup){
   const total=quote(s)
   if(total>profile.cash)return false
   profile.cash-=total
+  current().drives.add(s.drive)
   current().parts.add(s.induction)
   for(const key of modKeys)current().installed.add(key+'-'+s[key])
-  current().setup={...s}
+  current().setup=s.ratios?{...s,ratios:[...s.ratios]}:{...s}
   return true
 }
 export function reward(mode:Mode) {
@@ -50,6 +82,17 @@ export function reward(mode:Mode) {
   const payout=mode==='road'?3200:1200
   profile.cash+=payout
   return '　+'+money(payout)
+}
+// Only a reached timing gate earns a place in the on-page history.
+export function recordSprint(s:Pick<Simulation,'t100'|'t200'|'t400'>,drive:Drive,run?:Sprint) {
+  if(!s.t100&&!s.t400)return
+  if(!run){
+    run={t100:0,t200:0,t400:0,name:tuneName()+' · '+drive}
+    const log=current().runs
+    log.unshift(run)
+    if(log.length>12)log.pop()
+  }
+  return Object.assign(run,{t100:s.t100,t200:s.t200,t400:s.t400})
 }
 export function chart(canvas:HTMLCanvasElement,cur:Pull,previous?:Pull){
   const c=canvas.getContext('2d')!

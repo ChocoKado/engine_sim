@@ -9,40 +9,44 @@
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
-<main>
+<main class="at-home">
   <header>
-    <h1><img src="/rev.svg" alt="" width="32" height="24">REV<span>ROOM</span><small>引擎工房</small></h1>
-    <button id="profile"><i data-lucide="gamepad-2"></i><span>自由沙盒</span><i data-lucide="chevron-down"></i></button>
+    <h1 class="home-only"><img src="/rev.svg" alt="" width="32" height="24">REV<span>ROOM</span></h1>
+    <button id="home" class="track-only" aria-label="回車庫"><i data-lucide="house"></i><span>車庫</span></button>
+    <button id="gearMode" class="track-only" title="變速模式"><span>M 撥片</span><i data-lucide="chevron-down"></i></button>
+    <span id="scene" class="track-only" hidden></span>
+    <button id="runData" class="track-only" title="切換計時、輪胎與離合器數據"><span></span><i data-lucide="activity"></i></button>
+    <div class="spacer"></div>
+    <button id="profile" class="home-only"><i data-lucide="gamepad-2"></i><span>自由沙盒</span><i data-lucide="chevron-down"></i></button>
+    <button id="records" class="home-only" aria-label="紀錄"><i data-lucide="trophy"></i><span>紀錄</span></button>
+    <button id="auto" class="track-only"></button>
+    <button id="expand" class="track-only" hidden>分解</button>
+    <button id="cut" class="track-only" aria-pressed="false"><i data-lucide="layers"></i><span>剖面</span></button>
     <button id="mute" aria-label="靜音"><i data-lucide="volume-2"></i></button>
     <button id="options" aria-label="設定"><i data-lucide="settings-2"></i></button>
+    <button id="screen" aria-label="全螢幕" hidden><i data-lucide="maximize"></i></button>
   </header>
-  <div class="console">
-    <section class="left">
-      <div class="vehicle">
-        <button id="prev" aria-label="上一台車"><i data-lucide="chevron-left"></i></button>
-        <button id="choose"><b id="vehicle"></b><small id="spec"></small></button>
-        <button id="next" aria-label="下一台車"><i data-lucide="chevron-right"></i></button>
-      </div>
-      <div class="world">
-        <canvas id="game" width="960" height="540" role="img" aria-label="像素引擎工房"></canvas>
-        <button id="service" hidden>進廠修復</button>
-        <span id="scene">DYNO 01</span>
-        <button id="expand" hidden>分解</button>
-        <div id="runData" hidden></div>
-      </div>
-      <nav>
-        <button id="garage"><i data-lucide="warehouse"></i>車庫</button>
-        <button id="tune"><i data-lucide="wrench"></i>改裝</button>
-        <button id="cut" aria-pressed="false"><i data-lucide="layers"></i><span>剖面</span></button>
-        <button id="records"><i data-lucide="chart-no-axes-combined"></i>紀錄</button>
-      </nav>
-    </section>
-    <section class="right">
-      <div class="switch" id="modes">
-        <button data-mode="free">空檔</button>
-        <button data-mode="dyno">馬力機</button>
-        <button data-mode="road" aria-pressed="true">道路測試</button>
-      </div>
+  <section id="hub" class="home-only" aria-label="車庫">
+    <canvas id="bay" width="1440" height="648" role="img" aria-label="像素改裝車庫"></canvas>
+    <button id="choose" aria-label="目前車輛與車商"><b id="vehicle"></b><small id="spec"></small></button>
+    <button id="prev" aria-label="上一台車"><i data-lucide="chevron-left"></i></button>
+    <button id="next" aria-label="下一台車"><i data-lucide="chevron-right"></i></button>
+    <div id="position" aria-hidden="true"></div>
+    <nav aria-label="車庫功能">
+      <button id="garage"><i data-lucide="warehouse"></i><span>選車</span></button>
+      <button id="tune"><i data-lucide="wrench"></i><span>改裝</span></button>
+      <button data-mode="free"><i data-lucide="power"></i><span>空檔試音</span></button>
+      <button data-mode="dyno"><i data-lucide="chart-no-axes-combined"></i><span>馬力機</span></button>
+      <button data-mode="road"><i data-lucide="flag"></i><span>道路試駕</span><i data-lucide="chevron-right"></i></button>
+    </nav>
+    <small class="build">v0.5 BETA</small>
+  </section>
+  <section id="track" class="track-only" aria-label="駕駛">
+    <div class="world">
+      <canvas id="game" width="1440" height="648" role="img" aria-label="像素引擎工房"></canvas>
+      <button id="service" hidden>進廠修復</button>
+    </div>
+    <section class="instruments">
       <section class="gauge">
         <div class="read"><div><b id="rpm">0</b><small>RPM</small></div>
           <div class="dash">
@@ -65,30 +69,30 @@
         <div><small>增壓</small><strong id="boost">0.00</strong><em>bar</em><span id="boostMeter" aria-hidden="true"><i id="boostFill"></i></span></div>
         <div><small>水溫</small><strong id="heat">85</strong><em>°C</em></div>
       </div>
-      <div class="drive">
-        <div class="drive-tools">
-          <div id="shifter" role="group" aria-label="序列快排">
-            <button id="down" aria-label="降檔" aria-keyshortcuts="Q" title="降檔 Q"><b>−</b>降檔</button>
-            <button id="up" aria-label="升檔" aria-keyshortcuts="E" title="升檔 E"><b>＋</b>升檔</button>
-          </div>
-          <button id="power" title="點火或熄火" aria-label="點火"><i data-lucide="power"></i></button>
-          <button id="hold" aria-label="固定踏板開度" aria-pressed="false" title="固定開度，關閉時兩側歸零"><i data-lucide="pin"></i><span>固定</span></button>
-          <button id="auto"><i data-lucide="play"></i><span>自動加速</span></button>
-        </div>
-        <div class="pedals">
+      <div id="help" role="status"></div>
+    </section>
+    <div class="drive">
+      <div id="shifter" role="group" aria-label="換檔撥片">
+        <button id="down" aria-label="降檔" aria-keyshortcuts="Q" title="降檔 Q"><b>−</b><span>降檔</span></button>
+        <button id="up" aria-label="升檔" aria-keyshortcuts="E" title="升檔 E"><b>＋</b><span>升檔</span></button>
+      </div>
+      <div class="drive-tools">
+        <button id="power" title="點火或熄火" aria-label="點火"><i data-lucide="power"></i></button>
+        <button id="hold" aria-label="固定踏板開度" aria-pressed="false" title="固定開度，關閉時兩側歸零"><i data-lucide="pin"></i><span>固定</span></button>
+      </div>
+      <div class="pedals">
           <div id="brake" class="pad" role="slider" aria-orientation="vertical" tabindex="0" aria-label="煞車開度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <div><strong>煞車</strong><b>0%</b></div><div class="rail"><i></i></div>
           </div>
-          <button id="clutch" aria-label="離合器" aria-keyshortcuts="C" aria-pressed="false"><strong>離合器</strong><span id="bite">按住分離</span></button>
+          <div id="clutch" class="pad" role="slider" aria-label="離合器開度" aria-keyshortcuts="C" tabindex="0" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" hidden>
+            <div><strong>離合器</strong><b>100%</b></div><div class="rail"><i></i></div>
+          </div>
           <div id="pedal" class="pad" role="slider" aria-orientation="vertical" tabindex="0" aria-label="油門開度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <div><strong>油門</strong><b>0%</b></div><div class="rail"><i></i></div>
           </div>
-        </div>
       </div>
-      <div id="help" role="status"></div>
-    </section>
-  </div>
-  <div class="foot"><span>REV ROOM &nbsp; / &nbsp; v0.3</span><span>模擬數據僅供遊戲使用</span></div>
+    </div>
+  </section>
 </main>
 <dialog id="sheet">
   <div class="title"><h2></h2><button id="close" aria-label="關閉"><i data-lucide="x"></i></button></div>
