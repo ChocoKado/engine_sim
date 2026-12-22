@@ -2,7 +2,7 @@ import {createIcons,Gamepad2,ChevronDown,ChevronLeft,ChevronRight,Volume2,Volume
 import {cars,type Mode} from './sim'
 import {MotorAudio,type Track} from './audio'
 import {makeBay} from './scene'
-import {drawCar} from './cars'
+import {showGarage} from './garage'
 import {showWorkshop} from './workshop'
 import {Pedal} from './pedals'
 import {profile,setProfile,profiles,current,series,family,price,money,tuneName,newMotor,reward,chart,type Pull,type Sprint} from './game'
@@ -25,6 +25,7 @@ for(const event of ['dblclick','selectstart','contextmenu']){
     if(e.target instanceof Element && e.target.closest('button, .pad, #game'))e.preventDefault()
   },{capture:true})
 }
+const lights=Array.from({length:9},()=>$('#lights').appendChild(document.createElement('i')))
 const cells=Array.from({length:36},()=>$('#bar').appendChild(document.createElement('i')))
 let s=newMotor(),mode:Mode='road',active=false,auto=false,autoTime=0
 let volume=.42,muted=false,cut=false,exploded=false,split=0,last=0
@@ -108,7 +109,7 @@ function reset(){
   refresh()
 }
 function ignite(){
-  if(s.wear>=1){openGarage();return false}
+  if(s.wear>=1){feedback('引擎損壞，請按「進廠修復」');return false}
   if(!active){
     if(s.elapsed>0||s.rpm>s.car.idle+200||s.gear!==1)reset()
     active=true;error=''
@@ -220,7 +221,7 @@ function advance(dt:number){
   s.step(dt,p,mode,b,!auto,disengaged()?1:0)
   if(!locked&&s.lockup)feedback(s.wear>current().wear?'強制退檔超轉，驅動輪鎖死，引擎受損':'轉速差過大，驅動輪短暫鎖死')
   current().wear=s.wear;current().temp=s.temp
-  if(!s.running){halt();message='引擎損壞，請進入車庫維修';return}
+  if(!s.running){halt();message='引擎損壞，請按「進廠修復」';return}
   if(pull){
     if(p<.96||b>0){pull=null;return}
     const pts=pull.points
@@ -261,6 +262,10 @@ function paint(){
   const max=Math.ceil((s.redline+350)/1000)*1000
   cells.forEach((c,i)=>c.classList.toggle('lit',i<Math.round(rpm/max*cells.length)))
   txt('#rpm',rpm)
+  lights.forEach((light,i)=>light.classList.toggle('lit',rpm>=s.redline*(.7+i*.032)))
+  $('#lights').classList.toggle('flash',rpm>=s.redline*.97)
+  $('#fault').hidden=$('#service').hidden=!s.fault
+  if(s.fault)txt('#service','進廠修復'+(serviceCost()?' '+money(serviceCost()):''))
   txt('#status',s.wear>=1?'損壞':!active?'待機':s.lockup?'鎖死':s.temp>112?'過熱':s.launch?'彈射待命':disengaged()?'已分離':s.shifting?'換檔':s.brake>0?'煞車':s.limiting?'斷油':s.slip>.12?'打滑':s.clutchSlip>.12?'離合打滑':s.throttle>0?'加速':rpm>s.car.idle+100?'收油':'怠速')
   txt('#hp',mode==='road'?active?Math.round(s.speed):0:active?Math.round(s.hp):0)
   txt('#nm',mode==='road'?active?s.gear:1:active?Math.round(s.torque):0)
@@ -328,6 +333,7 @@ function choose(i:number){
     if(profile.cash<price[i])return
     profile.cash-=price[i];profile.garage[i].owned=true
   }
+  if(active)halt()
   profile.model=i;cut=exploded=false
   close();reset()
 }
@@ -337,24 +343,19 @@ function cycle(d:number){
 }
 btn('#prev',()=>cycle(-1));btn('#next',()=>cycle(1))
 btn('#choose',openGarage);btn('#garage',openGarage)
+function serviceCost(){
+  return profile.career&&current().wear>0?Math.min(500,profile.cash):0
+}
+function repair(){
+  profile.cash-=serviceCost()
+  current().wear=0;current().temp=85
+  if(sheet.open)sheet.close()
+  reset()
+  message='維修完成，耐久已恢復到 100%'
+}
+btn('#service',repair)
 function openGarage(){
-  const cost=profile.career&&s.wear>0?Math.min(500,profile.cash):0
-  modal('車庫與車商',`
-  ${profile.career?'<div class="between">生涯資金 <span class="num">'+money(profile.cash)+'</span></div>':''}
-  ${cars.map((c,i)=>{
-    const own=profile.garage[i].owned
-    return `<button class="row car" aria-pressed="${i===profile.model}" ${!own&&price[i]>profile.cash?'disabled':''}><canvas width="196" height="64"></canvas><span>${c.name} ${series[i]}<small>${c.code} · ${family[i]} · ${c.redline} rpm</small>${own?(i===profile.model?'使用中':'切換車輛'):'購買 '+money(price[i])}</span></button>`
-  }).join('')}
-  <h3>${s.car.name} · 維修</h3>
-  <p>耐久 ${Math.round(100-s.wear*100)}%　水溫 ${Math.round(s.temp)} °C</p>
-  <p>${profile.career?'完成馬力測試獲得 $1,200，跑完加速測試可獲得 $3,200。':'沙盒已解鎖所有車輛與零件。'}</p>`,
-  `<button id="repair">維修與冷卻${cost?' '+money(cost):''}</button><button id="goTune" class="primary">改裝零件</button>`)
-  all('.car').forEach((b,i)=>{
-    drawCar(b.querySelector('canvas')!.getContext('2d')!,cars[i].sprite,0,0,cars[i].paint)
-    b.onclick=()=>choose(i)
-  })
-  btn('#repair',()=>{profile.cash-=cost;current().wear=0;current().temp=85;close();reset();message='已完成維修與冷卻'})
-  btn('#goTune',tune)
+  showGarage(modal,choose,repair,tune,serviceCost())
 }
 btn('#profile',()=>{
   modal('遊戲模式',`<button class="row" id="sand" aria-pressed="${!profile.career}"><i data-lucide="gamepad-2"></i><span>自由沙盒<small>所有車輛、改裝零件與調校免費。</small></span></button>
@@ -369,9 +370,9 @@ btn('#options',()=>{
   <h3>分軌混音</h3>
   ${(Object.keys(levels) as Track[]).map(t=>`<label class="range"><span class="between">${trackLabel[t]}<output>${levels[t]}%</output></span><input type="range" data-track="${t}" min="0" max="100" value="${levels[t]}"></label>`).join('')}
   <label class="between check">引擎損壞<input id="damage" type="checkbox" ${s.setup.damage?'checked':''}></label>
-  <p>高增壓、爆震與過熱會降低耐久。關閉後停止增加磨損，已損壞的引擎可在車庫維修。</p>
+  <p>退檔超轉、高增壓、爆震與過熱會降低耐久。關閉後停止增加磨損，已損壞的引擎可在車庫維修。</p>
   <h3>雙踏板</h3><p>按住左側煞車或右側油門，向上滑增加開度，向下滑減少。兩側可同時操作。開啟「固定」可在放手後保留開度，再按一次可將兩側歸零。</p>
-  <h3>道路快排</h3><p>從 1 檔起步，按 ＋ 升檔或 − 降檔，無需鬆油門。接近紅線時升檔鍵會亮起。降檔自動補油，若會超轉則維持原檔位。停車並收油會回到 1 檔。</p>
+  <h3>道路快排</h3><p>從 1 檔起步，按 ＋ 升檔或 − 降檔，無需鬆油門。轉速升高時換檔燈由綠轉黃，接近紅線時紅燈閃爍。降檔自動補油，若會超轉則維持原檔位。停車並收油會回到 1 檔。</p>
   <h3>手動補油</h3><p>按住離合器，按 − 退檔，依照接合目標補油，再放開離合器。轉速差過大可能鎖死驅動輪。手動退檔可超越快排保護，接合時高過紅線 10% 會傷車。</p>
   <h3>彈射與回火</h3><p>先安裝競技電腦，在道路測試靜止一檔時按住離合器，油門滑到頂，轉速穩定後放開離合器。搭配運動或直通排氣管，高轉收油或退檔補油後會有回火聲與尾焰。</p>
   <p>按「自動」從靜止開始自動測試，操作踏板或快排即可接手。切換場景或開啟選單會停止測試。</p>

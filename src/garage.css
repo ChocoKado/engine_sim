@@ -1,0 +1,130 @@
+/* Brand selector and two-up stock comparison share the existing sheet. */
+@media (min-width:701px) {
+  dialog:has(.garage){width:min(638px,95vw)}
+}
+.garage {
+  --marque:var(--hot);
+  --track:#141927;
+  --plate:#272e40;
+  --seam:#444d65;
+  container-type:inline-size;
+}
+.garage .gr-account,.garage .gr-caption,.garage .gr-nav,.garage .gr-model,.garage .gr-price {
+  display:flex;align-items:center;justify-content:space-between;gap:6px
+}
+.gr-account,.gr-condition,.gr-engine,.gr-caption,.gr-nav,.gr-price {
+  font-size:13px;color:var(--dim)
+}
+.gr-account b,.gr-condition b,.gr-price b {
+  font:700 15px var(--num);color:var(--cold);white-space:nowrap
+}
+.gr-account span:last-child b,.gr-condition b {color:#fff3db}
+.gr-account {margin-bottom:12px}
+
+/* Track stripes sit behind the sprite, with a dark contact shadow on the floor. */
+.gr-stage {display:grid;place-items:center;position:relative;width:100%;padding:10px 4px 7px}
+.gr-stage::before,.gr-stage::after {
+  content:'';position:absolute;bottom:8px;width:100%;height:22%;
+  background:repeating-linear-gradient(0deg,#57627a55 0 1px,transparent 1px 5px)
+}
+.gr-stage::after {background:#090d1b;bottom:6px;height:5px;width:86%}
+.gr-stage canvas {position:relative;z-index:1;width:min(100%,230px);height:auto}
+.gr-current {
+  display:grid;grid-template-columns:39% minmax(0,1fr);align-items:center;gap:16px;
+  background:var(--track);border:1px solid var(--line);border-radius:10px;padding:14px
+}
+.gr-driver {font-size:12px;font-weight:700;color:var(--cold)}
+.gr-current strong {display:block;font:bold 19px Arial,sans-serif;margin:3px 0 7px}
+.gr-current strong span,.gr-model span {font:700 14px var(--num);color:var(--dim);white-space:nowrap}
+.gr-condition {display:flex;gap:4px 14px;flex-wrap:wrap}
+.gr-condition b.gr-alert {color:#ff9384}
+.gr-service {display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:9px}
+.gr-service button {padding:4px 6px}
+.gr-service .lucide {width:17px}
+
+.gr-brands {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.gr-brand,.gr-card {
+  background:var(--plate);border:1px solid var(--seam);border-radius:9px;
+  box-shadow:inset 0 -3px #171c2c,inset 0 1px #ffffff13
+}
+.gr-brand {
+  min-width:0;overflow:hidden;position:relative;align-items:stretch;flex-direction:column;gap:5px;
+  padding:14px 10px 10px;transition:border-color .12s
+}
+.gr-brand::before {
+  content:'';position:absolute;top:0;left:-5px;width:32%;height:4px;transform:skewX(-32deg);
+  background:var(--marque);box-shadow:5px 0 var(--plate),10px 0 var(--marque),15px 0 var(--plate),20px 0 var(--marque)
+}
+.gr-brand strong {
+  font:900 italic 20px/1 Arial,sans-serif;text-transform:uppercase;letter-spacing:.7px;
+  text-shadow:0 2px #111524;color:#fff
+}
+.gr-brand .gr-stage {padding-inline:1px}
+.gr-brand .gr-caption {font-weight:500}
+.gr-caption .lucide {height:16px;width:16px;color:var(--marque);stroke-width:3}
+.gr-brand:active:not(:disabled){box-shadow:inset 0 2px #111421;border-color:var(--marque)}
+#content .garage p {margin:13px 0 0}
+@media (hover:hover) {
+  .garage button.gr-brand:hover {border-color:var(--marque)}
+  .garage button.primary:hover {background:#ff966c}
+}
+
+.gr-nav {margin:0 0 10px}
+#gr-back {gap:4px;margin-left:-8px;padding:0 8px;font-size:15px;color:#f7f7fc}
+.gr-models {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.gr-card {min-width:0;display:flex;flex-direction:column;padding:15px}
+.gr-card.gr-selected {border-color:var(--marque)}
+.gr-model {flex-wrap:wrap}
+.gr-model strong {font:700 19px/1.15 Arial,sans-serif}
+.gr-model span {color:#ffe8c7}
+.gr-engine {font-family:var(--num);margin:4px 0 9px}
+.gr-card .gr-stage {background:var(--track);border-radius:5px;padding:10px 7px 7px;margin-top:auto}
+.gr-metrics {display:grid;gap:10px;margin:16px 0}
+.gr-metrics>div {display:grid;grid-template-columns:auto 1fr;gap:5px;align-items:center;font-size:13px;color:var(--dim)}
+.gr-metrics b {text-align:right;font:700 16px var(--num);color:#fff;white-space:nowrap}
+.gr-metrics em {font:500 13px var(--num);color:var(--dim)}
+.gr-meter {position:relative;height:6px;grid-column:1/-1;background:#414a63}
+.gr-meter i {display:block;height:100%}
+.gr-meter::after {
+  content:'';position:absolute;inset:0;
+  background:repeating-linear-gradient(90deg,transparent 0 calc(5% - 1px),var(--plate) calc(5% - 1px) 5%)
+}
+.gr-price {border-top:1px solid var(--seam);padding:9px 0;font-weight:600}
+.gr-card button:disabled {opacity:1;background:#171d2b;color:#c1c9db}
+.gr-selected button:disabled {color:var(--cold)}
+@container (max-width:455px) {
+  .gr-current {padding:9px;gap:8px;grid-template-columns:34% minmax(0,1fr)}
+  .gr-current strong {font-size:16px}
+  .gr-condition {gap:4px 8px;font-size:12px}
+  .gr-condition b,.gr-current strong span {font-size:13px}
+  .gr-service button {font-size:14px;gap:5px}
+  .gr-brands,.gr-models {gap:7px}
+  .gr-brand {gap:3px;padding:13px 6px 9px}
+  .gr-brand strong {font-size:16px;letter-spacing:0}
+  .gr-brand .gr-caption {gap:0;font-size:12px}
+  .gr-card {padding:11px}
+  .garage .gr-model {flex-direction:column;align-items:flex-start;gap:2px}
+  .gr-model strong {font-size:16px}
+  .gr-metrics {gap:9px}
+  .gr-metrics b {font-size:14px}
+  .gr-metrics em {font-size:12px}
+  .gr-price b {font-size:14px}
+  .gr-card button {font-size:14px;padding:2px}
+}
+@container (max-width:340px) {
+  .gr-brands,.gr-models {gap:5px}
+  .gr-brand {padding-inline:4px}
+  .gr-brand strong {font-size:14px}
+  .gr-brand .gr-caption {font-size:11px}
+  .gr-caption .lucide {width:12px}
+  .gr-condition {gap:5px}
+  .gr-condition b {font-size:12px}
+  .gr-service button {font-size:13px;padding-inline:1px}
+  .gr-card {padding:8px}
+  .gr-model strong {font-size:14px}
+  .gr-engine,.gr-price,.gr-metrics>div {font-size:12px}
+  .gr-metrics {margin:10px 0;gap:7px}
+  .gr-metrics>div {gap:3px}
+  .gr-metrics b {font-size:13px}
+  .gr-card button {font-size:13px}
+}

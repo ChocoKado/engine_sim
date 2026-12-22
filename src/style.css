@@ -130,7 +130,9 @@ input[type=checkbox]{height:20px;width:20px}
  header{gap:0;margin-bottom:6px}h1{font-size:22px;letter-spacing:-1.2px}h1 img{width:24px;margin-right:7px}h1 small,#profile svg:first-child{display:none}
  #profile{padding:0 7px;font-size:13px;min-height:36px;gap:4px}
  header button{width:40px}.console{display:flex;flex-direction:column;gap:9px}
- .left,.right{border-radius:12px}.vehicle{padding:4px 6px}#choose{gap:0}#vehicle{font-size:18px}#spec{font-size:12px;letter-spacing:0}
+ .left,.right{border-radius:12px}.vehicle{padding:4px 6px}#choose{gap:0}#vehicle{font-size:clamp(13px,4.05vw,18px);letter-spacing:0;white-space:nowrap}
+ #spec{font-size:clamp(10px,3vw,12px);letter-spacing:0;white-space:nowrap}
+ #vehicle,#spec{max-width:100%;overflow:hidden;text-overflow:ellipsis}
  nav{padding:2px 3px}nav button{min-height:46px;gap:6px;font-size:14px;padding:0 1px}nav .lucide{width:18px}
  #scene,#runData{font-size:11px;top:7px;padding:4px 7px}#scene{left:7px}#runData{right:7px}
  .right{padding:10px;gap:8px}.stats{grid-template-columns:repeat(4,1fr);gap:0;padding:10px 0}
@@ -164,11 +166,12 @@ input[type=checkbox]{height:20px;width:20px}
 }
 
 @media(max-width:700px){
- .drive{gap:7px}.pad{height:clamp(105px,calc(100dvh - 684px),153px)}.pad b{font-size:22px}
+ .drive{gap:7px}.pad{height:clamp(105px,calc(100dvh - 703px),153px)}.pad b{font-size:22px}
 }
 @media(max-height:800px) and (max-width:700px){
  .drive{gap:6px}.right{padding:8px;gap:6px}.read b{font-size:40px}
- #game{max-height:clamp(135px,calc(100dvh - 540px),235px);object-fit:cover}
+ .console{gap:6px}nav{padding-block:0}nav button{min-height:44px}
+ #game{max-height:clamp(125px,calc(100dvh - 563px),235px);object-fit:cover}
  .stats{padding:5px 0}.foot{display:none}
 }
 @media(orientation:landscape) and (max-height:530px) and (min-width:701px){
@@ -176,8 +179,18 @@ input[type=checkbox]{height:20px;width:20px}
  .right{padding:7px 9px;gap:5px}.read b{font-size:35px}.switch button{min-height:32px}
  .stats{padding:4px 0}.pad>div:first-child{gap:1px}
 }
+@media(orientation:portrait) and (max-height:680px) and (max-width:700px){
+ .vehicle{padding-block:0}.right{gap:4px;padding-block:5px}.pad{height:94px}
+ #game{object-position:50% 70%}.stats{padding:3px 0}.read b{font-size:34px}
+}
+@media(orientation:portrait) and (max-height:620px) and (max-width:700px){
+ #scale,h1 img,#spec{display:none}.vehicle button,nav button,.drive-tools button{min-height:36px}
+ header button{min-height:34px}#game{max-height:105px}.switch{padding:2px}.switch button{min-height:30px}
+ .pad{height:78px}.pad>div:first-child{gap:0}.read b{font-size:30px}
+}
 @media(orientation:landscape) and (max-height:380px) and (min-width:701px){
- .right{gap:4px}.stats{padding:3px 0}.switch{padding:2px}#help{display:none}
+ .right{gap:3px;padding-block:4px}.stats{padding:2px 0}.switch{padding:2px}.pad{height:74px}#help{min-height:17px;font-size:11px}
+ #scale{display:none}
 }
 #clutch{align-self:stretch;flex:0 0 25%;background:#253146;border:1px solid #46628a;flex-direction:column;gap:5px;padding:1px;color:#b7d9ff}
 #clutch[aria-pressed=true]{background:#275455;border-color:var(--cold);color:var(--cold)}
@@ -205,3 +218,20 @@ input[type=checkbox]{height:20px;width:20px}
 .hardware button{min-height:46px}
 @media(max-width:700px),(orientation:landscape) and (max-height:530px){#boostMeter{margin:0 auto}.gains{font-size:15px}.tabs button{font-size:13px}}
 @media(max-width:359px){.gains{font-size:13px}.rail{inset-inline:6px}}
+.read{align-items:center}
+.dash{min-width:0;display:grid;gap:6px}
+.signal{display:flex;gap:7px;align-items:center;justify-content:flex-end}
+#lights{display:flex;justify-content:flex-end;gap:4px;padding-top:2px}
+#lights i{height:9px;width:10px;border-radius:2px;background:#383f50;color:#6cf9b6;transform:skew(-8deg)}
+#lights i:nth-child(n+4){color:#ffcf5d}
+#lights i:nth-child(n+7){color:#ff524a}
+#lights i.lit{background:currentColor;box-shadow:0 0 6px currentColor}
+@media(prefers-reduced-motion:no-preference){#lights.flash i.lit{animation:flash .42s steps(2,end) infinite alternate}}
+@keyframes flash{to{opacity:.46}}
+#fault{font:700 12px var(--num);color:#ffd15a;display:flex;align-items:center;gap:3px}
+#service{position:absolute;bottom:4%;right:3%;background:#2e1a1af2;color:#ffcf59;border-color:currentColor;padding:0 16px;box-shadow:0 2px 10px #0006}
+@media(max-width:440px),(orientation:landscape) and (max-height:530px){
+ .dash{gap:4px}#lights{gap:3px}#lights i{height:7px;width:9px}#status{font-size:12px;gap:4px}#fault{font-size:10px}
+ #service{min-height:40px;padding:0 11px;font-size:13px}
+}
+@media(max-width:359px){#fault{font-size:0}.read small{margin-left:5px;font-size:11px}.read b{font-size:39px}}

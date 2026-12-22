@@ -25,6 +25,7 @@
       </div>
       <div class="world">
         <canvas id="game" width="960" height="540" role="img" aria-label="像素引擎工房"></canvas>
+        <button id="service" hidden>進廠修復</button>
         <span id="scene">DYNO 01</span>
         <button id="expand" hidden>分解</button>
         <div id="runData" hidden></div>
@@ -43,7 +44,18 @@
         <button data-mode="road" aria-pressed="true">道路測試</button>
       </div>
       <section class="gauge">
-        <div class="read"><div><b id="rpm">0</b><small>RPM</small></div><span id="status">待機</span></div>
+        <div class="read"><div><b id="rpm">0</b><small>RPM</small></div>
+          <div class="dash">
+            <div id="lights" aria-hidden="true"></div>
+            <div class="signal">
+              <span id="fault" hidden role="alert" aria-label="Check Engine 引擎故障">
+                <svg width="23" height="17" viewBox="0 0 25 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 6v8m0-4h4m4-9h8m-4 0v3M5 5h4V4h8v2h3v3h2V7h2v8h-2v-2h-2v3h-9l-3-3H5z"/></svg>
+                CHECK
+              </span>
+              <span id="status">待機</span>
+            </div>
+          </div>
+        </div>
         <div id="bar" aria-hidden="true"></div>
         <div id="scale" aria-hidden="true"></div>
       </section>
@@ -76,7 +88,7 @@
       <div id="help" role="status"></div>
     </section>
   </div>
-  <div class="foot"><span>REV ROOM &nbsp; / &nbsp; v0.2</span><span>模擬數據僅供遊戲使用</span></div>
+  <div class="foot"><span>REV ROOM &nbsp; / &nbsp; v0.3</span><span>模擬數據僅供遊戲使用</span></div>
 </main>
 <dialog id="sheet">
   <div class="title"><h2></h2><button id="close" aria-label="關閉"><i data-lucide="x"></i></button></div>
