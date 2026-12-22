@@ -1,3 +1,4 @@
+import type {Hardware} from './components.ts'
 export type Induction = 'na' | 'turbo' | 'twin' | 'sequential' | 'roots' | 'screw'
   | 'centrifugal' | 'compound' | 'twincharge'
 export type Drive = 'FWD'|'RWD'|'AWD'
@@ -13,6 +14,7 @@ export function ratioBounds(ratios:number[],index:number):[number,number]{
   return [Number(low.toFixed(2)),Number(high.toFixed(2))]
 }
 export type Setup = {
+  hardware?:Hardware
   drive:Drive; ratios?:number[]; finalDrive?:number; bov:BlowOff; twoStep:boolean; antiLag:boolean
   bore: number; stroke: number; compression: number; boost: number
   exhaust: number; cam: number; fuel: number; timing: number; size: number
@@ -31,6 +33,7 @@ function upgrades(){
   return {induction:Object.keys(parts) as Induction[],pipe:[0,1,2],ecu:[0,1,2],clutch:[0,1],flywheel:[0,1]}
 }
 export type Car = {
+  rotor?:boolean; project?:boolean; voice?:number; donor?:string
   id:number; series:string; family:string; price:number; sprite:number; paint:number
   referenceHp:number; referenceNm:number; allowed:ReturnType<typeof upgrades>
   name: string; code: string; cylinders: number; redline: number; mass: number; stock: Setup
@@ -102,8 +105,48 @@ export const brands: {name:string;color:string;models:Car[]}[] = [
   }
  ]}
 ]
+// New Japanese models use the same four-stroke equivalent flow model.
+// A 2-rotor 13B has two firing events per shaft revolution. Four equivalent
+// chambers at 654 cc each match its event rate, with 1,308 cc on the badge.
+const rb:Car={
+  id:6,series:'R34',family:'I6',price:15800,sprite:3,paint:6,referenceHp:276,referenceNm:392,allowed:upgrades(),
+  name:'Nissan Skyline GT-R',code:'RB26DETT',cylinders:6,redline:8000,mass:1560,
+  stock:{...standard,drive:'AWD',bore:86,stroke:73.7,compression:8.5,induction:'twin',boost:.7},
+  gears:[3.827,2.36,1.685,1.312,1,.793],final:3.545,radius:.324,
+  cd:.35,area:2,crr:.014,driverKg:75,clutchNm:465,idle:850,inertia:.29,order:[1,5,3,6,2,4],
+  ve:[[0,.58],[2000,.76],[3000,.83],[4400,.927],[5200,.85],[6000,.77],[6800,.71],[8000,.50]]
+}
+const fd:Car={
+  id:7,series:'FD3S',family:'2R',rotor:true,price:10600,sprite:4,paint:7,referenceHp:255,referenceNm:294,allowed:upgrades(),
+  name:'Mazda RX-7',code:'13B-REW',cylinders:4,redline:8000,mass:1280,
+  stock:{...standard,bore:94,stroke:94.25,compression:9,induction:'sequential',boost:.65},
+  gears:[3.483,2.015,1.391,1,.719],final:4.1,radius:.313,
+  cd:.31,area:1.81,crr:.013,driverKg:75,clutchNm:398,idle:890,inertia:.205,order:[1,2,3,4],
+  ve:[[0,.54],[2300,.6],[3900,.69],[5100,.703],[6500,.658],[7100,.647],[8000,.49]]
+}
+const sti:Car={
+  id:8,series:'GD',family:'H4',price:13200,sprite:5,paint:8,referenceHp:300,referenceNm:407,allowed:upgrades(),
+  name:'Subaru Impreza WRX STI',code:'EJ257',cylinders:4,redline:7000,mass:1493,
+  stock:{...standard,drive:'AWD',bore:99.5,stroke:79,compression:8.2,induction:'turbo',boost:1},
+  gears:[3.636,2.375,1.761,1.346,.971,.756],final:3.9,radius:.317,
+  cd:.35,area:2.06,crr:.014,driverKg:75,clutchNm:450,idle:790,inertia:.263,order:[1,3,2,4],
+  ve:[[0,.62],[2600,.75],[3500,.924],[4200,.92],[5100,.833],[6000,.794],[7000,.60]]
+}
+brands.push({name:'Nissan',color:'#96a5ff',models:[rb,{
+  ...rb,id:9,paint:9,name:'Nissan Skyline GT-R V-Spec II',series:'R34',price:20400,mass:1580,
+  stock:{...rb.stock,size:.54},clutchNm:490,cd:.34
+}]},{name:'Mazda',color:'#64e8c8',models:[fd,{
+  ...fd,id:10,paint:10,name:'Mazda RX-7 Spirit R',series:'Type A',price:16700,mass:1270,
+  stock:{...fd.stock,boost:.8},referenceHp:276,referenceNm:314,final:4.3,clutchNm:385
+}]},{name:'Subaru',color:'#49bfff',models:[sti,{
+  ...sti,id:11,paint:11,name:'Subaru Impreza WRX',code:'EJ205',price:9200,mass:1400,redline:7000,
+  stock:{...sti.stock,bore:92,stroke:75,compression:8,boost:.92},referenceHp:227,referenceNm:294,
+  gears:[3.454,1.947,1.366,.972,.738],final:3.9,clutchNm:369,
+  ve:[[0,.62],[1200,.81],[2600,.81],[3600,.866],[4500,.85],[5200,.82],[6000,.773],[7000,.60]]
+}]})
 export const cars=brands.flatMap(brand=>brand.models).sort((a,b)=>a.id-b.id)
 
+export const factoryCount=cars.length
 export const mods = {
   pipe: [
     {name:'原廠',price:0,low:1,high:1,pops:0},

@@ -1,4 +1,10 @@
-import {createIcons,Gamepad2,House,Maximize,Minimize,Activity,Trophy,ChevronDown,ChevronLeft,ChevronRight,Volume2,VolumeX,Settings2,Warehouse,Wrench,Layers,ChartNoAxesCombined,Power,Play,Square,X,Flag,Pin} from 'lucide'
+import {showRoute,routeSettings,paintGauge} from './route'
+import {showEngineBay} from './engineBay'
+import './engineBay.css'
+import {showStudio} from './studio'
+import {showBodyShop} from './bodyshop'
+import {diagnosis,condition} from './components'
+import {createIcons,Gamepad2,House,Maximize,Minimize,Activity,Trophy,ChevronDown,ChevronLeft,ChevronRight,Volume2,VolumeX,Settings2,Warehouse,Wrench,Layers,ChartNoAxesCombined,Power,Play,Square,X,Flag,Pin,DraftingCompass,Paintbrush,CloudSun} from 'lucide'
 import {cars,type Mode} from './sim'
 import type {Gearbox} from './data'
 import {defaultGearbox,gearboxes,driverInputs,manualAdvice,shiftIntent} from './driver'
@@ -8,11 +14,11 @@ import {makeBay} from './scene'
 import {showGarage} from './garage'
 import {showWorkshop} from './workshop'
 import {Pedal} from './pedals'
-import {profile,setProfile,profiles,current,series,family,price,money,tuneName,newMotor,saveCondition,serviceCost,serviceCar,reward,recordSprint,chart,type Pull,type Sprint} from './game'
+import {profile,setProfile,profiles,current,catalogue,money,tuneName,newMotor,saveCondition,serviceCost,serviceCar,reward,recordSprint,chart,type Pull,type Sprint} from './game'
 
 const $=<T extends HTMLElement=HTMLElement>(q:string)=>document.querySelector<T>(q)!
 const all=(q:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>(q))
-function icons(){createIcons({icons:{Gamepad2,House,Maximize,Minimize,Activity,Trophy,ChevronDown,ChevronLeft,ChevronRight,Volume2,VolumeX,Settings2,Warehouse,Wrench,Layers,ChartNoAxesCombined,Power,Play,Square,X,Flag,Pin}})}
+function icons(){createIcons({icons:{Gamepad2,House,Maximize,Minimize,Activity,Trophy,ChevronDown,ChevronLeft,ChevronRight,Volume2,VolumeX,Settings2,Warehouse,Wrench,Layers,ChartNoAxesCombined,Power,Play,Square,X,Flag,Pin,DraftingCompass,Paintbrush,CloudSun}})}
 function txt(q:string,value:string|number) {
   const el=$(q)
   if(el.textContent!==String(value))el.textContent=String(value)
@@ -22,7 +28,7 @@ const sheet=$<HTMLDialogElement>('#sheet')
 const draw=makeBay($('#game'))
 const drawGarage=makeGarageArt($('#bay'))
 let home=true
-const positions=cars.map(()=>$('#position').appendChild(document.createElement('i')))
+const positions=$('#position')
 const audio=new MotorAudio()
 const trackLabel:Record<Track,string>={engine:'引擎主聲浪',bov:'渦輪洩壓',pops:'排氣回火',tires:'輪胎摩擦'}
 const levels:Record<Track,number>={engine:100,bov:100,pops:100,tires:100}
@@ -59,9 +65,15 @@ function refresh(){
   $('main').classList.toggle('at-home',home)
   $('main').classList.toggle('mt',manual())
   $('main').classList.toggle('cutaway',cut)
-  positions.forEach((dot,j)=>dot.classList.toggle('selected',j===i))
-  txt('#vehicle',cars[i].name+' '+series[i])
-  txt('#spec',cars[i].code+'  ·  '+family[i]+'  ·  '+tuneName()+'  ·  '+s.setup.drive)
+  if(home){
+    const list=catalogue()
+    const slot=list.findIndex(c=>c.id===i)
+    const offset=Math.min(Math.max(0,slot-7),Math.max(0,list.length-15))
+    positions.innerHTML=list.slice(offset,offset+15).map(c=>c.id===i?'<i class="selected"></i>':'<i></i>').join('')
+    $('#routeBtn').title=routeSettings.name
+  }
+  txt('#vehicle',cars[i].name+' '+cars[i].series)
+  txt('#spec',cars[i].code+'  ·  '+cars[i].family+'  ·  '+tuneName()+'  ·  '+s.setup.drive)
   txt('#profile span',profile.career?'生涯 '+money(profile.cash):'自由沙盒')
   txt('#scene',cut?'引擎剖面':mode==='dyno'?'馬力機':'空檔試音')
   $('#scene').hidden=!cut&&mode==='road'
@@ -267,6 +279,10 @@ function advance(dt:number){
   if(mode==='dyno'&&p>.96&&!b&&!pull&&s.rpm<s.car.idle+550)
     pull={hp:0,nm:0,rpm:0,points:[],name:tuneName()}
   const locked=s.lockup
+  if(mode==='road'){
+    s.gripScale=routeSettings.grip
+    s.airScale=routeSettings.air
+  }
   s.step(dt,p,mode,b,input.selectGears,input.clutch,input.fullManual)
   if(!locked&&s.lockup)feedback(s.wear>current().wear?'強制退檔超轉，驅動輪鎖死，引擎受損':'轉速差過大，驅動輪短暫鎖死')
   saveCondition(s)
@@ -289,7 +305,7 @@ function advance(dt:number){
     }
   }
   if(mode==='road'&&s.elapsed>0&&!roadDone){
-    roadSaved=recordSprint(s,s.setup.drive,roadSaved)
+    roadSaved=recordSprint(s,s.setup.drive,roadSaved,routeSettings.name)
     if((s.t400&&s.t200)||(auto&&s.elapsed>36)){
       roadDone=true
       const result='400 m　'+secs(s.t400)+'　0–200　'+secs(s.t200)+(s.t400?reward('road'):'')
@@ -310,6 +326,7 @@ function paint(){
   const max=Math.ceil((s.redline+350)/1000)*1000
   cells.forEach((c,i)=>c.classList.toggle('lit',i<Math.round(rpm/max*cells.length)))
   txt('#rpm',rpm)
+  paintGauge(rpm,s.redline)
   lights.forEach((light,i)=>light.classList.toggle('lit',rpm>=s.redline*(.7+i*.032)))
   $('#lights').classList.toggle('flash',rpm>=s.redline*.97)
   $('#fault').hidden=!s.fault
@@ -317,10 +334,10 @@ function paint(){
   $('#service').hidden=!service
   if(service)txt('#service','進廠修復'+(serviceCost()?' '+money(serviceCost()):''))
   txt('#status',s.wear>=1?'損壞':stalled?'熄火':!active?'待機':s.lockup?'鎖死':s.temp>112?'過熱':
-    s.knock>.12?'爆震':s.twoStep?'2-STEP':s.launch?'彈射待命':s.antiLag?'ALS':manual()&&clutch.value>=.8?'已分離':
+    s.valveFloat?'汽門浮動':s.fuelDelivery<.99?'供油不足':s.knock>.12?'爆震':s.twoStep?'2-STEP':s.launch?'彈射待命':s.antiLag?'ALS':manual()&&clutch.value>=.8?'已分離':
     s.shifting?'換檔':s.brake>0?'煞車':s.limiting?'斷油':s.slip>.12?'打滑':s.clutchSlip>.12?'離合打滑':
     s.throttle>0?'加速':s.temp<65?'暖機':rpm>s.car.idle+100?'收油':'怠速')
-  $('#status').classList.toggle('warn',stalled||s.fault||s.knock>.12||s.temp>112)
+  $('#status').classList.toggle('warn',stalled||s.fault||s.valveFloat||s.fuelDelivery<.99||s.knock>.12||s.temp>112)
   txt('#hp',mode==='road'?active?Math.round(s.speed):0:active?Math.round(s.hp):0)
   txt('#nm',mode==='road'?active?s.gear:1:active?Math.round(s.torque):0)
   txt('#heat',Math.round(s.temp))
@@ -343,8 +360,8 @@ function paint(){
   }
   const tip=manual()&&active&&!auto?manualAdvice(s.speed,s.targetRpm,rpm,s.redline,clutch.value):''
   const launch=s.launch?(manual()?'放開離合器起步':brake.fixed?'煞車向下滑至 0% 起步':'放開煞車起步'):''
-  const health='耐久 '+Math.round(100-s.wear*100)+'% · 胎溫 '+Math.round(s.tireTemp)+' °C'
-  txt('#help',error||(performance.now()<noticeUntil?notice:'')||launch||tip||message||
+  const health='耐久 '+Math.round(Math.min(1-s.wear,condition(s.health))*100)+'% · 胎溫 '+Math.round(s.tireTemp)+' °C'
+  txt('#help',error||(performance.now()<noticeUntil?notice:'')||launch||diagnosis(s.health,s.car.rotor)||tip||message||
     (cut?'藍色進氣　粉色壓縮　橘色做功　紫色排氣':active&&mode==='road'?health:desc()))
 }
 // Use elapsed time even when the compositor drops frames. Never simulate a
@@ -364,7 +381,7 @@ function runPhysics(){
     running:true,rpm:s.rpm,throttle:s.throttle,load:s.load,spool:s.spool,boost:s.boost,
     cylinders:s.car.cylinders,induction:s.setup.induction,exhaust:s.setup.exhaust,
     slip:s.slip,lockup:s.lockup,pipe:s.setup.pipe,pops:s.pops,launch:s.launch,
-    model:s.car.id,temp:s.temp,knock:s.knock,wear:s.wear,twoStep:s.twoStep,antiLag:s.antiLag,
+    model:s.car.voice??s.car.id,layout:s.car.family,order:s.car.project?s.car.order:undefined,temp:s.temp,knock:s.knock,wear:s.wear,twoStep:s.twoStep,antiLag:s.antiLag,
     bov:s.setup.bov,boostTarget:s.setup.boost,limiting:s.limiting,gear:s.gear,size:s.setup.size,detail:detailedSound
   })
 }
@@ -373,7 +390,7 @@ function frame(now:number){
   last=now
   if(home){
     if(!lastDraw||now-lastDraw>1000/24){
-      drawGarage(cars[profile.model],now)
+      drawGarage(cars[profile.model],now,current().look)
       lastDraw=now
     }
     requestAnimationFrame(frame)
@@ -383,7 +400,7 @@ function frame(now:number){
   const target=exploded?1:0
   split+=Math.sign(target-split)*Math.min(Math.abs(target-split),dt*3.4)
   if(active||!lastDraw||now-lastDraw>250||split!==target){
-    draw(s,s.car.sprite,mode,active,now,active?dt:0,cut,split)
+    draw(s,s.car.sprite,mode,active,now,active?dt:0,cut,split,current().look)
     if(!lastDraw||now-lastDraw>40||!active){paint();lastDraw=now}
   }
   requestAnimationFrame(frame)
@@ -410,16 +427,18 @@ sheet.addEventListener('click',e=>{
 })
 function choose(i:number){
   if(!profile.garage[i].owned){
-    if(profile.cash<price[i])return
-    profile.cash-=price[i];profile.garage[i].owned=true
+    if(profile.cash<cars[i].price)return
+    profile.cash-=cars[i].price;profile.garage[i].owned=true
   }
   if(active)halt()
   profile.model=i;cut=exploded=false
   close();reset()
 }
 function cycle(d:number){
-  const i=(profile.model+d+cars.length)%cars.length
-  profile.garage[i].owned?choose(i):openGarage()
+  const list=catalogue().filter(c=>profile.garage[c.id].owned)
+  if(list.length<2){openGarage();return}
+  const i=list.findIndex(c=>c.id===profile.model)
+  choose(list[(i+d+list.length)%list.length].id)
 }
 btn('#prev',()=>cycle(-1));btn('#next',()=>cycle(1))
 btn('#choose',openGarage);btn('#garage',openGarage)
@@ -481,7 +500,7 @@ btn('#options',()=>{
   <p>雙段限轉（Two-Step）在彈射時連續斷火。防遲滯（Anti-Lag）可在收油時維持渦輪轉速，也會增加熱負荷。</p>
   <p>點道路畫面上方的數字，依序查看計時、輪胎及離合器的溫度和剩餘耐久。切換場景或開啟選單會停止測試。</p>
   <p>鍵盤　W / 空白鍵 油門　S 煞車　C 離合器　Q 降檔　E 升檔　I 點火　D 自動測試　Esc 回車庫。選取踏板後可用方向鍵微調 1%，Home 歸零。</p>
-  <h3>關於 REV ROOM · v0.5 測試版</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現六款車輛。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
+  <h3>關於 REV ROOM · v0.8 測試版</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現十二款車與自製車。轉子使用等效排氣量與點火頻率計算。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
   <p><a href="/audio/CREDITS.md" target="_blank" rel="noopener">錄音來源與授權 ↗</a>　<a href="https://github.com/ChocoKado/engine_sim" target="_blank" rel="noopener">GitHub ↗</a></p>`)
   bindGearboxes()
   const detail=$<HTMLInputElement>('#detail')
@@ -508,9 +527,12 @@ btn('#options',()=>{
 })
 
 function tune(){
-  showWorkshop(modal,()=>{close();reset();message='已安裝 '+tuneName()})
+  showWorkshop(modal,()=>{close();reset();message='已安裝 '+tuneName()},(draft,back)=>showEngineBay(modal,draft,back))
 }
 btn('#tune',tune)
+btn('#looksBtn',()=>showBodyShop(modal,close))
+btn('#routeBtn',()=>showRoute(modal,close))
+btn('#studioBtn',()=>showStudio(modal,()=>{close();reset()}))
 function showPull(){
   const [p,last]=current().pulls
   if(!p)return

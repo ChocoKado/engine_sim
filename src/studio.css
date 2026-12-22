@@ -1,0 +1,46 @@
+dialog:has(#studio){width:min(960px,96vw)}
+#content:has(#studio){padding:0;overflow:hidden;min-height:0}
+#studio{display:grid;grid-template-columns:38% minmax(0,1fr);height:min(69dvh,510px);background:#171d30}
+.blueprint{display:flex;flex-direction:column;justify-content:center;align-items:center;min-width:0;padding:1.6vw;gap:min(1.2dvh,14px);text-align:center;
+ background:linear-gradient(#1017314f,#120f2266),repeating-linear-gradient(#96ecff14 0 1px,transparent 1px 16px),repeating-linear-gradient(90deg,#96ecff14 0 1px,transparent 1px 16px),#1b3451}
+#carTitle,.donor strong{font:900 italic clamp(17px,2vw,25px)/1.1 Arial,sans-serif;color:#fff5dc;overflow-wrap:anywhere}
+#buildPreview{width:100%;max-height:34%;object-fit:contain;filter:drop-shadow(0 4px #090e20)}
+#carTech,#budget{font-size:13px;color:#c8defb;font-weight:600}
+#budget.over{color:#ffac84}
+#envelope{color:var(--cold);font:italic 800 clamp(15px,2.4vw,24px) var(--num)}
+.draft{min-height:0;display:flex;flex-direction:column;min-width:0}
+#buildFields{overscroll-behavior:contain;overflow:auto;min-height:0;flex:1;padding:9px 14px}
+#content #buildTabs{margin:0;border-radius:0}
+#buildTabs button{min-height:36px}
+#buildTabs button[aria-pressed=true]{background:#55403c;color:#ffb98f}
+.identity{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.identity label,.build-range{font-size:13px;color:var(--dim)}
+.identity input{display:block;cursor:text;border:1px solid #424d68;border-radius:4px;background:#0d1323;padding:7px 9px;width:100%;font-size:16px;font-weight:700;margin-top:4px}
+#buildFields h3{margin:8px 0 4px;font-size:14px}
+.build-picker,.donor{display:flex;gap:8px;align-items:center;justify-content:space-between;text-align:center;font-size:14px}
+.donor{justify-content:space-evenly;background:#12192c;padding:9px;gap:12px;margin-block:10px}
+.donor canvas{width:45%;height:auto}
+.donor strong{font-size:15px}
+.build-picker button,.build-choices button,#orderRow button{background:#2c374c;border-color:#4b5771;min-height:38px;font-size:13px;padding:3px 6px}
+.build-picker button{min-width:42px}
+.build-choices,#orderRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-block:6px}
+#engineLayout,#orderRow{grid-template-columns:repeat(6,minmax(0,1fr))}
+#orderRow button{font:800 16px var(--num)}
+#engineLayout button{font-size:12px;padding-inline:1px}
+#buildFields button[aria-pressed=true]{background:#123736;color:var(--cold);border-color:#50b7a6}
+.build-range{display:grid;align-items:center;grid-template-columns:4.4em 1fr 6em;gap:6px;min-height:36px}
+#content .build-range output{font-size:13px;text-align:right}
+@media(orientation:landscape) and (max-height:560px){
+ #studio{height:calc(96dvh - 112px - max(0px,env(safe-area-inset-bottom) - 6px))}
+ #buildFields{padding:6px 10px}.identity input{padding-block:5px}
+ #studio button{min-height:35px}
+ #buildTabs button{font-size:13px}
+ .blueprint{padding:6px;gap:4px}#carTech,#budget{font-size:12px}
+}
+@media(orientation:portrait){
+ #studio{grid-template-columns:1fr;grid-template-rows:auto 1fr;height:calc(88dvh - 158px);max-height:640px}
+ .blueprint{display:grid;grid-template-columns:31% 1fr;gap:3px;padding:7px}
+ #buildPreview{grid-area:1/1/5/2;max-height:80px}
+ #carTitle{font-size:16px}#carTech,#budget{font-size:11px}
+ #buildFields{padding-inline:8px}
+}

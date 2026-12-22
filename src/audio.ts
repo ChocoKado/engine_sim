@@ -16,6 +16,8 @@ export type MotorState = {
   pops?: number
   launch?: boolean
   model?: number
+  layout?: string
+  order?: number[]
   detail?: boolean
   temp?: number
   knock?: number

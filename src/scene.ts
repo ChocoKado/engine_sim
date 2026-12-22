@@ -1,5 +1,5 @@
 import {makeRoadArt} from './roadArt'
-import {drawCar} from "./cars"
+import {drawCar,bodyDrop,type Look} from "./cars"
 import type {Simulation} from "./sim"
 export type Mode="free"|"dyno"|"road"
 export function makeBay(canvas:HTMLCanvasElement) {
@@ -211,7 +211,7 @@ export function makeBay(canvas:HTMLCanvasElement) {
   function drawFlame(model:number,y0:number,squat:number,now:number) {
     const t=(now-flashAt)/(launchPop?106:188)
     if(t<0 || t>=1) return
-    const x=62+[3,1,4][model], y=y0+Math.round(squat)+[52,52,50][model]
+    const x=62+[3,1,4,2,2,2][model], y=y0+Math.round(squat)+[52,52,50,52,52,52][model]
     const frame=Math.floor(t*10), seed=lastPops*7+frame
     const strength=(launchPop ? .79 : 1)*Math.min(1,.68+t*4,(1-t)*1.8)
     const length=Math.round((32+lastPops%4*3)*strength)
@@ -236,7 +236,7 @@ export function makeBay(canvas:HTMLCanvasElement) {
   }
 
   const contact={RWD:[99],FWD:[218],AWD:[99,218]}
-  return (s:Simulation,model:number,mode:Mode,active:boolean,now:number,dt:number,cut:boolean,explode:number)=>{
+  return (s:Simulation,model:number,mode:Mode,active:boolean,now:number,dt:number,cut:boolean,explode:number,look:Look)=>{
     const advancing=active && dt>0
     if(lastSim!==s || lastMode!==mode || s.distance<lastDistance || cut) {
       lastSim=s; lastMode=mode
@@ -305,14 +305,14 @@ export function makeBay(canvas:HTMLCanvasElement) {
       }
       ctx.globalAlpha=1
     }
-    if(active) drawFlame(model,y0,squat,now)
+    if(active) drawFlame(model,y0,bodyDrop(squat,look),now)
     ctx.save();ctx.translate(62,y0)
     const slipAngle=mode==='road'?drivenOffset:0
     const rear=angle+(s.setup.drive==='FWD'?0:slipAngle)
     const front=angle+(s.setup.drive==='RWD'?0:slipAngle)
-    drawCar(ctx,model,rear,squat,s.car.paint,front)
+    drawCar(ctx,model,rear,squat,s.car.paint,front,look)
     if(mode==='road'&&active&&s.brake>0){
-      const y=[26,28,25][model]+Math.round(squat)
+      const y=[26,28,25,24,29,23][model]+bodyDrop(squat,look)
       ctx.globalAlpha=.25+.4*s.brake
       rect('#ff2831',1,y-2,17,7)
       rect('#ff2831',-3,y-1,7,5)
@@ -326,15 +326,79 @@ export function makeBay(canvas:HTMLCanvasElement) {
 }
 
 // Cutaway diagram. Angles come from the simulated crank, and gas colour denotes stroke.
-function drawMotor(c:CanvasRenderingContext2D,s:Simulation,model:number,active:boolean,xp:number,time:number){
+function drawMotor(c:CanvasRenderingContext2D,s:Simulation,_model:number,active:boolean,xp:number,time:number){
   const box=(color:string,x:number,y:number,w:number,h:number)=>{c.fillStyle=color;c.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h))}
   const dot=(color:string,x:number,y:number,r:number)=>{c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
   const shaft=(color:string,x:number,y:number,u:number,v:number,w:number)=>{c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke()}
+  const stages=['#326a8e','#985a54','#ed763f','#653758']
   box('#101524',0,0,320,180)
   for(let i=0;i<320;i+=10)box('#1c2539',i,0,1,180)
   for(let i=0;i<180;i+=10)box('#1c2539',0,i,320,1)
-  const n=[4,6,8][model], width=Math.min(51,276/n),x0=160-n*width/2
   const steel='#8997ae',dark='#21293d',light='#d9dbe1',hot='#ff7748',cold='#73cee9'
+  if(s.car.rotor){
+    const rotors=Math.max(1,Math.round(s.car.cylinders/2))
+    const span=rotors>=3?88:112,R=rotors>=3?32:37,x0=160-(rotors-1)*span/2,cy=88
+    shaft('#394861',x0-R-14,cy+xp*24,x0+(rotors-1)*span+R+14,cy+xp*24,8)
+    shaft('#8293aa',x0-R-14,cy-2+xp*24,x0+(rotors-1)*span+R+14,cy-2+xp*24,1)
+    for(let j=0;j<rotors;j++){
+      const cx=x0+j*span,hy=cy-xp*10,ry=cy+xp*5,sy=cy+xp*24
+      const ecc=s.crank*2+j*Math.PI*2/rotors,rot=ecc/3+j*Math.PI/rotors
+      // Epitrochoid housing, ports and dual spark plugs.
+      c.save()
+      c.beginPath()
+      for(let k=0;k<=64;k++){
+        const t=k*Math.PI*2/64
+        const rad=R*(1-.075*Math.cos(2*t))
+        const px=cx+rad*Math.cos(t),py=hy+rad*1.12*Math.sin(t)
+        if(k===0)c.moveTo(px,py);else c.lineTo(px,py)
+      }
+      c.closePath()
+      c.fillStyle='#151e2f';c.fill()
+      c.lineWidth=5;c.strokeStyle='#404e66';c.stroke()
+      c.lineWidth=1.5;c.strokeStyle=steel;c.stroke()
+      if(!xp){
+        c.clip()
+        for(let f=0;f<3;f++){
+          const mid=rot+(f+.5)*Math.PI*2/3
+          const norm=((mid+Math.PI*.65)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)
+          const stage=Math.floor(norm/(Math.PI*.5))%4
+          c.fillStyle=stages[stage]
+          c.beginPath();c.moveTo(cx,hy)
+          c.arc(cx,hy,R*1.25,rot+f*Math.PI*2/3,rot+(f+1)*Math.PI*2/3)
+          c.closePath();c.fill()
+        }
+      }
+      c.restore()
+      box(cold,cx-R-9,hy-15,9,7);box(hot,cx-R-9,hy+9,9,7)
+      for(const py of [hy-9,hy+5]){
+        box('#e9d6a1',cx+R-1,py-2,10,4)
+        if(active&&!xp&&Math.cos(ecc)>0.45)dot('#ffec9b',cx+R-3,py,3.2)
+      }
+      // Curved-flank Reuleaux rotor, apex seals and eccentric journal.
+      const ex=cx+4.5*Math.cos(ecc),ey=ry+4.5*Math.sin(ecc),rr=R*.68
+      const pts=Array.from({length:3},(_,f)=>{
+        const a=rot+f*Math.PI*2/3
+        return [ex+rr*Math.cos(a),ey+rr*Math.sin(a)] as const
+      })
+      c.fillStyle='#6d7d96';c.strokeStyle=light;c.lineWidth=1.6
+      c.beginPath();c.moveTo(pts[0][0],pts[0][1])
+      for(let f=0;f<3;f++){
+        const [ax,ay]=pts[f],[bx,by]=pts[(f+1)%3]
+        const mx=(ax+bx)/2+(ax+bx-2*ex)*.22,my=(ay+by)/2+(ay+by-2*ey)*.22
+        c.quadraticCurveTo(mx,my,bx,by)
+      }
+      c.closePath();c.fill();c.stroke()
+      for(const [ax,ay] of pts)dot('#ffd36b',ax,ay,2.4)
+      dot(dark,ex,ey,11);dot(steel,ex,ey,8)
+      dot('#36455f',cx+4.5*Math.cos(ecc),sy+4.5*Math.sin(ecc),6.5)
+      dot('#a6b2c3',cx,sy,3.5)
+      c.font='bold 8px monospace';c.textAlign='center';c.fillStyle='#dce1f1'
+      c.fillText('R'+(j+1),cx,170)
+    }
+    return
+  }
+  const n=s.car.cylinders, width=Math.min(51,276/n),x0=160-n*width/2
+  const vOff=Math.min(9,Math.max(5,Math.floor(width*.26))),vw=Math.min(10,Math.max(6,Math.floor(width*.32)))
   const roof=50-xp*20,base=129+xp*13
   shaft('#394861',x0,base,x0+n*width,base,8)
   shaft('#8293aa',x0,base-2,x0+n*width,base-2,1)
@@ -345,17 +409,17 @@ function drawMotor(c:CanvasRenderingContext2D,s:Simulation,model:number,active:b
     box('#404e66',x-width/2,49,width-1,67)
     box('#151e2f',x-width/2+3,50,width-7,67)
     box(steel,x-width/2,49,2,70)
-    if(!xp)box(['#326a8e','#985a54','#ed763f','#653758'][stage],x-width/2+3,49,width-7,top-49)
+    if(!xp)box(stages[stage],x-width/2+3,49,width-7,top-49)
     box(dark,x-width/2,roof-21,width-1,21)
     box(steel,x-width/2+1,roof-5,width-3,5)
     for(const side of [-1,1]){
       const open=(side===-1?stage===0:stage===3)
       const v=roof+(open?Math.abs(Math.sin(a))*5:0)
-      box(side<0?cold:hot,x+side*9-4,roof-11,8,5)
-      box(light,x+side*9-1,v-16,2,16);box(light,x+side*9-5,v-1,10,2)
+      box(side<0?cold:hot,x+side*vOff-vw/2+1,roof-11,vw-2,5)
+      box(light,x+side*vOff-1,v-16,2,16);box(light,x+side*vOff-vw/2,v-1,vw,2)
       if(open&&active) {
         const y=(time/38)%15
-        box(side<0?cold:hot,x+side*9,roof+(side<0?y:12-y),2,3)
+        box(side<0?cold:hot,x+side*vOff,roof+(side<0?y:12-y),2,3)
       }
     }
     box('#e9d6a1',x-2,roof-15,4,16)

@@ -1,6 +1,17 @@
 // Native 196 × 64 sprites. Keep the bodies static and the wheels on the rollers.
 type Context = CanvasRenderingContext2D
-const bodies: HTMLCanvasElement[] = []
+export type Look = {color:string;wheel:number;ride:number;aero:number}
+export const defaultLook = ():Look => ({color:'',wheel:0,ride:0,aero:0})
+const stock = defaultLook()
+// Ride height is in millimetres. Leave the lowest splitter within the
+// sprite under acceleration. The wheel contact patch always stays on row 63.
+export function bodyDrop(squat:number, look:Look=stock){
+  return Math.max(-1,Math.min(4,Math.round(squat-look.ride/20)))
+}
+
+// Use separate keys for geometry and paint, and cap the number of cached
+// sprites so scrubbing through a full spectrum cannot fill device memory.
+const bodies = new Map<string, HTMLCanvasElement>()
 const axles = [37, 156]
 const ink = '#0b0c18', black = '#191829', graphite = '#37374b', steel = '#626a7b'
 const silver = '#b2bdcc', white = '#fff9df', ice = '#d5faff', amber = '#ff9325'
@@ -10,11 +21,28 @@ const palettes = [
   ['#101638', '#152d68', '#0b449b', '#0869dc', '#168cff', '#57bcff', '#c5fcff'],
   ['#261c36','#582044','#98223a','#cf1837','#ff4258','#ff8795','#ffdbe7'],
   ['#29303f','#58697c','#92a1b6','#c4d0db','#e2edf3','#fdfdff','#ffffff'],
-  ['#512332','#993423','#d65713','#ff7319','#ff9e21','#ffcb5d','#fff4bc']
+  ['#512332','#993423','#d65713','#ff7319','#ff9e21','#ffcb5d','#fff4bc'],
+  ['#1d1c43','#32316c','#3c4599','#465fde','#6588ff','#8ad1ff','#d4f7ff'],
+  ['#582037','#ad3026','#d76511','#ffb900','#ffdf34','#fff49b','#ffffcd'],
+  ['#121641','#192380','#1743ae','#1456d3','#3a88ef','#6dbafa','#cbecff'],
+  ['#22353b','#3a5151','#667f76','#91a99a','#c1d4b4','#e3f1ce','#ffffee'],
+  ['#471022','#831631','#b41e24','#db2923','#fa4830','#ff8a62','#ffdebb'],
+  ['#2c3241','#4c5568','#7c8895','#bec6d5','#e6ecfa','#f2f6fc','#ffffff']
 ]
 
-function paintBody(ctx: Context, model: number, paintIndex: number) {
-  const [dark, shade, low, base, paint, shine, flash] = palettes[paintIndex]
+export function bodyPalette(paintIndex:number,color:string) {
+  if(!/^#[a-f0-9]{6}$/i.test(color))return palettes[paintIndex]??palettes[0]
+  // Blue ambient light on the shaded flanks, warm overhead reflections.
+  const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16))
+  function mix(to:number[],amount:number){
+    return '#'+rgb.map((n,i)=>Math.round(n+(to[i]-n)*amount).toString(16).padStart(2,'0')).join('')
+  }
+  const night=[6,9,30], light=[253,253,255]
+  return [mix(night,.77),mix(night,.54),mix(night,.28),color,mix(light,.2),mix(light,.52),mix([255,252,218],.87)]
+}
+
+function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
+  const [dark, shade, low, base, paint, shine, flash] = bodyPalette(paintIndex,look.color)
   function rect(c: string, x: number, y: number, w: number, h = 1) {
     ctx.fillStyle = c
     ctx.fillRect(x,y,w,h)
@@ -131,6 +159,29 @@ function paintBody(ctx: Context, model: number, paintIndex: number) {
     rect(graphite,185,48,8)
     rect(paint,174,52,19,2)
     rect(shine,176,52,17)
+    if(paintIndex===3){
+      // AP2 with a matching hardtop, rear deck spoiler and revised valance.
+      poly(ink,24,20, 42,8, 55,4, 78,4, 88,9, 78,8, 54,23)
+      poly(paint,27,19, 43,9, 55,5, 77,5, 85,8, 60,9, 54,21)
+      poly(base,32,19, 45,12, 60,9, 54,21, 41,20)
+      poly(low,36,19, 43,16, 56,13, 54,21)
+      line(flash,37,13, 51,7, 59,5, 77,5)
+      line(shine,30,19,45,19,56,21)
+      if(look.aero!==2){
+        poly(ink,4,16, 17,16, 22,20, 8,21)
+        line(shine,6,17,16,17,20,19)
+        rect(paint,8,18,9,2)
+      }
+      rect('#820d30',6,25,12,6)
+      for(const x of [7,13]){
+        rect('#ff4444',x,26,4,4);rect(white,x+1,27,2,2)
+      }
+      poly(ink,177,43,192,40,192,51,184,51)
+      line(flash,179,43,191,40)
+      rect(ice,185,44,3,3)
+      rect(graphite,181,48,11)
+      rect(black,176,54,19,2)
+    }
   } else if (model === 1) {
     // A80. Arched hatch, curved glass, a high pedestal wing and scalloped air ducts.
     poly(ink, 3,27, 8,22, 22,19, 53,7, 69,3, 89,3, 100,5, 110,9, 133,22,
@@ -174,13 +225,15 @@ function paintBody(ctx: Context, model: number, paintIndex: number) {
     line(shade, 63,23, 65,33, 75,43, 91,46, 119,46, 123,42, 123,30, 121,24)
     handle(68,26)
     mirror(111,20)
-    // Tall wing rising from the curved rear deck
-    poly(ink, 6,25, 10,17, 7,9, 1,7, 1,4, 22,4, 22,7, 14,9, 20,17, 29,20)
-    poly(low, 9,23, 11,17, 8,8, 12,8, 18,18, 23,20)
-    poly(paint, 9,22, 12,18, 9,8, 11,8, 16,18, 21,20)
-    rect(base,2,5,19,2)
-    rect(flash,3,5,15)
-    line(shine,10,9, 15,18, 20,20)
+    // The SZ-R keeps a clean, wingless liftback.
+    if(paintIndex!==4&&look.aero!==2){
+      poly(ink, 6,25, 10,17, 7,9, 1,7, 1,4, 22,4, 22,7, 14,9, 20,17, 29,20)
+      poly(low, 9,23, 11,17, 8,8, 12,8, 18,18, 23,20)
+      poly(paint, 9,22, 12,18, 9,8, 11,8, 16,18, 21,20)
+      rect(base,2,5,19,2)
+      rect(flash,3,5,15)
+      line(shine,10,9, 15,18, 20,20)
+    }
     poly(dark, 4,27, 9,26, 20,27, 16,33, 4,34)
     rect('#b01135',5,28,12,4)
     rect('#fb2623',5,28,9,3)
@@ -211,8 +264,23 @@ function paintBody(ctx: Context, model: number, paintIndex: number) {
     rect(graphite,187,49,7)
     rect(base,173,53,21,2)
     rect(shine,176,53,16)
-  } else {
+    if(paintIndex===4){
+      poly(low,175,42,192,41,193,52,176,51)
+      rect(ink,180,45,13,4)
+      rect(ice,182,46,4,2)
+      line(shine,177,41,191,41)
+      rect(black,13,29,5,3)
+      rect(ice,14,30,3)
+      rect(steel,58,49,7)
+    }
+  } else if (model===2){
     drawFastback()
+  } else if(model===3){
+    drawSkyline()
+  } else if(model===4){
+    drawRotaryCoupe()
+  } else {
+    drawRallySedan()
   }
 
   function drawFastback() {
@@ -293,26 +361,310 @@ function paintBody(ctx: Context, model: number, paintIndex: number) {
     rect(graphite,188,47,5)
     rect(paint,174,51,18,2)
     rect(steel,174,54,20)
+    if(paintIndex===5){
+      // Mach 1 satin graphics, chin splitter and a short black deck wing.
+      if(look.aero!==2){
+        rect(ink,3,10,21,4);rect(graphite,4,10,17)
+        rect(black,10,14,5,4);rect(steel,10,14,2,3)
+      }
+      poly(ink,135,19,156,17,169,20,171,23,146,22)
+      rect(graphite,143,19,15)
+      poly(black,55,44,76,45,126,43,140,39,139,47,55,50)
+      line(shine,57,50,127,47,137,44)
+      line('#e7d8b8',57,44,113,43,137,41)
+      for(let x=103;x<114;x+=4)line(silver,x,47,x+2,45)
+      rect(black,173,53,23,4);rect(steel,175,54,19)
+      rect(ink,132,30,9,5);rect(flash,134,31,5)
+    }
   }
 
+  function exhaust(){
+    rect(ink,2,49,15,6);rect(steel,3,50,11,4);rect(ice,3,50,11)
+    rect(ink,2,51,4,3);rect(graphite,8,53,7)
+  }
+  function drawSkyline(){
+    // R34. Angular nose, recessed projector units, kink at the rear quarter glass.
+    const nur=paintIndex===9
+    poly(ink,2,18,24,16,49,4,60,2,97,2,108,5,134,19,165,20,187,23,
+      193,26,193,35,195,38,194,52,196,55,196,57,17,57,2,51,1,36,3,32)
+    poly(low,4,20,44,14,131,20,168,21,190,25,191,35,193,39,192,54,
+      20,54,5,50,3,38,5,32)
+    poly(base,5,19,43,15,162,21,191,26,191,34,178,41,114,44,72,44,4,39)
+    poly(paint,4,19,46,13,134,20,169,22,191,26,190,28,112,28,54,25,20,26,4,24)
+    poly(shine,6,19,35,16,95,22,164,21,184,24,122,23,51,22)
+    line(flash,6,19,23,17,38,17,61,20)
+    line(flash,125,21,164,21,184,24)
+    line(shade,4,33,38,29,70,31,129,32,150,29)
+    line(shine,5,34,39,30,71,32,128,33,150,30)
+    poly(shine,54,26,92,27,146,26,138,28,83,28)
+    poly(shade,51,38,84,44,120,43,141,38,139,52,52,52)
+    poly(base,50,51,126,49,139,43,139,55,51,55)
+    line(shine,56,51,125,50,138,45)
+    rect(shade,54,53,85,2)
+    // Roof and triangular rear glass
+    poly(paint,22,18,50,5,60,3,97,3,108,6,134,20,110,22,41,20)
+    poly(ink,25,17,51,5,58,5,41,16)
+    line('#809db8',29,16,49,6)
+    line(shine,39,12,53,5,61,3,97,3,107,6,132,19)
+    rect(flash,62,4,32)
+    poly(ink,40,18,55,8,64,6,96,6,106,9,129,22,70,22,42,20)
+    poly('#2a4766',45,18,57,9,66,8,95,8,104,10,122,20,70,20)
+    poly('#527d9b',46,17,57,9,66,8,96,8,105,10,113,15,85,12,72,12)
+    line('#a3d0df',49,16,59,9,65,8,96,8,106,11)
+    poly('#74a9c3',87,8,95,8,81,20,75,20)
+    poly(ink,67,7,73,7,70,21,64,21)
+    cabin(78,20)
+    line(ice,109,7,131,19)
+    line(steel,42,20,67,21,118,21)
+    line(dark,65,22,63,29,67,44,71,48,121,47,125,43,124,26,120,22)
+    handle(69,24);mirror(112,17)
+    line(low,27,20,26,25,34,25,34,21)
+    rect(ink,132,33,6,4);rect(silver,133,33,4);rect('#ff304c',134,34,3,2)
+    if(look.aero!==2){
+      poly(ink,3,4,22,4,23,8,18,9,17,16,22,17,7,19,10,15,10,9,3,9)
+      rect(nur?graphite:base,4,5,17,3)
+      rect(nur?silver:flash,5,5,15)
+      rect(low,11,9,5,8);rect(shine,12,9,2,7)
+      rect(ink,4,6,3,5);rect(paint,5,6,2,4)
+    }
+    poly(ink,3,22,19,23,15,30,3,30)
+    rect('#aa1024',4,23,11,6)
+    rect('#ff3830',4,23,8,4);rect('#ffbea7',5,24,5)
+    rect(white,5,28,6);rect(amber,13,24,3,3)
+    rect(shine,3,36,15);rect(dark,4,44,14,4);rect('#f7493f',5,45,9)
+    exhaust()
+    poly(ink,166,25,192,26,192,34,177,33,171,31)
+    poly(steel,170,26,190,27,190,32,178,32)
+    line(ice,170,26,190,27)
+    rect(amber,174,28,4,3);rect(white,181,28,3,3);rect(ice,187,28,3,3)
+    rect(shine,176,35,16);rect(shade,176,37,16)
+    rect(ink,178,40,5,10);rect(graphite,179,41,3,8)
+    rect(ink,186,39,8,13)
+    for(let y=42;y<52;y+=3)rect(steel,186,y,7)
+    rect(black,173,53,23,4);rect(steel,175,54,18)
+    if(nur){
+      poly(black,139,22,149,18,164,19,170,23)
+      line(steel,142,21,150,19,162,20)
+      rect(ink,150,21,11)
+      rect(black,56,53,82,4);rect(steel,60,53,69)
+      rect('#ff532f',178,46,4,2)
+      rect(graphite,129,40,7,4);rect(silver,128,40,5)
+    }
+  }
+
+  function drawRotaryCoupe(){
+    // FD. Deeply curved rear glass, recessed handle, low hood and pop-up lamp.
+    const spirit=paintIndex===10
+    poly(ink,2,31,8,25,25,21,48,12,64,7,74,6,90,6,102,8,112,12,135,25,
+      158,26,175,30,188,35,194,41,195,53,196,57,42,57,15,54,2,48,1,40)
+    poly(low,3,32,9,26,31,20,73,18,132,26,157,27,176,31,190,38,193,43,193,54,
+      42,55,15,52,4,47)
+    poly(base,4,31,10,26,41,17,117,23,137,26,161,28,179,33,191,39,193,44,187,47,
+      145,40,111,48,79,45,32,39,4,44)
+    poly(paint,4,30,17,24,43,17,110,23,131,27,159,27,174,31,165,33,142,32,
+      124,36,106,33,80,31,49,29,28,27,8,31)
+    line(shine,6,29,16,24,29,21,43,21,73,26)
+    line(flash,10,27,24,23,36,22)
+    line(shine,57,28,104,30,136,28,163,28,178,32)
+    line(flash,128,28,140,27,157,27,174,31)
+    poly(low,55,32,85,43,106,44,126,39,138,36,138,47,64,49)
+    poly(shade,53,38,65,46,110,46,137,39,140,52,53,54)
+    poly(base,53,50,71,50,122,47,140,43,143,54,52,55)
+    line(shine,54,50,77,50,124,47,137,44)
+    line(shade,54,54,136,54)
+    // Flush canopy
+    poly(paint,23,22,49,13,67,8,74,7,91,7,102,9,113,14,135,26,85,26,50,22)
+    poly(ink,24,22,50,12,66,8,55,13,44,22)
+    line('#9bc3da',29,20,49,13,60,10)
+    line(shine,42,20,56,12,67,8,75,7,91,7,102,9,112,14)
+    rect(flash,72,8,20)
+    poly(ink,45,21,58,13,70,10,93,10,102,12,129,27,83,26,52,24)
+    poly('#284369',49,21,59,15,72,12,93,12,102,14,121,25,72,23)
+    poly('#5686a7',49,21,59,15,72,12,93,12,101,14,111,20,83,17,63,19)
+    line('#a8dbf3',53,19,61,15,71,12,93,12,101,14)
+    poly('#75b5ce',87,12,93,12,79,24,74,23)
+    cabin(77,24)
+    poly(ink,63,13,72,11,67,25,58,24)
+    rect(steel,63,17,2,5)
+    line(ice,109,12,130,24)
+    line(shade,61,24,61,32,67,43,79,48,115,46,119,41,119,30,117,26)
+    mirror(108,22)
+    poly(dark,123,32,141,31,134,49,120,51,123,43)
+    poly(ink,125,33,140,32,132,47,123,49)
+    poly(low,126,35,132,33,128,45,124,46)
+    line(flash,122,32,140,30)
+    rect(amber,125,29,5,2)
+    if(look.aero!==2){
+      const up=spirit?9:16
+      poly(ink,5,24,10,up+4,2,up+3,2,up,22,up,23,up+4,16,up+5,22,22,9,26)
+      poly(low,8,24,12,up+3,15,up+3,19,22)
+      rect(paint,3,up+1,19,2)
+      rect(flash,4,up+1,13)
+      line(shine,13,up+4,18,22)
+    }
+    poly(ink,3,29,9,27,26,28,18,35,3,36)
+    rect('#ad1734',4,30,14,4);rect('#f54245',5,30,10,3)
+    rect('#ffc2a7',5,30,6);rect(amber,15,30,4,2)
+    rect(shine,4,37,12);rect(dark,4,44,12,3);exhaust()
+    if(!spirit){
+      poly(ink,157,27,173,21,178,22,178,32,169,30)
+      poly(paint,160,27,172,23,174,24,174,30)
+      rect(ice,175,23,2,7)
+      line(flash,162,26,172,23)
+    }else{
+      line(shade,158,27,170,31,182,33)
+      rect(black,54,53,86,4);rect(steel,55,53,80)
+    }
+    poly(ink,170,32,184,34,192,39,183,39,177,37)
+    line(ice,174,33,183,35,189,38)
+    rect(amber,178,35,4,2);rect(white,185,36,3,2)
+    poly(ink,178,45,194,41,194,51,182,52)
+    rect(steel,188,45,5);rect(graphite,188,48,6)
+    rect(paint,174,52,20,3);rect(shine,178,52,15)
+    if(spirit)rect(black,173,54,23,3)
+  }
+
+  function drawRallySedan(){
+    // Impreza. Four doors, tall greenhouse, flared arches and a bonnet scoop.
+    const wrx=paintIndex===11
+    poly(ink,2,20,9,16,27,16,47,4,60,1,103,1,114,4,137,20,168,21,188,25,
+      192,28,192,37,195,41,194,57,23,57,6,53,1,47,1,37,3,34)
+    poly(low,4,21,9,17,33,16,133,21,166,22,185,25,191,29,190,37,193,42,192,54,
+      19,54,5,50,3,44,4,36)
+    poly(base,4,20,9,17,40,16,130,21,168,22,186,26,190,29,191,38,186,44,128,42,
+      114,46,67,46,39,38,4,42)
+    poly(paint,4,20,12,17,57,15,132,21,165,22,188,27,187,30,132,29,91,27,23,24,5,25)
+    line(shine,7,18,28,17,62,21,121,23,167,22,186,26)
+    line(flash,9,18,24,17,43,19)
+    line(flash,126,23,165,22,181,25)
+    line(shade,17,28,44,27,111,30,158,29,186,33)
+    line(shine,18,29,44,28,111,31,158,30)
+    poly(low,55,35,76,43,128,42,141,39,136,49,55,49)
+    poly(shade,53,44,75,47,129,45,143,40,137,53,54,54)
+    poly(base,52,51,127,49,139,44,142,54,53,55)
+    line(shine,54,51,128,49,139,44)
+    // Steep rear windshield and two separate doors
+    poly(paint,25,17,48,5,61,2,100,2,113,5,136,21,84,22,41,18)
+    poly(ink,28,16,48,5,52,5,37,16)
+    line(steel,30,15,47,6)
+    line(shine,39,11,50,5,62,2,101,2,113,5,131,18)
+    rect(flash,62,3,38)
+    poly(ink,38,16,51,6,60,5,102,5,111,8,131,22,97,22,47,19)
+    poly('#304f72',43,16,53,8,65,7,102,7,109,9,124,20,96,20,48,17)
+    poly('#5985a6',43,16,53,8,65,7,102,7,109,9,117,15,92,12,56,14)
+    line('#a3d3e2',46,14,54,8,63,7,102,7,109,9)
+    poly('#80b8d9',69,7,75,7,65,17,60,17)
+    poly('#81b1d1',96,7,103,7,91,20,85,20)
+    cabin(84,20)
+    poly(ink,77,5,83,5,82,21,76,21)
+    line(ink,52,8,50,18)
+    line(ice,113,6,134,20)
+    line(steel,43,18,82,21,121,21)
+    line(dark,48,19,45,23,47,30,57,40,63,49,119,48,124,44,126,25,122,22)
+    line(dark,78,20,78,33,81,48)
+    handle(52,23);handle(85,25);mirror(114,18)
+    rect(amber,131,32,6,2);rect(white,132,32,4)
+    // Hood scoop facing forward
+    poly(ink,139,21,147,wrx?18:15,160,wrx?18:15,161,22)
+    poly(paint,142,21,149,wrx?19:16,157,wrx?19:16,157,22)
+    rect(flash,148,wrx?19:16,10)
+    if(look.aero!==2){
+      const up=wrx?12:3
+      poly(ink,4,up,25,up,24,up+4,19,up+5,24,17,5,18,6,up+3,4,up+3)
+      rect(base,5,up+1,18,2);rect(flash,6,up+1,15)
+      rect(low,8,up+3,8,16-up-2)
+      rect(paint,10,up+3,4,16-up-2)
+      rect(shine,10,up+3,1,16-up-2)
+    }
+    poly(ink,4,20,17,21,14,32,3,33)
+    rect('#a81238',5,21,10,10);rect('#ff4a49',5,22,8,8)
+    rect(ice,6,24,9,3);rect(amber,13,24,2,3);rect(white,6,22,6)
+    rect(shine,4,35,12);rect(dark,3,45,13,4);exhaust()
+    poly(ink,169,25,191,27,192,36,179,35,174,33)
+    poly(steel,172,26,190,28,191,34,180,34)
+    rect(ice,182,28,6,5);rect(white,183,29,4,3)
+    rect(amber,176,28,4,3);line(ice,172,26,188,28)
+    rect(paint,177,37,15,2)
+    rect(black,178,40,15,11)
+    rect(graphite,179,41,8,9)
+    rect(wrx?ice:amber,180,43,5,5)
+    rect(white,181,44,3,2)
+    rect(steel,189,43,4);rect(steel,189,46,4)
+    rect(shine,175,52,18)
+    rect(ink,173,55,21,2)
+    if(!wrx){
+      rect(shade,55,53,84,3);rect(shine,56,53,78)
+      rect('#ed392e',16,51,4,8);rect('#ed392e',135,51,4,8)
+    }
+  }
+
+  if(look.aero===1){
+    // Body-colour lip, vented front valance and tapered side extensions.
+    poly(ink,52,51,117,52,139,45,140,59,52,59)
+    poly(paint,53,53,113,53,138,48,138,56,54,56)
+    line(flash,57,53,115,53,136,49)
+    rect(shade,53,56,85)
+    poly(ink,174,48,180,53,195,51,196,59,171,59)
+    rect(paint,173,54,21,3);rect(flash,176,54,16)
+    rect(ink,182,46,11,3);rect(silver,184,47,8)
+    poly(ink,8,55,22,50,22,59,8,57)
+    rect(paint,10,55,11,2)
+  }
+  if(look.aero===2){
+    const deck=[21,24,18,19,26,18][model]
+    // Tall lattice strut, twin end plates and carbon-fibre lower trim.
+    poly(ink,5,deck,10,7,18,7,22,deck-2,15,deck-1,13,11,10,deck)
+    line(steel,7,deck-2,12,6,16,7,19,deck-3)
+    line(steel,10,deck-8,18,deck-4)
+    rect(ink,0,2,28,5);rect(graphite,1,3,25,2);rect(silver,4,3,20)
+    rect(ink,1,1,11,8);rect(steel,3,2,8);rect(paint,2,5,8,2)
+    poly(ink,51,47,66,52,127,51,141,42,141,60,51,60)
+    poly(graphite,53,51,71,54,125,53,139,48,139,57,54,57)
+    line(paint,54,54,73,56,123,55,136,52)
+    rect(steel,56,58,80)
+    rect(ink,172,54,24,6);rect(steel,175,57,21)
+    for(const y of [45,49])line(black,180,y,194,y+2)
+    poly(ink,8,54,22,52,21,60,7,56)
+    line(steel,7,55,18,58)
+    rect(ink,139,26,11,2);rect(shade,140,29,7)
+    for(let x=0;x<3;x++)line(ink,54+x*4,32,58+x*4,37)
+  }
   for (const x of axles) {
     // Three stepped rings follow the arch, including the painted inner lip.
     for (let dy=-19;dy<=6;dy++) {
       const width = (r:number) => Math.floor(Math.sqrt(r*r-Math.min(dy,0)**2))
       const w=width(19.1)
-      rect(dy<-13?shine:low,x-w,48+dy,2*w+1)
+      rect(look.aero===2?graphite:dy<-13?shine:low,x-w,48+dy,2*w+1)
       if (dy < -18) continue
       const v=width(18.3)
-      rect(dy<-5?paint:shade,x-v,48+dy,2*v+1)
+      rect(look.aero===2?black:dy<-5?paint:shade,x-v,48+dy,2*v+1)
       if (dy < -16) continue
       const u=width(16.7)
       rect(ink,x-u,48+dy,2*u+1)
     }
-    rect(flash,x-4,29,8)
+    rect(look.aero===2?steel:flash,x-4,29,8)
+    if(look.aero===2)for(const side of [-1,1]){
+      rect(silver,x+side*18,46,1)
+      rect(silver,x+side*15,38,1)
+      rect(silver,x+side*9,32,1)
+    }
   }
 }
 
-function paintWheel(ctx: Context, x: number, angle: number, model: number) {
+const wheels=[
+  {spokes:5, rim:11, metal:'#eff6ff', shadow:'#8694ab'},
+  {spokes:6, rim:11, metal:'#fff3d0', shadow:'#bda78b'},
+  {spokes:10,rim:12, metal:'#a1abc3', shadow:graphite},
+  {spokes:6, rim:12, metal:'#ffbd58', shadow:'#a05420'},
+  {spokes:5, rim:12, metal:'#525364', shadow:ink},
+  {spokes:8, rim:11, metal:'#faffff', shadow:'#b3c8de'},
+  {spokes:12,rim:11, metal:'#fcdb70', shadow:'#af6d24'},
+  {spokes:6, rim:12, metal:'#b1bbcd', shadow:steel},
+]
+const originalWheels=[0,1,2,7,0,4,7,0,6,2,4,5]
+const wheelChoices=[0,5,3,4,2]
+
+function paintWheel(ctx: Context, x: number, angle: number, design: number) {
   const y = 48
   function disc(c:string,r:number) {
     ctx.fillStyle = c
@@ -321,26 +673,23 @@ function paintWheel(ctx: Context, x: number, angle: number, model: number) {
       ctx.fillRect(x-w, y+dy, 2*w+1, 1)
     }
   }
-  const spokes = model === 2 ? 10 : model === 1 ? 6 : 5
-  const rim = model === 2 ? 12 : 11
-  const metal = model === 2 ? '#a1abc3' : model === 1 ? '#fff3d0' : '#eff6ff'
-  const shadow = model === 2 ? graphite : model === 1 ? '#bda78b' : '#8694ab'
+  const {spokes,rim,metal,shadow}=wheels[design]
   disc(ink,15)
   disc(black,14)
   disc(ink,13)
   disc(shadow,rim)
   disc(metal,rim-1)
   disc(ink,rim-2)
-  disc(model === 2 ? '#252338' : graphite,rim-4)
+  disc(design===4?'#868da1':design===2?'#252338':graphite,rim-4)
   ctx.fillStyle = '#e5342b'
   ctx.fillRect(x+rim-6,y-3,3,6)
   for(let i=0;i<spokes;i++) {
-    const phase = i*Math.PI*2/spokes + angle - (model === 2 && i%2 ? .24 : 0)
+    const phase = i*Math.PI*2/spokes + angle - (design===2 && i%2 ? .24 : 0)
     const dx=Math.sin(phase), dy=-Math.cos(phase)
     for(let r=2;r<rim-1;r++) {
       const u = x+Math.round(r*dx), v = y+Math.round(r*dy)
-      if (model === 2) {
-        ctx.fillStyle = steel
+      if (spokes>=8) {
+        ctx.fillStyle = shadow
         ctx.fillRect(u-1,v-1,2,2)
         ctx.fillStyle = metal
         ctx.fillRect(u,v-1,1,1)
@@ -357,18 +706,22 @@ function paintWheel(ctx: Context, x: number, angle: number, model: number) {
   disc(graphite,1)
 }
 
-export function drawCar(ctx: CanvasRenderingContext2D, model: number, wheelAngle: number, squat: number, paintIndex = model, frontAngle = wheelAngle): void {
-  if (!bodies[paintIndex]) {
-    const canvas = document.createElement('canvas')
+export function drawCar(ctx: Context, model: number, wheelAngle: number, squat: number, paintIndex = model, frontAngle = wheelAngle,look:Look=stock): void {
+  const key=[model,paintIndex,look.color,look.aero].join('/')
+  let canvas=bodies.get(key)
+  if (!canvas) {
+    canvas = document.createElement('canvas')
     canvas.width = 196
     canvas.height = 64
-    paintBody(canvas.getContext('2d')!, model, paintIndex)
-    bodies[paintIndex] = canvas
+    paintBody(canvas.getContext('2d')!, model, paintIndex,look)
+    if(bodies.size>=36)bodies.delete(bodies.keys().next().value!)
+    bodies.set(key,canvas)
   }
   ctx.save()
   ctx.imageSmoothingEnabled = false
-  ctx.drawImage(bodies[paintIndex], 0, Math.max(-1,Math.min(2,Math.round(squat))))
-  paintWheel(ctx,axles[0],wheelAngle,model)
-  paintWheel(ctx,axles[1],frontAngle,model)
+  ctx.drawImage(canvas, 0, bodyDrop(squat,look))
+  const design=(look.wheel?wheelChoices[look.wheel]:originalWheels[paintIndex])??0
+  paintWheel(ctx,axles[0],wheelAngle,design)
+  paintWheel(ctx,axles[1],frontAngle,design)
   ctx.restore()
 }

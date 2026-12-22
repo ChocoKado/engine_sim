@@ -1,0 +1,69 @@
+dialog:has(.route-panel){width:min(930px,96vw)}
+.route-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(10px,2.3vw,24px);align-items:center}
+.route-panel figure{position:relative;margin:0;overflow:hidden;border-radius:6px;background:#121724;border:2px solid #0d101c}
+#rt-view{width:100%;display:block}
+.route-panel figcaption{
+  position:absolute;bottom:0;width:100%;padding:5% 0 2%;text-align:center;display:flex;
+  background:linear-gradient(transparent,#070d1d);font-size:14px;color:var(--dim)
+}
+.route-panel figcaption span{flex:1}
+.route-panel figcaption span+span{border-left:1px solid #394559}
+.route-panel figcaption b{font:bold 17px var(--num);color:var(--cold)}
+.rt-rows{display:grid;gap:9px}
+.rt-options{display:flex;align-items:center;gap:5px}
+.rt-options b{font-size:14px;color:var(--dim);margin-right:3px}
+.rt-options button{
+  flex:1;white-space:nowrap;padding:2px;font-size:15px;min-width:0;
+  background:#282f42;border:1px solid #455066;box-shadow:inset 0 -3px #151a2a
+}
+.rt-options button[aria-pressed=true]{border-color:var(--hot);color:#ffc493;background:#442c2f;box-shadow:inset 0 -3px #9f4f3c}
+@media(orientation:landscape) and (max-width:735px){
+  .route-panel{grid-template-columns:1fr 1.16fr;gap:10px}
+  .rt-options{gap:4px}
+  .rt-options b,.rt-options button,.route-panel figcaption{font-size:12px}
+  .route-panel figcaption b{font-size:14px}
+}
+@media(orientation:landscape) and (max-height:390px){
+  .rt-rows{gap:5px}
+  .rt-options button{min-height:clamp(32px,11.5dvh,44px)}
+  .route-panel figure{max-width:104dvh;width:100%;margin:auto}
+  dialog:has(.route-panel) .title{padding-block:0}
+  dialog:has(.route-panel) #content{padding:5px 12px}
+  dialog:has(.route-panel) #actions{padding-block:4px}
+}
+@media(orientation:portrait){
+  dialog:has(.route-panel){width:min(510px,95vw)}
+  .route-panel{grid-template-columns:1fr}
+  .rt-options b,.rt-options button{font-size:14px}
+}
+@media(max-width:355px){
+  dialog:has(.route-panel) #content{padding-inline:10px}
+  .rt-options button{font-size:12px}
+}
+
+/* The alternate gauge keeps the existing shift lights, fault and telemetry. */
+#tachNeedle,.rt-analogue #bar,.rt-analogue #scale{display:none}
+.rt-analogue .gauge{
+  display:grid;grid-template-columns:53% 47%;grid-template-rows:minmax(0,1fr);height:clamp(46px,16.3dvh,156px);align-items:center
+}
+.rt-analogue #tachNeedle{
+  display:block;width:100%;height:100%;object-fit:contain;image-rendering:auto;min-height:0;min-width:0
+}
+.rt-analogue .read{display:grid;height:100%;align-items:center;justify-content:stretch}
+.rt-analogue .read .dash{display:contents}
+.rt-analogue .read #lights{grid-row:1}
+.rt-analogue .read>div:first-child{text-align:right;white-space:nowrap}
+.rt-analogue .read b{font-size:min(6.1dvh,4vw,60px)}
+.rt-analogue .read small{font-size:min(3.2dvh,1.85vw,19px);margin-left:5px}
+.rt-analogue #lights i{width:min(1.6vw,14px)}
+.rt-analogue .signal{gap:4px}
+@media(orientation:portrait){
+  .rt-analogue .gauge{height:10.5dvh}
+  .rt-analogue .read b{font-size:min(4.6dvh,8vw)}
+  .rt-analogue .read small{font-size:1.7dvh}
+  .rt-analogue #lights i{width:2.8vw}
+}
+@media(orientation:landscape) and (max-width:700px){
+ .rt-analogue #fault{font-size:10px}
+ .rt-analogue #fault svg{width:18px}
+}

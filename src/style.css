@@ -2,7 +2,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;overflow:hidden;background:var(--bg);color:#f7f7fc;font:15px/1.45 system-ui,'Microsoft JhengHei',sans-serif;overscroll-behavior-y:none}
 button,input{color:inherit;font:inherit;cursor:pointer}
-button,header,h1,.vehicle,nav,.read,.title,.controls,.pedals,.switch,.foot,#actions,.between{display:flex;align-items:center}
+button,header,#tools,h1,.vehicle,nav,.read,.title,.controls,.pedals,.switch,.foot,#actions,.between{display:flex;align-items:center}
 button{background:transparent;justify-content:center;border:1px solid transparent;border-radius:6px;gap:8px;font-weight:700;min-height:44px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 button:disabled{opacity:.48;cursor:default}
 button:active:not(:disabled){transform:translateY(1px)}
@@ -21,6 +21,7 @@ main{position:relative;height:100vh;height:100dvh;isolation:isolate;overflow:hid
 #hub:after,.world:after{position:absolute;content:'';inset:0;background:linear-gradient(#05081888,transparent 24%,transparent 68%,#080d1fbb);pointer-events:none}
 .world:after{background:linear-gradient(#05071985,transparent 21%,transparent 53%,#0a0d2090 75%,#090a18eb)}
 header{position:absolute;z-index:3;top:var(--t);inset-inline:var(--x);gap:clamp(5px,1vw,14px);pointer-events:none}
+#tools{gap:inherit}
 .spacer{flex:1}
 h1{margin:0;position:relative;font:1000 italic clamp(23px,6.6dvh,54px)/1 Arial,sans-serif;letter-spacing:-.06em;text-shadow:0 .09em #0c1022,0 0 .2em #05081a;color:#fff6e7}
 h1 img{width:1.2em;height:.87em;margin-right:.2em;filter:drop-shadow(0 3px #1d192b)}
@@ -215,12 +216,19 @@ input[type=checkbox]{height:20px;width:20px}
  #lights{gap:2px}
  #auto,.drive button{gap:2px}
 }
+@media(orientation:landscape) and (max-width:760px){
+ #records span,#profile .lucide-gamepad-2{display:none}
+}
 @media(orientation:landscape) and (max-width:700px){
  #auto>span,#runData svg,#hold svg,nav [data-mode=road] svg:last-child{display:none}
  header button{padding-inline:5px;min-width:36px}#runData{font-size:11px}
+ h1{font-size:clamp(19px,5.4dvh,32px)}
  .stats strong{font-size:16px}.stats em{font-size:9px}
  .dash{gap:1px}
  nav button{font-size:12px;gap:3px}
+}
+@media(orientation:landscape) and (max-width:590px){
+ #tools .lucide{display:none}
 }
 @media(min-aspect-ratio:5/2){#game,#bay{object-position:50% 50%}#position{display:none}.drive{--bank:17vw}}
 
@@ -263,16 +271,18 @@ input[type=checkbox]{height:20px;width:20px}
  :root{--x:3vw;--t:max(1.6dvh,env(safe-area-inset-top))}
  #hub{background:linear-gradient(#131b30,#101321 60%)}
  #bay{mask-image:linear-gradient(transparent,#000 17%,#000 83%,transparent)}
- #choose,#choose:active{top:13dvh;max-width:97vw}
+ #choose,#choose:active{top:max(13dvh,104px);max-width:97vw}
  #choose b{font-size:clamp(20px,5.7vw,40px)}
  #spec{font-size:clamp(11px,2.9vw,17px);padding-inline:6px}
- #prev,#next{top:36dvh;width:11vw;height:58px;padding:0;margin-top:-29px}
+ #prev,#next{top:37dvh;width:11vw;height:58px;padding:0;margin-top:-29px}
  #prev{left:1.7vw}#next{right:1.7vw}
  #position{top:56dvh}#position i{width:4vw}
  header{gap:4px}
  header button,#scene{font-size:13px;min-width:min(10vw,42px);height:43px;padding:3px}
  header #home span,#auto>span,#runData svg,#cut span,#records span,#profile .lucide-gamepad-2{display:none}
  h1{font-size:min(5.2vw,32px)}
+ #tools{position:absolute;top:48px;inset-inline:0;justify-content:center;gap:6px}
+ #tools button{height:34px;padding-inline:10px;font-size:13px}
  #runData{position:absolute;top:48px;left:50%;transform:translateX(-50%);height:28px;font-size:13px;padding-inline:8px}
  nav{display:grid;grid-template-columns:1fr 1fr;gap:1dvh;bottom:max(4dvh,env(safe-area-inset-bottom))}
  nav button{height:10dvh;font-size:clamp(15px,4.5vw,24px)}

@@ -1,5 +1,5 @@
 import type {Car} from './data'
-import {drawCar} from './cars'
+import {drawCar,type Look} from './cars'
 
 type Brush=CanvasRenderingContext2D
 const width=480, height=216
@@ -561,15 +561,15 @@ export function makeGarageArt(canvas:HTMLCanvasElement){
   const parked=layer(width,height), carArt=layer(196,64)
   const fan=Array.from({length:12},(_,i)=>vent(i))
   const {box}=pixels(ctx)
-  let prev:Car|undefined,last=-1
-  return (car:Car,now:number)=>{
+  let prev:Car|undefined,prevLook:Look|undefined,last=-1
+  return (car:Car,now:number,look:Look)=>{
     const frame=Math.floor(now/66)
-    if(prev===car&&frame===last)return
+    if(prev===car&&prevLook===look&&frame===last)return
     last=frame
-    if(prev!==car){
-      prev=car
+    if(prev!==car||prevLook!==look){
+      prev=car;prevLook=look
       carArt.clearRect(0,0,196,64)
-      drawCar(carArt,car.sprite,0,0,car.paint)
+      drawCar(carArt,car.sprite,0,0,car.paint,0,look)
       parked.drawImage(interior,0,0)
       // Short distorted reflection on the epoxy, strongest next to the tyres.
       for(let y=0;y<41;y++){

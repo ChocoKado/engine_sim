@@ -1,0 +1,51 @@
+dialog:has(.bay-panel){width:min(940px,96vw)}
+.bay-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,1.08fr);gap:14px;align-items:start}
+.bay-stage{margin:0;overflow:hidden;border-radius:7px;border:2px solid #0b101f;background:#0a0e1b}
+#bayCanvas{width:100%;height:auto;display:block;cursor:pointer;image-rendering:pixelated}
+.bay-stage figcaption{
+  display:flex;justify-content:space-between;align-items:center;padding:6px 10px;
+  background:#121829;font-size:12px;color:var(--dim);border-top:1px solid #263149
+}
+.bay-stage figcaption b{color:var(--cold);font:700 12px var(--num)}
+.bay-side{display:grid;gap:10px;min-width:0}
+.bay-slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.bay-slots button{
+  min-height:38px;padding:3px 4px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  background:#262e42;border:1px solid #414c64;box-shadow:inset 0 -2px #141a29
+}
+.bay-slots button.upgraded{color:#ffe49c;border-color:#8d7340}
+.bay-slots button.warn{color:#ff9e8a;border-color:#9e4a47}
+.bay-slots button.muted{opacity:.58}
+.bay-slots button[aria-pressed=true]{background:#3c2a30;border-color:var(--hot);color:#fff3df;opacity:1}
+.bay-detail{background:#141a29;border:1px solid var(--line);border-radius:8px;padding:11px 12px}
+.bay-detail strong{font-size:15px}
+#content .bay-detail output{font-size:13px}
+#content .bay-detail output.critical{color:#ff9682}
+.bay-bar{height:4px;background:#0b0f1b;border-radius:2px;margin:7px 0 8px;overflow:hidden}
+.bay-bar i{display:block;height:100%;background:var(--cold)}
+#content .bay-detail p{margin:5px 0 10px;font-size:13px;line-height:1.5}
+#content .bay-detail p:last-child{margin-bottom:0}
+#bayToggle{width:100%;min-height:40px;font-size:14px}
+@media(orientation:landscape) and (max-height:530px){
+  dialog:has(.bay-panel){max-height:98dvh}
+  dialog:has(.bay-panel) .title{padding-block:0}
+  dialog:has(.bay-panel) #content{padding:7px 12px}
+  dialog:has(.bay-panel) #actions{padding-block:5px}
+  .bay-panel{gap:10px;align-items:center}
+  .bay-stage{max-width:calc(126dvh - 110px);width:100%;justify-self:center}
+  .bay-side{gap:7px}
+  .bay-slots{gap:4px}
+  .bay-slots button{min-height:clamp(30px,9.6dvh,38px);font-size:12px}
+  .bay-detail{padding:8px 10px}
+  .bay-detail strong{font-size:14px}
+  #content .bay-detail p{margin:4px 0 7px;font-size:12px;line-height:1.4}
+  #bayToggle{min-height:35px;font-size:13px}
+}
+@media(orientation:portrait){
+  dialog:has(.bay-panel){width:min(520px,95vw)}
+  .bay-panel{grid-template-columns:minmax(0,1fr);gap:10px}
+  .bay-slots{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:360px){
+  .bay-slots button{font-size:12px}
+}

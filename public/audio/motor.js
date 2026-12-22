@@ -2,9 +2,12 @@
 const TAU = 2 * Math.PI
 const clamp = x => Math.max(0, Math.min(1, x))
 const pulseStrengths = {
+  3: [1.14, .89, .99],
   4: [1.13, .85, 1.03, .91],
   6: [1.04, .97, 1, 1.02, .91, .96],
-  8: [.98, 1.07, .91, 1.02, 1, .97, 1.03, .94]
+  8: [.98, 1.07, .91, 1.02, 1, .97, 1.03, .94],
+  10: [1.08, .92, 1.03, .95, 1.01, .94, 1.05, .91, .99, 1.04],
+  12: [1.05, .95, 1.02, .96, 1.01, .94, 1.04, .93, .99, 1.03, .95, 1.01]
 }
 // For a cross-plane V8, one bank has a 90/180/270/180-degree rhythm.
 const v8Banks = [1, -1, 1, -1, -1, 1, -1, 1]
@@ -162,6 +165,8 @@ export class EngineVoice {
     const d=this.decay, bp=this.filters, gainTarget=this.running ? 1-d[11] : 0
     const valveStep = (24000/rate)*(1.09-.13*this.ventLevel)
     const variation = pulseStrengths[n]
+    const customOrder = Array.isArray(s.order) && s.order.length===n ? s.order : null
+    const splitBanks = customOrder && typeof s.layout==='string' && /^[VH]/.test(s.layout)
     const overrun = (1-idle)*(1-load)
     // At the limiter the pedal stays open while cylinder charge falls. Soften
     // only new firing pulses, letting the pipe and compressor ring out.
@@ -174,9 +179,11 @@ export class EngineVoice {
       if (this.phase>=this.threshold) {
         this.phase -= this.threshold
         this.fire = (this.fire+1)%n
-        const amplitude = variation[this.fire]*(1-.38*cut)*(1+this.noise()*(.11+.16*idle+.36*overrun))
+        const cyl = customOrder ? (customOrder[this.fire]-1)%n : this.fire
+        const pulseGain = variation ? variation[cyl] : 1
+        const amplitude = pulseGain*(1-.38*cut)*(1+this.noise()*(.11+.16*idle+.36*overrun))
         this.threshold=1+this.noise()*(.01+.046*idle+.013*(1-load))
-        const bank = n===8 ? v8Banks[this.fire] : 0
+        const bank = customOrder ? (splitBanks ? (cyl%2 ? -1 : 1) : 0) : (n===8 ? v8Banks[this.fire] : 0)
         const strength = amplitude*(1+bank*.39)
         this.bank += amplitude*bank
         this.slow += strength; this.fast += strength

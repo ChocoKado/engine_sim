@@ -2,6 +2,7 @@
  * capacities in mm, display pressures in bar and road speed in km/h. The flow
  * maps, combustion efficiency and wear thresholds are game calibrations. */
 import {cars, mods, hasTurbo, type Mode, type Car, type Setup, type Induction} from './data.ts'
+import {mapValue, newHealth, condition} from './components.ts'
 export {cars, type Mode, type Car, type Setup, type Induction} from './data.ts'
 
 const cycle = 4 * Math.PI
@@ -26,6 +27,12 @@ export class Simulation {
   hp = 0
   temp = 85
   wear = 0
+  health = newHealth()
+  valveFloat = false
+  gripScale = 1
+  airScale = 1
+  fuelDelivery = 1
+  private burnTiming = NaN
   speed = 0
   gear = 1
   distance = 0
@@ -82,8 +89,8 @@ export class Simulation {
   private secondary = 0
   private inductionType: Induction
 
-  constructor(model: number, setup: Setup) {
-    this.car = cars[model]
+  constructor(model: number | Car, setup: Setup) {
+    this.car = typeof model==='number' ? cars[model] : model
     this.setup = setup
     this.inductionType = setup.induction
     this.rpm = this.car.idle
@@ -103,25 +110,35 @@ export class Simulation {
   // with a Wiebe burn fraction. A positive timing offset advances combustion.
   private buildCycle() {
     const s = this.setup
-    const key = [s.bore, s.stroke, s.compression, s.timing].join('/')
+    const key = [s.bore, s.stroke, s.compression].join('/')
     if (key === this.geometry) return
     this.geometry = key
     this.swept = Math.PI / 4 * s.bore ** 2 * s.stroke * 1e-9
     const clearance = 1 / (s.compression - 1)
     const rodRatio = 3.35
-    let burned = 0
     for (let i = 0; i < points; i++) {
       const theta = i * cycle / points
       const piston = 1 - Math.cos(theta) + rodRatio - Math.sqrt(rodRatio ** 2 - Math.sin(theta) ** 2)
       this.volume[i] = this.swept * (clearance + piston / 2)
       if (i) this.adiabatic[i] = (this.volume[i - 1] / this.volume[i]) ** gamma
-      const progress = clamp((i * 6 - 343 + s.timing) / 55)
+    }
+    this.gas.fill(0)
+    this.lastWork.fill(0)
+  }
+
+  // An ignition change affects heat release, not the already trapped air
+  // mass. Quantize to a tenth of a degree to keep map sweeps inexpensive.
+  private setIgnition(timing:number){
+    timing=Math.round(timing*10)*0.1
+    if(timing===this.burnTiming)return
+    this.burnTiming=timing
+    let burned=0
+    for(let i=0;i<points;i++){
+      const progress = clamp((i * 6 - 343 + timing) / 55)
       const fraction = 1 - Math.exp(-6.9 * progress ** 3)
       this.release[i] = fraction - burned
       burned = fraction
     }
-    this.gas.fill(0)
-    this.lastWork.fill(0)
   }
 
   private updatePhase() {
@@ -146,6 +163,10 @@ export class Simulation {
       (this.swept * this.car.cylinders / 0.003) ** 0.32
     const belt = clamp(0.57 + 0.5 * ratio + 0.22 * (s.size - 0.5))
     let target = 0, target2 = 0, lag = 0.21 + 0.46 * s.size, drive = 0, loss = 0
+    const hw=s.hardware
+    const turboActive=hasTurbo(s.induction)
+    const turboHealth=turboActive?this.health.turbo:1
+    if(turboActive)lag *= (hw?.turbo ? .76 : 1)*(hw?.controller ? .86 : 1)
     const lag2 = s.induction === 'compound' ? lag * 1.25 : lag * 0.65
     switch (s.induction) {
       case 'turbo': target = flow; break
@@ -169,8 +190,8 @@ export class Simulation {
       target = Math.max(target, 0.93)
       target2 = Math.max(target2, 0.8)
     }
-    target = clamp(target) * energy
-    target2 = clamp(target2) * energy
+    target = clamp(target) * energy * Math.sqrt(turboHealth)
+    target2 = clamp(target2) * energy * Math.sqrt(turboHealth)
     this.turbine = approach(this.turbine, target, dt, target > this.turbine ? lag : 0.58 + 0.3 * s.size)
     this.secondary = approach(this.secondary, target2, dt, target2 > this.secondary ? lag2 : 0.71)
     let turbo = this.turbine ** 2
@@ -185,8 +206,10 @@ export class Simulation {
     this.driven = drive * loss * demand * s.boost
     this.spool = drive > 0 ? Math.max(ratio, this.turbine) : this.turbine
     const taper = 1 - clamp((ratio - 0.7) * 2.5) * Math.max(0, 0.3 - 0.46 * s.size)
-    const pressure = s.induction === 'na' ? 0 : s.boost * (drive + turbo * taper) * demand
-    this.boost = approach(this.boost, pressure, dt, 0.049)
+    const control = hw?.controller && turboActive ?
+      mapValue(hw,'boostMap',ratio)*.01*(.5+.5*this.health.controller) : 1
+    const pressure = s.induction === 'na' ? 0 : s.boost * (drive + turbo * taper) * demand * control
+    this.boost = approach(this.boost, pressure, dt, hw?.intercooler ? .082 : .049)
   }
 
   // Integrate each trapped charge independently through compression and
@@ -238,7 +261,7 @@ export class Simulation {
   get targetRpm() { return this.coupledRpm(this.gear) }
   get lockup() { return this.lockTimer > 0 }
   get limiting() { return this.limiter }
-  get fault() { return this.wear >= 0.3 }
+  get fault() { return this.wear >= 0.3 || condition(this.health)<=.7 }
   private get idle() {
     // The same small governor corrections can be heard on the road, on the
     // rollers and in neutral. Fast idle settles as coolant warms up.
@@ -250,7 +273,9 @@ export class Simulation {
   private get inertia() {
     const {car, setup} = this
     const relativeSize = (setup.bore / car.stock.bore) ** 2 * setup.stroke / car.stock.stroke
-    return car.inertia * relativeSize * mods.flywheel[setup.flywheel].inertia
+    const hw=setup.hardware
+    const rotating=1+(hw?.piston??0)*.022+(hw?.rod??0)*.018-(hw?.crank??0)*.115
+    return car.inertia * relativeSize * mods.flywheel[setup.flywheel].inertia * rotating
   }
 
   private shaft(gear: number) {
@@ -296,7 +321,12 @@ export class Simulation {
       this.lockTimer = clamp(0.19 + 0.64 * mismatch, 0.23, 0.64)
     }
     if (this.setup.damage && excess > 0) {
-      this.wear = clamp(this.wear + Math.min(0.68, 0.33 + 1.75 * excess))
+      const shock=Math.min(0.68, 0.33 + 1.75 * excess)
+      const h=this.health,hw=this.setup.hardware
+      h.rod=clamp(h.rod-shock*(hw?.rod ? .48 : 1))
+      h.crank=clamp(h.crank-shock*(hw?.crank ? .31 : .69))
+      h.valves=clamp(h.valves-shock*(hw?.valves ? .22 : .53))
+      this.wear = Math.max(this.wear,1-h.rod,1-h.crank,1-h.valves)
     }
   }
 
@@ -425,11 +455,13 @@ export class Simulation {
     const front = clamp(0.52 - this.acceleration / 9.81 * 0.20, 0.25, 0.8)
     const normal = weight * (awd ? 1 : fwd ? front : 1 - front)
     const cold = clamp((75-this.tireTemp)/50), hot = clamp((this.tireTemp-92)/65)
-    const mu = (1.145 - 0.065*cold - 0.33*hot) * (1-0.32*this.tireWear)
+    const mu = (1.145 - 0.065*cold - 0.33*hot) * (1-0.32*this.tireWear) * this.gripScale
     const grip = normal * mu * (this.lockup ? 0.37 : 1)
-    const loss = 0.5 * 1.225 * car.cd * car.area * v * v + weight * car.crr
+    const loss = 0.5 * 1.225 * this.airScale * car.cd * car.area * v * v + weight * car.crr
     // All four brakes can hold the full contact force even on warm AWD tyres.
-    const braking = weight * Math.max(1.05, mu) * this.brake
+    // Reserve brake torque to overcome a driven axle when the driver presses
+    // both pedals. The net force below is still capped by available tyre grip.
+    const braking = weight * Math.max(1.05, mu) * this.brake * (1 + .42*this.brake**3)
     // First solve the coupled acceleration, then limit contact force. Reflected
     // engine inertia is upstream of the tyre, not part of the chassis mass.
     const rolling = mass * 1.033
@@ -465,6 +497,7 @@ export class Simulation {
     this.running = this.launch = this.twoStep = this.antiLag = false
     this.hp = this.torque = this.rpm = this.throttle = this.boost = this.load = this.spool = 0
     this.slip = this.clutchSlip = this.knock = 0
+    this.valveFloat=false
   }
 
   private tick(dt: number, pedal: number, mode: Mode, paddles: boolean, fullManual: boolean) {
@@ -504,32 +537,78 @@ export class Simulation {
     let ve = v1 + (v2 - v1) * clamp((this.rpm - r1) / (r2 - r1))
     ve *= 1 + (s.cam - 0.5) * (rev * 0.5 - 0.24) + (s.exhaust - 0.4) * rev ** 2 * 0.1
     ve *= ecu.gain * (pipe.low + (pipe.high - pipe.low) * clamp((rev - 0.3) / 0.58))
-    const lean = Math.max(0, 1 - s.fuel)
-    const knock = Math.max(0, s.compression + 3.6 * this.boost + 0.17 * s.timing +
+    const hw=s.hardware,h=this.health
+    if(hw?.camshaft)ve*=.93+.17*rev
+    // High lift and worn springs lower the valve control limit. A transient
+    // float first loses cylinder filling, sustained abuse can ruin the head.
+    const valveLimit=car.redline+380+(hw?.valves?950:0)-(hw?.camshaft?230:0)-900*(1-h.valves)
+    const float=clamp((this.rpm-valveLimit)/290)
+    this.valveFloat=float>0 && !car.rotor
+    ve*=(1-.33*float)*(1-.4*(1-h.camshaft))
+    const timing=s.timing + mapValue(hw,'timingMap',rev)
+    this.setIgnition(timing)
+    const requested=s.fuel+mapValue(hw,'fuelMap',rev)*.01
+    // Flow limits govern actual mixture. Raising fuel demand alone cannot
+    // compensate for a saturated injector or a collapsing rail pressure.
+    const sizeRatio=this.swept/(Math.PI/4 * car.stock.bore**2 * car.stock.stroke*1e-9)
+    const flow=(1+this.boost)*sizeRatio*this.load*rev*requested
+    const injector=(hw?.injectors?4.1:2.15)*(.45+.55*h.injectors)
+    const pump=(hw?.pump?4:2.32)*(.4+.6*h.pump)
+    this.fuelDelivery=clamp(Math.min(injector,pump)/Math.max(.01,flow))
+    const fuel=clamp(requested*this.fuelDelivery,.6,1.4)
+    const lean = Math.max(0, 1 - fuel)
+    const intercooling=(hw?.intercooler ? 1 : 0)*h.intercooler - (1-h.intercooler)
+    const knock = Math.max(0, s.compression + (3.6-.46*intercooling) * this.boost + 0.17 * timing +
       lean * 6 + Math.max(0, this.temp - 100) / 12 - 12.5) * this.load
     this.knock = clamp(knock / 3)
     const charge = atm * (1 + this.boost) * ve * (0.115 + 0.885 * this.load)
-    const intakeK = 308 + 31 * this.boost + 0.23 * (this.temp - 85)
-    const efficiency = 0.865 * (1 - 4 * (s.fuel - 1) ** 2 - 0.27 * lean) *
-      (1 - 0.001 * s.timing ** 2) * (1 - clamp(knock * 0.039, 0, 0.34))
+    const intakeK = 308 + (31-17*intercooling) * this.boost + 0.23 * (this.temp - 85)
+    const efficiency = 0.865 * (1 - 4 * (fuel - 1) ** 2 - 0.27 * lean) *
+      (1 - 0.001 * timing ** 2) * (1 - clamp(knock * 0.039, 0, 0.34))
     const indicated = this.cylinders(dt, charge, intakeK, efficiency)
     const capacity = this.swept * car.cylinders
     const pistonSpeed = 2 * s.stroke / 1000 * this.rpm / 60
-    const friction = 65000 + 165 * pistonSpeed ** 2 + atm * (1 - this.load) * 0.82
+    const friction = 65000 + (hw?.valves?2400:0) + 165 * pistonSpeed ** 2 + atm * (1 - this.load) * 0.82
     this.torque = Math.max(0, (indicated * (1 - this.driven) - friction * capacity / cycle) *
-      (1 - this.wear * 0.52))
+      (1 - this.wear * 0.52)*(.4+.6*this.fuelDelivery))
     // Launch cuts spark for 36 ms each pulse. The open throttle still
     // feeds the turbine and stores energy for release.
     if (this.quick || this.limiter || (this.twoStep && this.popTimer > 0.081)) this.torque = 0
     this.hp = this.torque * this.rpm / 7120.91
     const heat = this.load * rev * (25 + 19 * Math.max(0, this.boost - 0.65) + knock * 9 + 95 * lean) +
       (this.antiLag ? 48 : this.twoStep ? 13 : 0)
-    this.temp = approach(this.temp, 83 + heat - Math.min(9, this.speed * 0.05), dt, 12)
+    const heatFactor=(hw?.radiator ? .66 : 1)*(1+.85*(1-h.radiator))
+    this.temp = approach(this.temp, 83 + heat*heatFactor - Math.min(9, this.speed * 0.05), dt, 12)
     if (s.damage) {
-      // A normal limiter cut protects the engine. Only abnormal combustion,
-      // overheating and mechanically forced downshifts accrue damage.
-      const stress = Math.max(0, this.temp - 114) / 11 + knock * 0.47 + Math.max(0, this.boost - 1.5)
-      this.wear = clamp(this.wear + dt * stress ** 2 * 0.027)
+      const overheat=Math.max(0,this.temp-114)/11
+      const stress=overheat+knock*.47+Math.max(0,this.boost-1.5)
+      // There is no passive wear at a safe limiter. Load on each system
+      // depends on different failure mechanisms, not a shared HP pool.
+      h.piston=clamp(h.piston-dt*stress**2*(hw?.piston ? .009 : .027))
+      const pressure=Math.max(0,this.boost-1.25)*this.load
+      h.rod=clamp(h.rod-dt*pressure**2*rev*(hw?.rod ? .007 : .026))
+      h.crank=clamp(h.crank-dt*pressure**2*rev**2*(hw?.crank ? .006 : .021))
+      if(float && !this.lockup && this.rpm<=this.redline+35){
+        h.valves=clamp(h.valves-dt*float**2*.067)
+        h.camshaft=clamp(h.camshaft-dt*float*.019)
+      }
+      if(hasTurbo(s.induction)){
+        // A tired bearing cannot make commanded boost. It can still
+        // overspeed as the wastegate stays shut trying to reach the target.
+        const control=hw?.controller?mapValue(hw,'boostMap',rev)*.01:1
+        const demand=s.boost*control*this.load*clamp(this.spool*3)
+        const excess=Math.max(0,Math.max(demand,this.boost)-1.06-.56*s.size)
+        const heatLoad=excess**2+(this.antiLag ? .08 : 0)
+        h.turbo=clamp(h.turbo-dt*heatLoad*(hw?.turbo ? .017 : .094))
+        if(h.turbo<.12&&heatLoad>0)h.turbo=0 // bearing seizure
+        if(hw?.controller)h.controller=clamp(h.controller-dt*heatLoad*.012)
+      }
+      if(this.boost>0)h.intercooler=clamp(h.intercooler-dt*pressure**2*(hw?.intercooler ? .004 : .019))
+      h.radiator=clamp(h.radiator-dt*overheat**2*(hw?.radiator ? .003 : .012))
+      h.injectors=clamp(h.injectors-dt*Math.max(0,flow/injector-1)*.034)
+      h.pump=clamp(h.pump-dt*Math.max(0,flow/pump-1)*.032)
+      // Turbo failure loses pressure. Only internal failures seize the motor.
+      this.wear=Math.max(this.wear,1-h.piston,1-h.rod,1-h.crank,1-h.valves,1-h.camshaft)
       if (this.wear >= 1) {
         this.stop()
         return

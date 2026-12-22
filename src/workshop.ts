@@ -1,5 +1,6 @@
+import {partKeys,partSpec,condition,diagnosis,maps,mapKeys,type Part,type MapKey} from './components'
 import {cars, controls, mods, parts, inductionPrice, hasTurbo, driveCost, ratioBounds,
-  type ModKey, type Induction, type Drive, type BlowOff} from './data'
+  type Setup, type ModKey, type Induction, type Drive, type BlowOff} from './data'
 import {current, profile, money, litres, quote, install, chart} from './game'
 import {previewPull} from './dyno'
 import {drawPart} from './parts'
@@ -43,14 +44,16 @@ function drivetrain(drive:Drive){
 }
 
 export function showWorkshop(
-  modal:(title:string,html:string,actions:string)=>void, installed:()=>void
+  modal:(title:string,html:string,actions:string)=>void, installed:()=>void,
+  onBay?:(draft:Setup,back:()=>void)=>void, resume?:{draft:Setup;tab:number;curve:MapKey;top:number}
 ){
   const model=profile.model, car=cars[model], vehicle=current()
-  let draft={...vehicle.setup}, tab=0
+  let draft=resume?.draft??structuredClone(vehicle.setup),tab=resume?.tab??0,curve:MapKey=resume?.curve??'fuelMap'
   const redline=()=>car.redline+mods.ecu[draft.ecu].rpm
   modal('改裝工房 · '+car.code,`
     <div class="switch tabs" id="tuneNav" role="group" aria-label="改裝分類">
-      ${['進氣','排氣','ECU','傳動','本體','齒比'].map((t,i)=>'<button data-tab="'+i+'">'+t+'</button>').join('')}
+      ${['進氣','排氣','ECU','傳動','本體','齒比','零件','曲線'].map((t,i)=>'<button data-tab="'+i+'">'+t+'</button>').join('')}
+      ${onBay?'<button id="previewBay">引擎室</button>':''}
     </div>
     <div id="workarea">
       <div id="bench">
@@ -70,6 +73,11 @@ export function showWorkshop(
   const editor=el('editor'),canvas=el<HTMLCanvasElement>('previewChart'),apply=el<HTMLButtonElement>('apply')
   const stock=previewPull(model,car.stock)
   let timer:number|undefined
+  if(onBay)el('previewBay').onclick=()=>{
+    window.clearTimeout(timer)
+    const top=el('content').scrollTop
+    onBay(draft,()=>showWorkshop(modal,installed,onBay,{draft,tab,curve,top}))
+  }
   function showCurves(open:boolean){
     el('curves').hidden=!open
     el('curveSwitch').setAttribute('aria-expanded',String(open))
@@ -86,7 +94,7 @@ export function showWorkshop(
   function showCost(){
     const cost=quote(draft)
     apply.disabled=cost>profile.cash
-    el('installTotal').textContent=!Number.isFinite(cost)?'請檢查齒比':cost?'安裝 '+money(cost):'套用改裝'
+    el('installTotal').textContent=!Number.isFinite(cost)?'請檢查設定':cost?'安裝 '+money(cost):'套用改裝'
     if(profile.career)el('balance').textContent=Number.isFinite(cost)&&apply.disabled
       ? '還差 '+money(cost-profile.cash) : '餘額 '+money(profile.cash)
   }
@@ -151,7 +159,7 @@ export function showWorkshop(
         </div><p>${driveTip[draft.drive]}</p>`+
         choices('flywheel')+`<p>飛輪慣性 ${pct(mods.flywheel[draft.flywheel].inertia)}　輕量飛輪拉轉與掉轉更快，手動補油後要更快接合。</p>`+
         choices('clutch')+`<p>可承受 ${Math.round(car.clutchNm*mods.clutch[draft.clutch].capacity)} Nm　超出負荷會打滑。強化後能傳遞更多扭力，起步時更容易讓輪胎打滑。</p>`
-      default:return '<p>增加缸徑或行程可提高排氣量與轉動慣性。高壓縮比提升效率，也會增加高增壓下的爆震風險。</p>'
+      default:return car.rotor?'<p>轉子模型以等效燃燒室計算。調整等效尺寸可改變排氣量與慣性。</p>':'<p>增加缸徑或行程可提高排氣量與轉動慣性。高壓縮比提升效率，也會增加高增壓下的爆震風險。</p>'
     }
   }
   function gears(){
@@ -217,6 +225,80 @@ export function showWorkshop(
     }
     display()
   }
+  function components(){
+    const h=vehicle.health
+    const diag=diagnosis(h,car.rotor)
+    editor.innerHTML=`
+      <div class="between upgrade-title"><strong>${diag||'選擇升級零件'}</strong><span>最低耐久 ${pct(condition(h))}</span></div>
+      <div class="upgrades">${partKeys.map(k=>{
+        const spec=partSpec(k,car.rotor), selected=!!draft.hardware?.[k]
+        const turboOnly=k==='turbo'||k==='controller'
+        const inactive=turboOnly&&!hasTurbo(draft.induction)||k==='intercooler'&&draft.induction==='na'
+        return `<button data-upgrade="${k}" aria-pressed="${selected}" ${inactive&&!selected?'disabled':''}>
+          <span class="between"><b>${spec.name}</b><output class="${h[k]<=.70?'critical':''}">${pct(h[k])}</output></span>
+          <span class="upgrade-bar"><i style="width:${h[k]*100}%"></i></span>
+          <b>${selected?'✓ ':''}${spec.upgrade}</b>
+          ${tag(vehicle.installed.has(k),spec.price)}
+          <small>${inactive?'請先安裝'+(turboOnly?'渦輪':'增壓器'):spec.tip}</small>
+        </button>`
+      }).join('')}</div>
+      <p>亮橘色表示已選擇升級件，再按一次切回原廠。改裝會保留磨損，請到車庫維修。</p>`
+    for(const b of editor.querySelectorAll<HTMLButtonElement>('[data-upgrade]')){
+      const k=b.dataset.upgrade as Part
+      b.onclick=()=>{
+        draft.hardware={...draft.hardware,[k]:draft.hardware?.[k]?0:1}
+        const top=el('content').scrollTop
+        render();el('content').scrollTop=top
+      }
+    }
+  }
+  function mapsPanel(){
+    const key=curve, map=maps[key], ceiling=redline()
+    const lock=key==='boostMap'&&(!hasTurbo(draft.induction)||!draft.hardware?.controller)
+    const points=draft.hardware?.[key]?.slice()??[map.base,map.base,map.base,map.base]
+    editor.innerHTML=`
+      <div class="switch tabs">${mapKeys.map(k=>`<button data-map="${k}" aria-pressed="${k===key}">${maps[k].name}</button>`).join('')}</div>
+      ${lock?'<p>先選渦輪進氣，並在「零件」勾選電子增壓控制器。</p>':`
+      <div class="map-knot">
+        <svg viewBox="0 0 306 66" role="img" aria-label="${map.name}曲線">
+          <path d="M3 3H303 M3 33H303 M3 63H303 M103 3V63 M203 3V63" stroke="#4f5d77" stroke-dasharray="3 3"/>
+          <polyline fill="none" stroke="#ff975e" stroke-width="3"/>
+          ${points.map((_,i)=>`<circle cx="${3+i*100}" r="3" fill="#fff"/>`).join('')}
+        </svg>
+      </div>
+      ${points.map((value,i)=>{
+        const rpm=Math.round(i*ceiling/3)
+        return `<label class="map-row">${rpm} rpm<input type="range" aria-label="${rpm} rpm ${map.name}" min="${map.min}" max="${map.max}" value="${value}" step="1"><output></output></label>`
+      }).join('')}
+      <button id="flatMap" class="secondary">重設這條曲線</button>
+      <p>系統會在轉速節點間平滑調整。${key==='boostMap'?'目標增壓乘以各點比例。':'修正值加在 ECU 的全域設定上。'}${profile.career?'每條調整費 $120，重設免費。':''}</p>`}`
+    for(const b of editor.querySelectorAll<HTMLButtonElement>('[data-map]')){
+      b.onclick=()=>{curve=b.dataset.map as MapKey;mapsPanel()}
+    }
+    if(lock)return
+    function refreshMap(){
+      const line=points.map((v,i)=>{
+        const y=63-60*(v-map.min)/(map.max-map.min)
+        editor.querySelectorAll('circle')[i].setAttribute('cy',String(y))
+        editor.querySelectorAll('output')[i].textContent=(v>0&&key!=='boostMap'?'+':'')+v+map.unit
+        return (3+i*100)+','+y
+      })
+      editor.querySelector('polyline')!.setAttribute('points',line.join(' '))
+    }
+    refreshMap()
+    editor.querySelectorAll<HTMLInputElement>('.map-row input').forEach((slider,i)=>{
+      slider.oninput=()=>{
+        points[i]=+slider.value
+        draft.hardware={...draft.hardware,[key]:points.slice()}
+        refreshMap();update(true)
+      }
+      slider.onchange=()=>update()
+    })
+    el('flatMap').onclick=()=>{
+      draft.hardware={...draft.hardware,[key]:undefined}
+      mapsPanel();update()
+    }
+  }
   const tabs=document.querySelectorAll<HTMLButtonElement>('[data-tab]')
   function render(){
     tabs.forEach((b,i)=>b.setAttribute('aria-pressed',String(tab===i)))
@@ -226,11 +308,18 @@ export function showWorkshop(
       gears()
       return
     }
+    if(tab===6||tab===7){
+      if(tab===6)components()
+      else mapsPanel()
+      update()
+      return
+    }
     const list=controls[tab].filter(([key])=>
       (key!=='launchRpm'||mods.ecu[draft.ecu].launch)&&(tab!==0||draft.induction!=='na'))
-    editor.innerHTML=section()+list.map(([key,label,min,max,step])=>
-      `<label for="in-${key}" class="range"><span class="between">${label}<output id="out-${key}"></output></span><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${draft[key]}" id="in-${key}"></label>`
-    ).join('')
+    editor.innerHTML=section()+list.map(([key,baseLabel,min,max,step])=>{
+      const label=car.rotor&&key==='cam'?'高轉進氣埠':car.rotor&&(key==='bore'||key==='stroke')?'等效'+baseLabel:baseLabel
+      return `<label for="in-${key}" class="range"><span class="between">${label}<output id="out-${key}"></output></span><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${draft[key]}" id="in-${key}"></label>`
+    }).join('')
     for(const b of editor.querySelectorAll<HTMLButtonElement>('[data-part]')){
       const key=b.dataset.part as Induction
       drawPart(b.querySelector('canvas')!,key)
@@ -267,7 +356,8 @@ export function showWorkshop(
     update()
   }
   tabs.forEach((b,i)=>b.onclick=()=>{tab=i;render();el('content').scrollTop=0})
-  el('restore').onclick=()=>{draft={...car.stock,damage:vehicle.setup.damage};render();el('content').scrollTop=0}
+  el('restore').onclick=()=>{draft={...structuredClone(car.stock),damage:vehicle.setup.damage};render();el('content').scrollTop=0}
   apply.onclick=()=>{if(install(draft))installed()}
   render()
+  if(resume)el('content').scrollTop=resume.top
 }
