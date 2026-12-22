@@ -119,3 +119,12 @@
   #bench #previewChart{max-height:calc(92dvh - 230px);object-fit:contain}
   #bench{top:43px}
 }
+#tuneNav #toChassis{flex:1.95;color:var(--cold);background:#233946}
+@media(max-width:680px){
+ #content #tuneNav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+ #tuneNav #previewBay{grid-column:auto}
+ #tuneNav #toChassis{font-size:12px;white-space:normal;line-height:1.12}
+ #content:has(#tuneNav){scroll-padding-top:90px}
+ #content:has(#tuneNav) #bench{top:85px}
+ #content:has(.map-grid) .grid-edit{top:78px}
+}

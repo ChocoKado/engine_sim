@@ -138,24 +138,32 @@ test('events fire once, stop drains tails and restart does not replay history',(
   assert.equal(peak(out[2]),0)
 })
 
-test('four separate worklet gain paths, stock EQ and transparent headroom',async t=>{
+test('seven separate worklet gain paths, stock EQ, perspective, suspension and transparent headroom',async t=>{
   const connections=[], param=()=>({value:1,setTargetAtTime(v){this.value=v}})
   const node=()=>({connect(target,i=0){connections.push([this,target,i])}})
-  let worklet,safety,filter
+  let worklet,safety
+  const filters=[],packets=[]
   class Context {
     currentTime=0
     destination=node()
     audioWorklet={async addModule(){}}
-    async resume(){}
+    state='suspended'
+    async resume(){this.state='running'}
+    async suspend(){this.state='suspended'}
     createGain(){return {...node(),gain:param()}}
     createWaveShaper(){return safety=node()}
-    createBiquadFilter(){return filter={...node(),gain:param(),Q:param(),frequency:param()}}
+    createBiquadFilter(){
+      const f={...node(),gain:param(),Q:param(),frequency:param()}
+      f.gain.value=0
+      filters.push(f)
+      return f
+    }
   }
   globalThis.window={AudioContext:Context,setTimeout,clearTimeout}
   globalThis.AudioWorkletNode=class {
     constructor(ctx,name,options) {
-      assert.deepEqual(options.outputChannelCount,[2,2,2,2])
-      return worklet={...node(),port:{postMessage(){}}}
+      assert.deepEqual(options.outputChannelCount,[2,2,2,2,2,2,2])
+      return worklet={...node(),ctx,port:{postMessage(data){if(!data.samples)packets.push(data)}}}
     }
   }
   t.after(()=>{delete globalThis.window; delete globalThis.AudioWorkletNode})
@@ -164,20 +172,31 @@ test('four separate worklet gain paths, stock EQ and transparent headroom',async
   audio.setTrack('bov',.4)
   await audio.start()
   const routes=connections.filter(([from])=>from===worklet)
-  assert.deepEqual(routes.map(([,to,i])=>[i,to.gain.value]),[[0,1],[1,.4],[2,1],[3,1]])
-  assert.equal(new Set(routes.map(([,to])=>to)).size,4)
+  assert.deepEqual(routes.map(([,to,i])=>[i,to.gain.value]),[[0,1],[1,.4],[2,1],[3,1],[4,1],[5,1],[6,1]])
+  assert.equal(new Set(routes.map(([,to])=>to)).size,7)
   audio.setTrack('pops',0)
   audio.setTrack('tires',.2)
-  assert.deepEqual(routes.map(([,to])=>to.gain.value),[1,.4,0,.2])
+  audio.setTrack('ambiance',.7)
+  assert.deepEqual(routes.map(([,to])=>to.gain.value),[1,.4,0,.2,1,.7,1])
   const target=node=>connections.find(([from])=>from===node)[1]
-  const bus=target(filter)
-  assert.deepEqual(routes.map(([,to])=>target(to)),[filter,bus,bus,bus])
+  const [filter,colour]=filters
+  assert.equal(target(filter),colour)
+  const mic=target(colour),bus=target(mic)
+  assert.equal(colour.gain.value,0)
+  assert.equal(mic.gain.value,1)
+  assert.deepEqual(routes.map(([,to])=>target(to)),[filter,bus,bus,bus,bus,bus,bus])
   assert.equal(target(bus),safety)
   assert.equal(filter.gain.value,0)
   audio.update({...trace(4,'na',8),pipe:2})
   assert.ok(filter.gain.value>0 && filter.gain.value<=3)
   audio.update(trace(4,'na',8))
   assert.equal(filter.gain.value,0)
+  const before=packets.length
+  await audio.pause()
+  assert.equal(worklet.ctx.state,'suspended')
+  await audio.resume()
+  assert.equal(worklet.ctx.state,'running')
+  assert.equal(packets.length,before,'suspension must not send ignition or shutdown messages')
   const curve=safety.curve
   for(let i=0;i<curve.length;i++) {
     const x=(2*i/(curve.length-1)-1)/bus.gain.value

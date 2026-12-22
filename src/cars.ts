@@ -877,7 +877,7 @@ function paintWheel(ctx: Context, x: number, angle: number, design: number) {
   disc(graphite,1)
 }
 
-export function drawCar(ctx: Context, model: number, wheelAngle: number, squat: number, paintIndex = model, frontAngle = wheelAngle,look:Look=stock): void {
+export function drawCar(ctx: Context, model: number, wheelAngle: number, squat: number, paintIndex = model, frontAngle = wheelAngle,look:Look=stock,pitch=0): void {
   const key=[model,paintIndex,look.color,look.aero].join('/')
   let canvas=bodies.get(key)
   if (!canvas) {
@@ -890,7 +890,15 @@ export function drawCar(ctx: Context, model: number, wheelAngle: number, squat: 
   }
   ctx.save()
   ctx.imageSmoothingEnabled = false
-  ctx.drawImage(canvas, 0, bodyDrop(squat,look))
+  // Separate sprung motion from the wheel contact patches. Use the centre
+  // between the axles as the pivot and clamp to the available arch clearance.
+  if(pitch){
+    ctx.save()
+    ctx.translate(97,48)
+    ctx.rotate(Math.max(-.036,Math.min(.036,pitch)))
+    ctx.drawImage(canvas,-97,bodyDrop(squat,look)-48)
+    ctx.restore()
+  }else ctx.drawImage(canvas,0,bodyDrop(squat,look))
   const design=(look.wheel?wheelChoices[look.wheel]:originalWheels[paintIndex])??0
   paintWheel(ctx,axles[0],wheelAngle,design)
   paintWheel(ctx,axles[1],frontAngle,design)

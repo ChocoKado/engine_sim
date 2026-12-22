@@ -1,6 +1,7 @@
-import {makeRoadArt} from './roadArt'
-import {drawCar,bodyDrop,type Look} from "./cars"
-import type {Simulation} from "./sim"
+import {makeRoadArt,routeState} from './roadArt.ts'
+import {roadObjects,type TrackView} from './roadObjects.ts'
+import {drawCar,bodyDrop,type Look} from "./cars.ts"
+import type {Simulation} from "./sim.ts"
 export type Mode="free"|"dyno"|"road"
 export function makeBay(canvas:HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!;
@@ -154,7 +155,104 @@ export function makeBay(canvas:HTMLCanvasElement) {
   }
   for(let side=0;side<2;side++) for(let n=0;n<28;n++)
     rect('#d88350',side===0?30-n:282+n,140+n,7)
+  // Extend the test cell to widescreen once. Side walls have their own
+  // fixtures, so the bay number and exhaust fan are not mirrored.
+  const room=document.createElement('canvas')
+  room.width=480;room.height=180
+  pen=room.getContext('2d')!
+  pen.drawImage(wall,80,0)
+  for(const x of [0,400]){
+    rect('#1b2337',x,0,80,117)
+    step('#30394c',x,14,0,8,13,80)
+    rect('#394058',x,117,80,43)
+    rect('#25283e',x,121,80,4)
+    rect('#33374f',x,160,80,20)
+    step('#25293f',x,160,0,12,2,80)
+    for(let y=125;y<179;y++)rect(rand(2)?'#222536':'#494b61',x+rand(58),y,3+rand(14))
+    rect('#313b52',x+3,13,74,7);rect('#fff7ca',x+5,17,70,3)
+    rect('#f4ce9733',x+3,20,74,4)
+    for(const u of [x+2,x+73]){
+      rect('#0e1322',u,0,6,121);rect('#38425d',u+2,0,3,116)
+      for(let j=0;j<4;j++)step(amber,u,102+4*j,1,-1,6,1,2)
+    }
+  }
+  // Exhaust extraction trunk and flex hose on the left, gas cylinders and
+  // regulator gauges on the right.
+  rect('#101727',15,28,52,46);rect('#455371',17,30,48,41)
+  rect('#141b30',20,33,42,34)
+  step('#526183',21,36,0,4,8,40,2)
+  for(let k=0;k<55;k++){
+    const x=40+Math.round(22*(1-Math.cos(k/22)))
+    rect(night,x-8,68+k,17,1)
+    rect(k%4===0?mid:steel,x-6,68+k,12)
+    rect(k%4===0?steel:trim,x-3,68+k,3)
+  }
+  rect(night,74,114,6,18)
+  for(const x of [417,438,459]){
+    const c=x===438?'#c85046':'#388995'
+    rect(night,x-4,70,8,52)
+    rect('#b37946',x-2,65,4,18)
+    disc(night,x,62,8);disc('#c6ba9b',x,62,6);disc('#fff8cc',x,62,5)
+    step('#a34533',x,62,1,-1,4)
+    disc(night,x,87,9);disc(c,x,87,7)
+    rect(night,x-9,88,19,36);rect(c,x-7,87,15,35)
+    rect('#ffffff38',x-6,88,3,32);rect('#18283a55',x+4,87,4,35)
+    rect(cream,x-7,89,15,4)
+  }
+  rect(night,405,102,66,4);rect(trim,405,102,66)
+  rect(night,405,121,66,5)
+  rect('#131c2d',412,29,51,20);rect('#db7e42',414,31,47,16)
+  pen.fillStyle='#241b21';pen.font='bold 10px monospace';pen.fillText('CAUTION',416,42)
   const drawRoad=makeRoadArt()
+  let fan=0
+  function dynoMachine(s:Simulation,active:boolean,dt:number,angle:number){
+    const load=active?Math.min(1,s.rpm/s.redline):0
+    const lit=load>.95?red:load>.8?amber:'#6af8da'
+    // The rim lights, test-cell fan and contact rollers follow actual load.
+    rect(night,267,35,42,35)
+    rect(trim,268,36,40,33)
+    rect('#192238',269,37,38,31)
+    ctx.font='bold 8px monospace'
+    ctx.fillStyle='#c9e2ef';ctx.fillText('DYNO',272,46)
+    ctx.fillStyle=lit;ctx.fillText(Math.round(s.hp)+'',272,56)
+    for(let j=0;j<10;j++)rect(j<Math.round(load*10)?lit:mid,272+j*3,59,2,5)
+    disc(night,286,98,20)
+    disc('#bb622f',286,98,18)
+    disc('#ffad54',286,98,17)
+    disc('#132139',286,98,15)
+    if(active)fan+=dt*(9+load*19)
+    for(let j=0;j<6;j++){
+      const a=fan+Math.PI*j/3
+      for(let r=3;r<=13;r++){
+        const x=286+Math.round(Math.cos(a+.04*r)*r),y=98+Math.round(Math.sin(a+.04*r)*r)
+        rect(steel,x-1,y-1,3,3)
+        rect('#8098b1',x-1,y-1,3,1)
+      }
+    }
+    disc(night,286,98,4);disc('#da874c',286,98,3)
+    step('#0f1f3a99',274,88,0,4,6,25)
+    if(active)for(let j=0;j<5;j++)rect('#a2e7fd77',266-Math.floor((fan*3+j*5)%18),88+j*5,3+j)
+    for(const x of [88,110,207,229]){
+      for(let j=0;j<6;j++){
+        const a=-angle*1.92+j*Math.PI/3
+        rect(j%2?'#cdd6e3':'#111929',x+Math.round(5*Math.cos(a)),136+Math.round(5*Math.sin(a)),2,2)
+      }
+    }
+  }
+  function straps(){
+    for(const side of [-1,1]){
+      const x=side<0?68:250
+      for(let j=0;j<40;j++){
+        const a=x+side*j,b=114+Math.round(j*.53)
+        rect(night,a,b,1,5)
+        rect(j%6===0?'#ad4c26':'#ffa847',a,b+1,1,3)
+        rect('#ffe6ab',a,b+1,1)
+      }
+      const u=x+side*19
+      rect(night,u-6,123,13,7);rect(trim,u-5,124,11,4);rect(cream,u-2,125,5,2)
+      disc(night,x+side*39,136,5);disc(trim,x+side*39,136,3)
+    }
+  }
   pen=ctx;ctx.imageSmoothingEnabled=false
   ctx.scale(3,3)
   let angle=0, drivenOffset=0, lastPops=0, flashAt=-Infinity, launchPop=false
@@ -236,7 +334,7 @@ export function makeBay(canvas:HTMLCanvasElement) {
   }
 
   const contact={RWD:[99],FWD:[218],AWD:[99,218]}
-  return (s:Simulation,model:number,mode:Mode,active:boolean,now:number,dt:number,cut:boolean,explode:number,look:Look)=>{
+  return (s:Simulation,model:number,mode:Mode,active:boolean,now:number,dt:number,cut:boolean,explode:number,look:Look,view:TrackView={})=>{
     const advancing=active && dt>0
     if(lastSim!==s || lastMode!==mode || s.distance<lastDistance || cut) {
       lastSim=s; lastMode=mode
@@ -260,11 +358,24 @@ export function makeBay(canvas:HTMLCanvasElement) {
     }
     ctx.save()
     if(mode==='road'){
-      drawRoad(ctx,s.distance,now)
+      const clock=view.clock??s.elapsed
+      const state=routeState(s.distance,clock)
+      // A slight tilt conveys the grade; the camera follows most of it to
+      // leave the two lower corners of the short landscape viewport clear.
+      if(state.grade){
+        const slope=state.grade*.0045
+        ctx.translate(240,120)
+        ctx.rotate(-slope)
+        const crop=1+2.6*Math.abs(slope)
+        ctx.scale(crop,crop)
+        ctx.translate(-240,-120)
+      }
+      drawRoad(ctx,s.distance,clock*1000,state)
+      roadObjects(ctx,state,s.distance,clock,s.car,view)
       ctx.translate(80,-20)
       rect('#12101e',58,140,202,6)
       const roll=advancing?s.speed/3.6/s.car.radius*dt:0
-      const locked=advancing && s.lockup && s.speed>0
+      const locked=advancing && (s.lockup||s.brakeLock) && s.speed>0
       const spin=advancing && !locked?s.slip:0
       angle+=roll
       drivenOffset+=locked?-roll:spin*dt*34
@@ -272,16 +383,12 @@ export function makeBay(canvas:HTMLCanvasElement) {
       lastDistance=s.distance
     } else {
       rect('#242940',0,0,480,216)
-      // Extend both workshop walls while keeping the rollers aligned to the wheels.
-      ctx.save();ctx.scale(-1,1)
-      ctx.drawImage(wall,0,0,80,180,-80,-10,80,180)
-      ctx.drawImage(wall,240,0,80,180,-480,-10,80,180)
-      ctx.restore()
-      ctx.translate(80,-10)
-      ctx.drawImage(wall,0,0)
-      if(mode==='dyno' && active) {
-        angle+=Math.min(0.45,Math.max(0,s.rpm-850)*0.00008)*dt*60
-        for(const x of [88,110,207,229])rect(night,Math.round(x+4*Math.cos(-2*angle)),Math.round(136+4*Math.sin(-2*angle)),2,2)
+      const y=mode==='dyno'?-19:-10
+      ctx.translate(80,y)
+      ctx.drawImage(room,-80,0)
+      if(mode==='dyno'){
+        if(active)angle+=Math.max(0,s.rpm-s.car.idle)*.004*dt
+        dynoMachine(s,active,dt,angle)
       }
     }
     const y0=mode==='road'?79:69
@@ -305,14 +412,22 @@ export function makeBay(canvas:HTMLCanvasElement) {
       }
       ctx.globalAlpha=1
     }
-    if(active) drawFlame(model,y0,bodyDrop(squat,look),now)
+    const pitch=mode==='road'?s.pitch:0
+    const tailDrop=bodyDrop(squat,look)-Math.round(pitch*91)
+    if(active) drawFlame(model,y0,tailDrop,now)
     ctx.save();ctx.translate(62,y0)
     const slipAngle=mode==='road'?drivenOffset:0
     const rear=angle+(s.setup.drive==='FWD'?0:slipAngle)
     const front=angle+(s.setup.drive==='RWD'?0:slipAngle)
-    drawCar(ctx,model,rear,squat,s.car.paint,front,look)
+    drawCar(ctx,model,rear,squat,s.car.paint,front,look,pitch)
+    if(s.drs&&model>=8){
+      const y=tailDrop+(model===8?7:10)
+      rect('#0f1427',4,y,16,5)
+      rect('#a7ffff',4,y,16)
+      rect('#46ffd2',4,y+4,16)
+    }
     if(mode==='road'&&active&&s.brake>0){
-      const y=([26,28,25,24,29,23,46,46,46,46][model]??26)+bodyDrop(squat,look)
+      const y=([26,28,25,24,29,23,46,46,46,46][model]??26)+tailDrop
       ctx.globalAlpha=.25+.4*s.brake
       rect('#ff2831',1,y-2,17,7)
       rect('#ff2831',-3,y-1,7,5)
@@ -321,6 +436,7 @@ export function makeBay(canvas:HTMLCanvasElement) {
       rect('#ffead3',6,y,8,1)
     }
     ctx.restore()
+    if(mode==='dyno')straps()
     ctx.restore()
   }
 }

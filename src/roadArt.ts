@@ -8,22 +8,65 @@ export const roads={
   pass:    {name:'青嶺林道',grip:.91, air:.89},
   circuit: {name:'國際賽道',grip:1.1, air:1}
 }
+export const routes={
+  ...roads,
+  city:    {name:'霓虹市區',grip:.96,air:1},
+  coast:   {name:'海岸公路',grip:.98,air:1.02},
+  tunnel:  {name:'山岳隧道',grip:1,air:.96},
+  runway:  {name:'機場跑道',grip:1.04,air:1},
+  drag:    {name:'直線賽道',grip:1.16,air:1}
+}
 export const lights={day:'白天',dusk:'黃昏',night:'夜晚'}
 export const skies={
   clear:{name:'晴朗',grip:1},
   rain: {name:'降雨',grip:.73},
   snow: {name:'降雪',grip:.46}
 }
-export type Road={road:keyof typeof roads,light:keyof typeof lights,sky:keyof typeof skies}
-export const originalRoad:Readonly<Road>={road:'bay',light:'dusk',sky:'clear'}
+export type Road={road:keyof typeof routes,light:keyof typeof lights,sky:keyof typeof skies,tour?:boolean,dynamic?:boolean,traffic?:boolean}
+export const originalRoad:Readonly<Road>={road:'bay',light:'dusk',sky:'clear',tour:false,dynamic:false,traffic:true}
 export function surface({road,sky}:Road){
-  return {grip:roads[road].grip*skies[sky].grip,air:roads[road].air}
+  return {grip:routes[road].grip*skies[road==='tunnel'?'clear':sky].grip,air:routes[road].air}
 }
 export const routeSettings={
   ...originalRoad,
-  get grip():number{return roads[this.road].grip*skies[this.sky].grip},
-  get air():number{return roads[this.road].air},
-  get name():string{return [roads[this.road].name,lights[this.light],skies[this.sky].name].join(' · ')}
+  get grip():number{return surface(this).grip},
+  get air():number{return routes[this.road].air},
+  get name():string{return [routes[this.road].name,lights[this.light],skies[this.sky].name].join(' · ')+(this.tour?' · 環線':'')+(this.dynamic?' · 動態':'')}
+}
+
+// One shared, seekable timeline for physics, sound, signage and the HUD.
+// Starting at a different road rotates the ring without changing the odometer.
+const ring:Road['road'][]=['bay','city','coast','pass','tunnel','runway','circuit','drag']
+const sunlight:Road['light'][]=['day','dusk','night']
+const weather:Road['sky'][]=['clear','rain','snow']
+const sector=600, fuelOffset=404
+export const crossingOffset=199
+const stops=(road:Road['road'])=>road==='bay'||road==='pass'||road==='city'||road==='coast'
+export function routeState(distance:number,elapsed:number,options:Road=routeSettings){
+  const d=Math.max(0,distance),clock=Math.max(0,elapsed)
+  const index=ring.indexOf(options.road)+Math.floor(d/sector)
+  const at=(ahead:number)=>options.tour?ring[(index+ahead)%ring.length]:options.road
+  const road=at(0),local=d%sector,tunnel=road==='tunnel'
+  const light=options.dynamic?sunlight[(sunlight.indexOf(options.light)+Math.floor(clock/65))%3]:options.light
+  const sky=tunnel?'clear':options.dynamic?weather[(weather.indexOf(options.sky)+Math.floor(clock/107))%3]:options.sky
+  const phase=2*Math.PI*local/sector
+  // Vertical curves meet every boundary at zero slope. The net rise over a lap is zero.
+  const grade=road==='pass'?4.5*Math.sin(phase*3)+1.5*Math.sin(phase*6):
+    road==='coast'?2.4*Math.sin(phase):road==='bay'&&options.tour?3*Math.sin(phase):0
+  function upcoming(offset:number,has:(which:Road['road'])=>boolean){
+    for(let k=0;k<=ring.length;k++){
+      const remaining=offset-local+k*sector
+      if(remaining>=0&&has(at(k)))return remaining
+      if(!options.tour&&!has(road))break
+    }
+    return Infinity
+  }
+  const signalIn=upcoming(crossingOffset,r=>r==='city'),cycle=clock%21
+  const signal=cycle<9?'green':cycle<12?'amber':'red'
+  const station=stops(road)&&Math.abs(local-fuelOffset)<=25
+  return {road,light,sky,tunnel,grade,name:routes[road].name,
+    ...surface({road,light,sky}),local,next:at(1),station,
+    serviceIn:station?0:upcoming(fuelOffset,stops),signalIn,signal}
 }
 
 function layer(width:number, rows:number, seed:number) {
@@ -472,8 +515,236 @@ function grandstands(){
   return {canvas,lamps}
 }
 
+// Text on roadside fixtures is drawn once into the cached pixel layer,
+// including the small sign panels that scroll behind the cars.
+type Layer=ReturnType<typeof layer>
+function lettering({canvas}:Layer,x:number,y:number,text:string,color:string,size=8){
+  const ctx=canvas.getContext('2d')!
+  ctx.font='900 '+size+'px monospace'
+  ctx.fillStyle=color
+  ctx.fillText?.(text,x,y)
+}
+function promenade(){
+  const art=layer(1280,96,531),{canvas,box,line,random}=art
+  const lamps:[number,number][]=[]
+  const signs=['NIGHT RUN','TURBO','HOTEL','24 H','REV LAB','OCTANE','PIT STOP','PARK','CAFE','RECORDS']
+  for(let i=0;i<16;i++){
+    const x=i*80,y=19+random(32),c=['#e85590','#75d6ec','#ffa962','#8c92fa'][i%4]
+    box('#161831',x,y,77,92-y)
+    box('#43345c',x+2,y,74,2)
+    box('#2a2447',x+8,y-5,37,6)
+    box('#64416d',x+8,y-5,37)
+    for(let j=y+4;j<51;j+=10){
+      box('#383057',x+4,j,68,9)
+      for(let a=x+7;a<x+70;a+=10){
+        box('#141c34',a,j+1,8,7)
+        if(!random(4))box(random(2)?'#ffa87c':'#909ad2',a,j+2,8,4)
+        box('#58436e',a,j+7,7)
+      }
+    }
+    box('#291f45',x+3,56,70,36)
+    box('#524477',x+5,72,65,18)
+    for(let j=0;j<7;j++){
+      box(j===2?'#211e39':'#181935',x+6+j*9,73,8,17)
+      box(c+'88',x+6+j*9,74,8,2)
+      box(c+'55',x+8+j*9,78,5,random(6)+2)
+    }
+    box('#201831',x+1,57,73,14)
+    box(c+'44',x+2,58,71,12)
+    box(c,x+3,58,69);box(c,x+3,69,69)
+    lettering(art,x+8,67,signs[i%signs.length],'#fffbde',9)
+    if(i%2===0){
+      box('#19182e',x+60,y+3,14,38)
+      box(c,x+61,y+4,12,36);box('#1c1938',x+62,y+5,10,34)
+      for(let k=0;k<3;k++)lettering(art,x+64,y+15+k*10,'RPM'[k],c,9)
+      lamps.push([x+66,y+2])
+    }
+  }
+  for(let x=6;x<1270;x+=160){
+    box('#181831',x,31,3,61)
+    box('#694668',x,31,1,58)
+    box('#201633',x-5,37,20,2)
+    line('#181831',x+2,50,x+17,43,2)
+    box('#211c39',x+15,42,12,4);box('#ffeac5',x+16,45,11,2)
+    for(let j=0;j<160;j++){
+      const drop=5*Math.sin(Math.PI*j/160)
+      box('#241934',x+j,34+drop);box('#241934',x+j,36+drop)
+    }
+  }
+  return {canvas,lamps}
+}
+
+function sea(){
+  const {canvas,box,ellipse,random}=layer(960,95,481)
+  box('#417aae',0,65,960,30)
+  box('#bdf7e1',0,65,960)
+  for(let x=0;x<960;x++){
+    const y=69-17*Math.cos(x/35)-6*Math.sin(x/17)
+    if(y<=65)box('#697aa2',x,y,1,67-y)
+    if(y<=61)box('#384f74',x,y+6,1,61-y)
+  }
+  box('#287e97',0,77,960,18)
+  box('#23a79a',0,82,960,13)
+  for(let i=0;i<500;i++)box(random(3)?'#99ddd8':'#f1f7dc',random(960),67+random(26),random(12)+1)
+  for(const x of [136,430,727]){
+    const y=67+random(8)
+    box('#254162',x,y,57,4);box('#ec8757',x+3,y+3,50,2)
+    box('#fff2bd',x+5,y-8,10,8);box('#444869',x+6,y-7,8,2)
+    box('#202742',x+9,y-13,2,6);ellipse('#e4956e',x+10,y-14,1)
+    for(let j=0;j<5;j++)box(j%2?'#e8ae5e':'#a85565',x+16+7*j,y-4,6,4)
+  }
+  return canvas
+}
+function palms(){
+  const {canvas,box,line,ellipse,random}=layer(1280,92,83)
+  const lamps:[number,number][]=[]
+  for(const x of [92,790]){
+    ellipse('#293d50',x,90,63,12)
+    for(let j=0;j<38;j++){
+      const width=5+Math.floor(j/9)
+      box((j%16)<8?'#eeecd8':'#cf5449',x-width,42+j,2*width)
+      box('#24365366',x,42+j,width)
+    }
+    box('#2e3c50',x-10,41,21,3)
+    box('#232b4a',x-6,33,13,8);box('#ffc474',x-5,34,11,6)
+    ellipse('#fffbc2',x,37,3)
+    for(let j=0;j<7;j++)box('#9f3751',x-j,27+j,2*j+1)
+    box('#25293b',x,23,1,6);lamps.push([x,23])
+    box('#dbdaba',x+10,72,31,9)
+    for(let k=0;k<4;k++)box('#df7445',x+10-k,67+k,32+2*k)
+  }
+  for(const x of [21,211,247,522,675,873,906,1041,1254]){
+    const y=31+random(25)
+    for(let j=y;j<92;j++){
+      box('#4e3240',x+(j-y)*.25,j,5)
+      box(j%4?'#ac704a':'#e59459',x+(j-y)*.25,j,2)
+    }
+    for(let k=0;k<9;k++){
+      const u=(13+random(21))*(k%2?1:-1),v=random(31)-10
+      for(let j=0;j<=20;j++){
+        const t=j/20,a=x+t*u,b=y+t*v-9*Math.sin(t*Math.PI)
+        const shade=k%3?'#163e46':'#285858'
+        box(shade,a,b,3,2)
+        if(j%6!==0)line(shade,a,b,a+u*.12,b+3+Math.sin(t*Math.PI)*5,2)
+        if(j<15)box('#4e9471',a,b,2)
+      }
+    }
+    ellipse('#383039',x+1,y+4,3)
+    ellipse('#473244',x+6,y+6,3)
+  }
+  return {canvas,lamps}
+}
+function bore(){
+  const art=layer(1280,92,473),{canvas,box,line}=art
+  const lamps:[number,number][]=[]
+  box('#11182c',0,0,1280,92)
+  box('#25344a',0,24,1280,67)
+  for(let x=0;x<1280;x+=40){
+    box('#171c32',x,25,1,66)
+    box('#344159',x+1,25,1,66)
+    box('#151a30',x,0,5,24)
+    line('#40455f',x+2,15,x+2,32,3)
+  }
+  for(let j=0;j<6;j++)box('#171c3244',0,35+j*10,1280)
+  box('#555f70',0,27,1280,2)
+  box('#3299a3',0,67,1280,5);box('#5de1cb',0,67,1280)
+  box('#3198a4',0,74,1280,2);box('#182338',0,85,1280,7)
+  for(let x=0;x<1280;x+=160){
+    box('#08111f',x+12,30,86,5)
+    box('#fff3c7',x+14,31,82,3)
+    for(let j=0;j<45;j++)box('#f5cf7612',x+13-j*.7,34+j,84+j*1.4)
+    for(let k=0;k<3;k++)for(let j=-5;j<=5;j++)box('#ffcc68',x+123+8*k-Math.abs(j),56+j,4)
+    if(x%320)continue
+    box('#101628',x+25,52,29,38)
+    box('#723640',x+27,54,25,35);box('#cd503c',x+28,54,21,35)
+    box('#fde7ab',x+43,70,5,2)
+    box('#18384e',x+24,40,31,10);lettering(art,x+29,48,'EXIT','#97ffca')
+    lamps.push([x+38,38])
+  }
+  return {canvas,lamps}
+}
+
+function airfield(){
+  const art=layer(1280,96,912),{canvas,box,line,ellipse}=art
+  const lamps:[number,number][]=[]
+  for(const x of [68,746]){
+    box('#586b83',x,47,14,48);box('#a3b4c2',x+2,47,4,46)
+    for(let j=0;j<8;j++)box('#47566e',x-10+j,42+j,34-j*2)
+    box('#171d34',x-10,30,34,13)
+    for(let j=0;j<5;j++)box('#85c4e0',x-9+j*6,32,5,8)
+    box('#d7e8e9',x-12,28,38,3)
+    box('#576278',x+3,12,1,16);ellipse('#eef1ef',x+12,22,6)
+    lamps.push([x+2,11])
+    box('#9c9f9d',x+57,63,154,29)
+    for(let j=0;j<4;j++){
+      const u=x+60+j*38
+      box('#343c52',u,68,32,24);box('#4d5c6b',u,69,31,6)
+      line('#c8d7e1',u-3,63,u+16,56,2);line('#c8d7e1',u+35,63,u+16,56,2)
+    }
+  }
+  // Parked passenger jets at the far apron.
+  for(const x of [132,430,812,1116]){
+    for(let i=0;i<27;i++)box('#cf4b54',x+i*.45,46+i,9+i*.35)
+    line('#fffbe4',x+4,49,x+16,56,3,2)
+    box('#f1ede3',x+11,71,111,9)
+    for(let i=0;i<12;i++)box('#e3e2df',x+121+i,71+i*.5,2,9-i*.5)
+    box('#24415d',x+117,73,9,2)
+    box('#7c8d99',x+22,79,105,2)
+    for(let i=0;i<19;i++)box('#293956',x+32+i*4,74,2,2)
+    for(let i=0;i<33;i++)box('#b2becc',x+42+i,71+.2*i,8,3)
+    box('#375069',x+61,80,11,5);ellipse('#20253c',x+111,84,3)
+    ellipse('#20253c',x+48,84,3)
+  }
+  return {canvas,lamps}
+}
+
+function strip(){
+  const art=layer(1280,96,918),{canvas,box,line}=art
+  const lamps:[number,number][]=[]
+  for(let i=0;i<8;i++){
+    const x=i*160
+    box('#192137',x,49,137,43)
+    box('#434b60',x,49,137,13)
+    box('#e15e46',x,47,137,3)
+    box('#cdab88',x,47,137)
+    for(let j=0;j<3;j++){
+      const u=x+j*45
+      box('#758397',u+2,61,2,30)
+      box('#fff0bd',u+6,63,33,2)
+      box('#34445d',u+8,69,31,22)
+      for(let k=0;k<6;k++)box('#263045',u+8,71+k*3,31)
+    }
+    lettering(art,x+12,59,'PIT '+(i+1)+'   //   REV ROOM','#f0e9d4',9)
+    const u=x+149
+    box('#20283e',u,21,3,70);line('#20283e',u,45,u-9,28)
+    box('#1a2337',u-13,20,22,11)
+    for(let k=0;k<4;k++)for(let j=0;j<2;j++)box('#fff4cc',u-11+k*5,21+j*5,4,4)
+    lamps.push([u,18])
+  }
+  return {canvas,lamps}
+}
+
 function guardrail({road,sky}:Road){
   const {canvas,box,random}=layer(960,15,927)
+  if(road==='drag'||road==='runway'||road==='tunnel'){
+    const strip=road==='drag',tunnel=road==='tunnel'
+    box(strip?'#ece9dc':tunnel?'#141929':'#536358',0,0,960,15)
+    for(let x=0;x<960;x+=32){
+      if(strip){
+        box('#272839',x,1,30,12)
+        for(let j=0;j<7;j++)box('#d54b46',x+6+j*2,1,14,2)
+      }else if(tunnel){
+        box('#384455',x,1,31,10)
+        box('#78dfeb',x,3,4,2)
+      }else{
+        box('#929895',x,3,32,9)
+        box('#ffdc7a',x,5,32,1)
+        box('#151931',x+17,1,2,3)
+        box('#fff6a6',x+16,0,4,2)
+      }
+    }
+    return canvas
+  }
   if(road==='pass'){
     box('#202835',0,1,960,14)
     for(let i=0;i<4;i++)for(let x=-(i%2)*7;x<960;x+=15)
@@ -545,7 +816,15 @@ function tarmac({road,sky}:Road){
     box('#695c6b',x+58,34,4,2)
     box('#ffbd77',x+58,34,3)
   }
-  if(road==='pass') {
+  if(road==='runway'){
+    for(let x=0;x<960;x+=160){
+      for(let j=0;j<5;j++)box('#ebebe4',x+4,5+j*4,70,2)
+      box('#ffeac6',x+94,4,11,2)
+    }
+  }else if(road==='drag'){
+    for(let j=0;j<10;j++)box('#08081455',0,10+random(20),960,random(3)+1)
+    for(let x=0;x<960;x+=60)box('#ff9b36',x,31,60,2)
+  }else if(road==='pass') {
     box('#342c36',0,3,960,8)
     box('#f9bd66',0,8,960)
     box('#ffd17d',0,10,960)
@@ -622,6 +901,46 @@ function headlights({light,sky}:Road){
   return canvas
 }
 
+function stationArt(){
+  const art=layer(216,78,1),{canvas,box,line}=art
+  box('#181b35',0,73,216,5)
+  box('#23192b',16,54,61,20)
+  box('#7b3743',18,55,57,17)
+  for(let j=0;j<5;j++)box('#ffa962',24+j*10,57,8,11)
+  for(const x of [80,141]){
+    box('#1d2337',x+11,30,9,44);box('#87a2a9',x+13,32,4,41)
+    box('#942e37',x,49,14,24);box('#ef5142',x+1,49,11,23)
+    box('#241b2e',x+2,51,10,8);box('#6cd9cd',x+3,53,7,3)
+    line('#1b203a',x+13,53,x+18,58,2);box('#181e36',x+18,58,2,6)
+  }
+  box('#221e38',21,25,159,12);box('#fff8ca',22,26,157,9)
+  box('#f65239',22,26,157,6)
+  box('#ffb740',22,32,157,2)
+  for(let j=0;j<10;j++)box('#ffefa312',33-j,37+3*j,132+2*j,3)
+  box('#18263a',189,8,7,70);box('#aeb5be',192,10,2,62)
+  box('#18263a',174,1,39,43);box('#dc5434',176,3,35,13)
+  lettering(art,179,13,'FUEL','#fffadc',11)
+  lettering(art,179,27,'95 98','#ffe069',9)
+  lettering(art,178,39,'REST','#83f7d6',11)
+  return canvas
+}
+
+function crossing(ctx:Pen,x:number,signal:string){
+  const box=(color:string,dx:number,y:number,w:number,h:number)=>{ctx.fillStyle=color;ctx.fillRect(x+dx,y,w,h)}
+  box('#ece0d3',0,106,4,60)
+  for(let j=0;j<9;j++)box('#ece0d3bb',8,107+7*j,30,4)
+  box('#161b2f',7,35,5,69);box('#60637b',10,38,2,63)
+  box('#1a2135',-22,32,40,15);box('#a4a0a4',-21,33,38,1)
+  ;['red','amber','green'].forEach((key,i)=>{
+    const u=-18+12*i,color=['#ff3f48','#ffc33d','#63ffa4'][i]
+    box(signal===key?color:'#474556',u,36,8,8)
+    if(signal===key){
+      box('#fffeef',u+2,37,4,2)
+      box(color+'33',u-3,33,14,14)
+    }
+  })
+}
+
 // Tint only opaque pixels. Never flatten parallax layers against the sky.
 function tint(canvas:HTMLCanvasElement,color:string){
   const ctx=canvas.getContext('2d')!
@@ -634,10 +953,14 @@ function tint(canvas:HTMLCanvasElement,color:string){
 function buildScene(settings:Road){
   const {road:course,light,sky:weather}=settings
   const sky=atmosphere(settings)
-  const far=course==='pass'?highland():course==='circuit'?meadow():waterfront()
-  const city=course==='pass'?pineTrail(settings):course==='circuit'?grandstands():metropolis()
+  const far=course==='pass'?highland():course==='coast'?sea():course==='city'?metropolis().canvas:
+    course==='bay'?waterfront():meadow()
+  const city=course==='pass'?pineTrail(settings):course==='circuit'?grandstands():
+    course==='coast'?palms():course==='city'?promenade():course==='tunnel'?bore():
+    course==='runway'?airfield():course==='drag'?strip():metropolis()
   const rail=guardrail(settings),road=tarmac(settings)
-  const drops=weatherLayer(settings),beam=headlights(settings)
+  const drops=weatherLayer(settings),beam=headlights(course==='tunnel'?{...settings,light:'night'}:settings)
+  const station=stops(course)?stationArt():null
   const snow=weather==='snow'
   for(const canvas of [far,city.canvas,rail,road]){
     if(light==='night'){
@@ -649,8 +972,8 @@ function buildScene(settings:Road){
     }
     if(weather!=='clear'&&canvas!==road)tint(canvas,snow?'#c3e6ff40':'#44577649')
   }
-  const parallax=course==='bay' ? .48 : course==='pass' ? 1.8 : 2.8
-  return (ctx:Pen,distance:number,now:number)=>{
+  const parallax=course==='bay' ? .48 : course==='pass' ? 1.8 : course==='tunnel'?5.3:2.8
+  return (ctx:Pen,distance:number,now:number,state:ReturnType<typeof routeState>)=>{
     ctx.drawImage(sky,0,0)
     repeat(ctx,far,distance*.125,0)
     repeat(ctx,city.canvas,distance*parallax,0)
@@ -662,8 +985,20 @@ function buildScene(settings:Road){
       ctx.fillStyle='#ff4d7950';ctx.fillRect(px-1,y-1,4,3)
       ctx.fillStyle='#fff0bc';ctx.fillRect(px,y,2,1)
     }
+    if(station&&Math.abs(state.local-fuelOffset)<62)
+      ctx.drawImage(station,Math.round(132+(fuelOffset-state.local)*6),18)
     repeat(ctx,rail,distance*6.5,90)
     repeat(ctx,road,distance*14,105)
+    if(course==='city'&&Math.abs(state.local-crossingOffset)<34)
+      crossing(ctx,Math.round(337+(crossingOffset-state.local)*14),state.signal)
+    if(course==='tunnel'){
+      ctx.fillStyle='#0e162847';ctx.fillRect(0,105,view,111)
+      const x=Math.floor(distance*5.3)%160
+      for(let j=-x;j<view;j+=160){
+        ctx.fillStyle='#ffdb8224';ctx.fillRect(j,110,93,9)
+        ctx.fillStyle='#ffe8b014';ctx.fillRect(j-5,119,102,5)
+      }
+    }
     if(beam)ctx.drawImage(beam,0,0)
     if(drops){
       const y=Math.floor(now*(snow ? .035 : .29))%height
@@ -676,12 +1011,27 @@ function buildScene(settings:Road){
 
 // Build only the active combination. The preview uses its own uncommitted draft.
 export function makeRoadArt(options:Road=routeSettings){
-  let last:Road|undefined,draw:ReturnType<typeof buildScene>
-  return (ctx:Pen,distance:number,now:number)=>{
-    if(!last||options.sky!==last.sky||options.light!==last.light||options.road!==last.road){
-      last={...options}
+  let last:Road|undefined,draw:ReturnType<typeof buildScene>,previous:typeof draw|undefined
+  let blend:HTMLCanvasElement|undefined,transition=0
+  return (ctx:Pen,distance:number,now:number,state=routeState(distance,now*.001,options))=>{
+    if(!last||state.sky!==last.sky||state.light!==last.light||state.road!==last.road){
+      previous=last&&(options.tour||options.dynamic)&&distance>0?draw:undefined
+      transition=now
+      last={road:state.road,sky:state.sky,light:state.light}
       draw=buildScene(last)
     }
-    draw(ctx,distance,now)
+    const amount=(now-transition)/700
+    if(previous&&amount>=0&&amount<1){
+      blend??=layer(view,height,0).canvas
+      previous(ctx,distance,now,state)
+      draw(blend.getContext('2d')!,distance,now,state)
+      ctx.save()
+      ctx.globalAlpha=amount
+      ctx.drawImage(blend,0,0)
+      ctx.restore()
+    }else{
+      previous=undefined
+      draw(ctx,distance,now,state)
+    }
   }
 }

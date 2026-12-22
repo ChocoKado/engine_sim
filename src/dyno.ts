@@ -7,7 +7,8 @@ const stockCurves = new Map<number, Pull>()
 
 export function previewPull(model: number, setup: Setup): Pull {
   const stock = cars[model].stock
-  const original = setup.hardware===stock.hardware && (Object.keys(stock) as (keyof Setup)[]).every(key =>
+  const original = setup.dynamics===stock.dynamics && setup.engineering===stock.engineering &&
+    setup.hardware===stock.hardware && (Object.keys(stock) as (keyof Setup)[]).every(key =>
     key === 'damage' || stock[key] === setup[key])
   const saved = original && stockCurves.get(model)
   if (saved) return {...saved, points: saved.points.map(point => point.slice())}

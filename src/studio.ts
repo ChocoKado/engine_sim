@@ -2,6 +2,8 @@ import {cars,parts,type Drive,type Induction} from './data'
 import {blueprint,layouts,ersPacks,assemble,buildPrice,design,displacementBounds,problem,rateDesign,type Layout,type ErsOption} from './projects'
 import {profile,catalogue,money} from './game'
 import {drawCar} from './cars'
+import {dimensions} from './projects'
+import {knobs,wireKnobs} from './engineeringPanel'
 import './studio.css'
 
 type Modal=(title:string,html:string,actions:string)=>void
@@ -45,15 +47,15 @@ export function showStudio(modal:Modal,done:()=>void){
     cancelAnimationFrame(frame)
     if(issue){field('envelope').textContent='';return}
     const car=design(b)
-    field('carTech').textContent=[car.family,parts[car.stock.induction],...(car.ersKw?['ERS '+car.ersKw+'kW']:[]),b.mass+' kg',b.drive].join(' · ')
+    field('carTech').textContent=[car.code,car.family,parts[car.stock.induction],...(car.ersKw?['ERS '+car.ersKw+'kW']:[]),b.mass+' kg',b.drive].join(' · ')
     frame=requestAnimationFrame(()=>{
       if(!commit.isConnected)return
       rateDesign(car)
       field('envelope').textContent=car.referenceHp+' hp  /  '+car.referenceNm+' Nm'
     })
   }
-  const range=(key:'mass'|'area'|'cd'|'cc'|'compression'|'redline',name:string,min:number,max:number,step:number,unit:string)=>
-    `<label class="build-range">${name}<input aria-label="${name}" type="range" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${b[key]}"><output>${b[key]} ${unit}</output></label>`
+  const range=(key:'mass'|'area'|'cd'|'cc'|'compression'|'redline'|'bore'|'stroke'|'cam',name:string,min:number,max:number,step:number,unit:string,n=b[key])=>
+    `<label class="build-range">${name}<input aria-label="${name}" type="range" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${n}"><output>${n} ${unit}</output></label>`
   function rotate(key:'chassis'|'donor',dir:number){
     const i=fleet.findIndex(c=>c.id===b[key])
     const c=fleet[(i+dir+fleet.length)%fleet.length]
@@ -99,14 +101,26 @@ export function showStudio(modal:Modal,done:()=>void){
       }
     }else if(tab===1){
       const [min,max]=displacementBounds(b.layout)
-      fields.innerHTML=`${choices('engineLayout',Object.keys(layouts),b.layout,{H4:'對臥 4',H6:'對臥 6','2R':'雙轉子','3R':'三轉子'})}
+      const rotor=b.layout.endsWith('R'),dim=dimensions(b)
+      fields.innerHTML=`<div class="identity"><label>引擎型號<input id="engineCode" maxlength="14" autocomplete="off" placeholder="自動命名"></label></div>
+        ${choices('engineLayout',Object.keys(layouts),b.layout,{H4:'對臥 4',H6:'對臥 6','2R':'雙轉子','3R':'三轉子'})}
         ${range('cc','排氣量',min,max,10,'cc')}
+        ${range('bore',rotor?'等效缸徑':'缸徑',75,105,.5,'mm',dim.bore)}
+        ${range('stroke',rotor?'等效行程':'行程',38,110,.1,'mm',dim.stroke)}
+        ${range('cam',rotor?'進氣埠':'凸輪',0,1,.05,'',b.cam??.5)}
         ${range('compression','壓縮比',7,14,.1,'∶ 1')}
         ${range('redline','紅線',5000,19000,100,'rpm')}
         <h3>點火順序 <small>依序點兩個編號交換</small></h3><div id="orderRow"></div>
         <h3>電能回收系統 · ERS</h3>${choices('buildErs',['0','60','120'],String(b.ers??0),{'0':ersPacks[0].name,'60':ersPacks[60].name,'120':ersPacks[120].name})}
         <h3>進氣方式</h3>${choices('buildInlet',Object.keys(parts),b.induction,parts)}
-        <p>更換引擎形式會重設點火順序與排氣量。選配 KERS / ERS 後可透過煞車與收油回充電池。改裝工房可進一步調整。</p>`
+        <p>更換引擎形式會重設點火順序與排氣量。排氣量滑桿自動搭配缸徑與行程，亦可分別微調。組裝後可從「引擎移植」重用這顆引擎。</p>
+        ${knobs('core',b.engineering,b.induction,rotor)}
+        ${knobs('air',b.engineering,b.induction)}
+        ${knobs('pipe',b.engineering,b.induction)}`
+      const code=field<HTMLInputElement>('engineCode')
+      code.value=b.code??''
+      code.oninput=()=>{b.code=code.value;update()}
+      wireKnobs(fields,b,()=>update())
       orderRow()
     }else{
       const c=cars[b.donor!], setup=profile.garage[c.id].setup
@@ -126,6 +140,7 @@ export function showStudio(modal:Modal,done:()=>void){
           if(k!==b.layout){
             b.layout=k as Layout; b.order=[...layouts[b.layout]]
             b.cc=b.order.length*(b.layout.endsWith('R')?650:500)
+            delete b.bore;delete b.stroke
             first=-1
           }
           break
@@ -135,9 +150,25 @@ export function showStudio(modal:Modal,done:()=>void){
       }
       render()
     })
-    fields.querySelectorAll<HTMLInputElement>('input[type=range]').forEach(el=>el.oninput=()=>{
-      const key=el.dataset.key as 'mass'|'cd'|'area'|'cc'|'redline'|'compression'
+    fields.querySelectorAll<HTMLInputElement>('input[data-key]').forEach(el=>el.oninput=()=>{
+      const key=el.dataset.key as 'mass'|'cd'|'area'|'cc'|'redline'|'compression'|'bore'|'stroke'|'cam'
+      if(key==='bore'||key==='stroke')Object.assign(b,dimensions(b))
       b[key]=el.valueAsNumber
+      if(key==='cc'){
+        delete b.bore;delete b.stroke
+        const dim=dimensions(b)
+        for(const k of ['bore','stroke'] as const){
+          const other=fields.querySelector<HTMLInputElement>('[data-key="'+k+'"]')!
+          other.value=String(dim[k])
+          other.nextElementSibling!.textContent=dim[k]+' mm'
+        }
+      }
+      if(key==='bore'||key==='stroke'){
+        b.cc=Math.round(Math.PI*b.bore!**2*b.stroke!*b.order.length/4000)
+        const cc=fields.querySelector<HTMLInputElement>('[data-key="cc"]')!
+        cc.value=String(b.cc)
+        cc.nextElementSibling!.textContent=b.cc+' cc'
+      }
       const out=el.nextElementSibling!
       out.textContent=el.value+' '+out.textContent!.split(' ').slice(1).join(' ')
       update()

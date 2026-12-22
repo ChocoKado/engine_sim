@@ -2,6 +2,7 @@ import {cars, factoryCount, inductionPrice, modKeys, type Car, type Drive, type 
 import {catalogue, profile, profiles, makeEntry} from './game.ts'
 import {rememberParts} from './components.ts'
 import {Simulation} from './sim.ts'
+import {engineeringCost,type Engineering} from './engineering.ts'
 
 // Order is specified once per four-stroke cycle, or once per shaft revolution
 // for a rotary. Chamber volume on a rotary is counted once per rotor.
@@ -22,6 +23,7 @@ export interface Blueprint {
   brand:string; name:string; chassis:number; mass:number; cd:number; area:number; drive:Drive
   layout:Layout; order:number[]; cc:number; compression:number; redline:number
   induction:Induction; ers?:ErsOption; donor:number|null
+  code?:string; engineering?:Engineering; bore?:number; stroke?:number; cam?:number
 }
 export function blueprint():Blueprint{
   const c=cars[profile.model]
@@ -44,6 +46,11 @@ export function problem(b:Blueprint){
   if(!['FWD','RWD','AWD'].includes(b.drive)||
     !(b.mass>=500&&b.mass<=2600&&b.cd>=.2&&b.cd<=1.1&&b.area>=1.2&&b.area<=3))return '底盤數值超出範圍'
   if(b.donor!==null)return profile.garage[b.donor]?.owned?'':'請先取得引擎來源車'
+  if(b.code?.trim()&&!label.test(b.code.trim()))return '引擎型號限 1–14 字，可用中英文、數字、空格及 . _ -'
+  if(b.bore!==undefined&&!(b.bore>=75&&b.bore<=105)||b.stroke!==undefined&&!(b.stroke>=38&&b.stroke<=110)||
+    b.cam!==undefined&&!(b.cam>=0&&b.cam<=1))return '缸徑、行程或凸輪數值超出範圍'
+  const base=cars[0].stock
+  if(!Number.isFinite(engineeringCost(base,{...base,engineering:b.engineering},base)))return '請檢查引擎技術設定'
   const ers=b.ers??0
   if(!Object.hasOwn(layouts,b.layout)||!Object.hasOwn(inductionPrice,b.induction)||!Object.hasOwn(ersPacks,ers))return '請選擇引擎與進氣'
   const [min,max]=displacementBounds(b.layout)
@@ -53,7 +60,15 @@ export function problem(b:Blueprint){
 }
 export function buildPrice(b:Blueprint){
   const ersCost=ersPacks[b.ers??0]?.price??0
-  return !profile.career?0:b.donor!==null?2400:1800+layouts[b.layout].length*200+inductionPrice[b.induction]+ersCost
+  const base=cars[0].stock
+  return !profile.career?0:b.donor!==null?2400:1800+layouts[b.layout].length*200+inductionPrice[b.induction]+ersCost+
+    engineeringCost(base,{...base,engineering:b.engineering},base)
+}
+export function dimensions(b:Blueprint){
+  const perCylinder=b.cc*4000/(Math.PI*layouts[b.layout].length)
+  const bore=b.bore??Math.max(75,Math.min(105,Math.round(Math.cbrt(perCylinder*1.04)*2)/2))
+  const stroke=b.stroke??Math.max(38,Math.min(110,Math.round(perCylinder/(bore*bore)*10)/10))
+  return {bore,stroke}
 }
 export function design(b:Blueprint):Car{
   const issue=problem(b)
@@ -63,9 +78,7 @@ export function design(b:Blueprint):Car{
   const rotor=source?!!source.rotor:b.layout.endsWith('R')
   const family=source?.family??b.layout, units=layouts[b.layout].length
   const cylinders=source?.cylinders??(rotor?units*2:units)
-  const perCylinder=b.cc*4000/(Math.PI*units)
-  const bore=Math.max(75,Math.min(105,Math.round(Math.cbrt(perCylinder*1.04)*2)/2))
-  const stroke=Math.max(38,Math.min(110,Math.round(perCylinder/(bore*bore)*10)/10))
+  const {bore,stroke}=dimensions(b)
   const redline=source?.redline??b.redline
   const shape=family.startsWith('H')?-.015:family.startsWith('V')?.018:0
   const highRev=redline>11500?.06:0
@@ -75,10 +88,13 @@ export function design(b:Blueprint):Car{
   const order=source?[...source.order]:rotor?[...b.order,...b.order.map(i=>i+units)]:[...b.order]
   const stock=source?structuredClone(profile.garage[source.id].setup):{
     ...cars[0].stock,bore,stroke,compression:b.compression,induction:b.induction,
+    engineering:structuredClone(b.engineering),cam:b.cam??.5,
     boost:.7,launchRpm:Math.round(Math.min(6800,redline*.48)/100)*100
   }
   // Keep the host transmission, differential and final drive on a swap.
   stock.drive=b.drive
+  stock.dynamics=structuredClone(chassis.dynamics)
+  if(stock.engineering?.gears)stock.engineering.gears=shell.gears.map((_,i)=>stock.engineering?.gears?.[i]??100)
   delete stock.ratios
   delete stock.finalDrive
   const pack=ersPacks[b.ers??0]
@@ -86,7 +102,7 @@ export function design(b:Blueprint):Car{
   const ersKj=source?source.ersKj:(pack.kj||undefined)
   const size=b.cc*(rotor?2:1)/1000
   return {...shell,id:cars.length,project:true,price:0,name:b.brand.trim()+' '+b.name.trim(),
-    series:'P'+String(cars.length-factoryCount+1).padStart(2,'0'),code:source?.code??family+'-'+b.cc,
+    series:'P'+String(cars.length-factoryCount+1).padStart(2,'0'),code:source?.code??(b.code?.trim()||family+'-'+b.cc),
     family,cylinders,redline,rotor,stock,order,ve,ersKw,ersKj,
     donor:source?.name,voice:source?(source.voice??source.id):factoryCount+Object.keys(layouts).indexOf(family),
     idle:source?.idle??Math.round(720+Math.min(2600,(redline-5000)*.16)+(rotor?110:0)),

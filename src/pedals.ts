@@ -1,6 +1,8 @@
 // Each pad owns one pointer. A second thumb can brake or shift without
 // disturbing the pointer already operating the accelerator.
+export const feel={mode:'direct' as 'direct'|'relative'|'gradual'|'custom',sensitivity:100,dead:3,press:160,returnMs:140}
 export class Pedal {
+  private filtered=0
   private pointer?: number
   private rail: HTMLElement
   private number: HTMLElement
@@ -19,16 +21,25 @@ export class Pedal {
     this.engage = engage
     this.rail = pad.querySelector('.rail')!
     this.number = pad.querySelector('b')!
+    let origin=0,initial=0
     const move = (e: PointerEvent) => {
       if (e.pointerId !== this.pointer) return
       const { bottom, height } = this.rail.getBoundingClientRect()
-      this.amount = Math.round(Math.min(1, Math.max(0, (bottom-e.clientY)/height))*100)
+      const f=feel.mode
+      let raw=f==='relative'?initial+(origin-e.clientY)/height*1.6:(bottom-e.clientY)/height
+      if(f==='custom'){
+        const dead=feel.dead/100
+        raw=(Math.max(0,raw-dead)/(1-dead))**(100/feel.sensitivity)
+      }
+      this.amount = Math.round(Math.min(1,Math.max(0,raw))*100)
       this.display()
     }
     pad.onpointerdown = e => {
       if (this.disabled || e.button !== 0 || this.pointer !== undefined) return
       e.preventDefault()
       if (!this.engage()) return
+      origin=e.clientY
+      initial=this.amount/100
       this.pointer = e.pointerId
       pad.setPointerCapture(e.pointerId)
       move(e)
@@ -37,7 +48,7 @@ export class Pedal {
     pad.onpointerup = pad.onlostpointercapture = pad.onpointercancel = e => {
       if (e.pointerId !== this.pointer) return
       this.pointer = undefined
-      if (e.type !== 'pointerup') this.amount = this.cancelAmount
+      if (e.type !== 'pointerup') {this.amount = this.cancelAmount;this.filtered=this.amount/100}
       else if (!this.fixed) this.amount = 0
       this.display()
     }
@@ -57,7 +68,17 @@ export class Pedal {
     }
   }
 
-  get value() { return this.keys.size ? 1 : this.amount / 100 }
+  get value() {
+    if(feel.mode==='custom'||feel.mode==='gradual')return this.filtered
+    return this.keys.size ? 1 : this.amount / 100
+  }
+  tick(dt:number){
+    const target=this.keys.size?1:this.amount/100
+    const custom=feel.mode==='custom'
+    const ms=target>this.filtered?(custom?feel.press:190):(custom?feel.returnMs:120)
+    const delta=target-this.filtered
+    this.filtered+=Math.sign(delta)*Math.min(Math.abs(delta),dt*1000/Math.max(1,ms))
+  }
 
   key(code: string, down: boolean) {
     if (down) {
@@ -83,6 +104,7 @@ export class Pedal {
     if (id !== undefined && this.pad.hasPointerCapture(id)) this.pad.releasePointerCapture(id)
     this.keys.clear()
     this.amount = amount
+    this.filtered=amount/100
     this.display()
   }
 

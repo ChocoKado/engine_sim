@@ -1,10 +1,10 @@
-import {lights,makeRoadArt,originalRoad,roads,routeSettings,skies,surface,type Road} from './roadArt'
+import {lights,makeRoadArt,originalRoad,routes,routeSettings,routeState,skies,type Road} from './roadArt'
 import {current,profile} from './game'
 import {cars} from './data'
 import {drawCar} from './cars'
 import './route.css'
 
-export {routeSettings}
+export {routeSettings,routeState}
 let analogue=false
 let canvas:HTMLCanvasElement|undefined
 
@@ -78,8 +78,8 @@ export function paintGauge(rpm:number,redline:number){
 
 type Modal=(title:string,html:string,actions:string)=>void
 export function showRoute(modal:Modal,done:()=>void){
-  const {road,light,sky}=routeSettings
-  const draft:Road={road,light,sky}
+  const {road,light,sky,tour,dynamic,traffic}=routeSettings
+  const draft:Road={road,light,sky,tour,dynamic,traffic}
   let needle=analogue
   function group(id:string,title:string,options:Record<string,string|{name:string}>){
     return `<div class="rt-options" role="group" aria-label="${title}" data-group="${id}">
@@ -89,12 +89,18 @@ export function showRoute(modal:Modal,done:()=>void){
     </div>`
   }
   modal('試車設定',`<div class="route-panel">
-    <figure>
-      <canvas id="rt-view" width="960" height="432" role="img" aria-label="試車場景預覽"></canvas>
-      <figcaption><span>抓地力 <b id="rt-grip"></b></span><span>風阻 <b id="rt-air"></b></span></figcaption>
-    </figure>
+    <div class="rt-overview">
+      <figure>
+        <canvas id="rt-view" width="960" height="432" role="img" aria-label="試車場景預覽"></canvas>
+        <figcaption><span>抓地力 <b id="rt-grip"></b></span><span>風阻 <b id="rt-air"></b></span></figcaption>
+      </figure>
+      <div class="rt-options" data-group="extras">
+        <button data-choice="tour">連續環線</button><button data-choice="dynamic">動態氣候</button><button data-choice="traffic">車流</button>
+      </div>
+      <div id="rt-info"></div>
+    </div>
     <div class="rt-rows">
-      ${group('road','路線',roads)}
+      ${group('road','路線',routes)}
       ${group('light','時段',lights)}
       ${group('sky','天氣',skies)}
       ${group('dial','儀表',{digital:'數位轉速條',needle:'指針轉速錶'})}
@@ -108,7 +114,9 @@ export function showRoute(modal:Modal,done:()=>void){
   const draw=makeRoadArt(draft)
   const buttons=document.querySelectorAll<HTMLButtonElement>('.rt-options button')
   function refresh(){
-    const {grip,air}=surface(draft)
+    const {grip,air,tunnel,next}=routeState(0,0,draft)
+    el('info').textContent=[draft.tour?'600 m 後進入'+routes[next].name:'固定路段',
+      draft.dynamic?'日夜與天氣輪替':tunnel?'隧道內乾燥':'時段、天氣固定'].join(' · ')
     el('grip').textContent=Math.round(grip*100)+'%'
     el('air').textContent=Math.round(air*100)+'%'
     draw(preview,0,873)
@@ -118,15 +126,20 @@ export function showRoute(modal:Modal,done:()=>void){
     drawCar(preview,car.sprite,0,0,car.paint,0,current().look)
     preview.restore()
     for(const button of buttons){
-      const key=button.parentElement!.dataset.group as keyof Road|'dial'
-      const value=key==='dial'?(needle?'needle':'digital'):draft[key]
-      button.setAttribute('aria-pressed',String(value===button.dataset.choice))
+      const key=button.parentElement!.dataset.group as keyof Road|'dial'|'extras'
+      const value=key==='extras'?draft[button.dataset.choice as keyof Road]:
+        (key==='dial'?(needle?'needle':'digital'):draft[key])===button.dataset.choice
+      button.setAttribute('aria-pressed',String(Boolean(value)))
     }
   }
   for(const button of buttons){
     button.onclick=()=>{
       const key=button.parentElement!.dataset.group!
       if(key==='dial')needle=button.dataset.choice==='needle'
+      else if(key==='extras'){
+        const option=button.dataset.choice as 'tour'|'dynamic'|'traffic'
+        draft[option]=!draft[option]
+      }
       else Object.assign(draft,{[key]:button.dataset.choice})
       refresh()
     }

@@ -1,0 +1,24 @@
+.knobs{border-top:1px solid var(--line);margin-top:10px;padding-top:6px}
+.knobs h3{font-size:14px;margin:8px 0}
+.knobs .switch{margin-top:0!important}
+.knobs .switch button{font-size:13px;min-height:36px}
+.precision{display:grid;grid-template-columns:7em minmax(0,1fr) 5.8em;align-items:center;gap:6px;font-size:13px}
+#content .precision output{font:700 13px var(--num);text-align:right}
+#content .precision input{height:38px;min-width:0}
+#toGrid,#resetGrid{width:100%;font-size:14px}
+#toGrid{color:var(--cold);margin-bottom:8px;background:#183638;border:1px solid #295753}
+.grid-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-block:5px;font-size:14px}
+.grid-tools button,.grid-edit button{min-height:36px;font-size:14px}
+.grid-edit{display:grid;grid-template-columns:40px 1fr 40px;align-items:center;gap:8px}
+#content .grid-edit input{height:38px;min-width:0}
+.map-grid,.islands{display:grid;grid-template-columns:6ch repeat(5,minmax(0,1fr));gap:3px;font:600 13px var(--num);align-items:center;text-align:center}
+.map-grid button{border-radius:4px;font:700 14px var(--num);min-height:38px;padding:0}
+.map-grid button[aria-pressed=true]{border:2px solid var(--hot);color:#fff3be}
+.map-grid span,.islands span{color:var(--dim);font-size:12px}
+.islands b{line-height:25px;border-radius:3px}
+.map-grid,.islands{margin-block:8px}
+@media(max-height:420px) and (orientation:landscape){
+  .map-grid button{min-height:34px}
+  #content:has(.map-grid) #editor{padding-bottom:8px}
+  #content:has(.map-grid) .grid-edit{position:sticky;top:41px;background:var(--panel);z-index:1}
+}

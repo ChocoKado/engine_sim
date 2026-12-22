@@ -1,4 +1,8 @@
 import {defaultLook} from './cars.ts'
+import {newSystems} from './dynamics.ts'
+import {engineeringCost} from './engineering.ts'
+import type {Sample} from './telemetry.ts'
+import type {RaceResult,Ghost} from './race.ts'
 import {condition,newHealth,rememberParts,upgradeCost} from './components.ts'
 import {cars,Simulation,type Mode,type Induction,type Setup} from './sim.ts'
 import {factoryCount,parts,inductionPrice,mods,modKeys,driveCost,type Drive} from './data.ts'
@@ -6,11 +10,13 @@ import {factoryCount,parts,inductionPrice,mods,modKeys,driveCost,type Drive} fro
 export const money=(n:number)=>'$'+n.toLocaleString('en-US')
 export const displacementCc=(setup:Setup,i:number)=>Math.round(Math.PI*setup.bore**2*setup.stroke*cars[i].cylinders/(cars[i].rotor?8e3:4e3))
 export const litres=(setup:Setup,i:number)=> (Math.PI*setup.bore**2*setup.stroke*cars[i].cylinders/(cars[i].rotor?8e6:4e6)).toFixed(2)
-export type Pull={hp:number,nm:number,rpm:number,points:number[][],name:string}
-export type Sprint={t100:number,t200:number,t400:number,name:string}
+export type Pull={hp:number,nm:number,rpm:number,points:number[][],name:string,trace?:Sample[]}
+type Gates='t60'|'t100to200'|'t1000'|'trap400'|'trap1000'|'topSpeed'|'stop100'
+export type Sprint={t100:number,t200:number,t400:number,name:string,trace?:Sample[]}&Partial<Record<Gates,number>>
 export const makeEntry=(i:number,career:boolean)=>({
   owned:!career||!i,setup:structuredClone(cars[i].stock),look:defaultLook(),health:newHealth(),wear:0,temp:25,
   tireTemp:25,tireWear:0,clutchTemp:25,clutchWear:0,battery:1,
+  systems:newSystems(cars[i],25),ghost:undefined as Ghost|undefined,races:[] as RaceResult[],
   drives:new Set<Drive>([cars[i].stock.drive]),
   installed:new Set(modKeys.map(k=>k+'-0')),
   pulls:[] as Pull[],runs:[] as Sprint[],parts:new Set<Induction>([cars[i].stock.induction,'na'])
@@ -22,11 +28,12 @@ export const catalogue=()=>cars.filter(c=>c.id<factoryCount||profile.garage[c.id
 export const current=()=>profile.garage[profile.model]
 export const tuneName=()=> parts[current().setup.induction]+' · '+litres(current().setup,profile.model)+' L'
 export const setProfile=(career:boolean)=>profile=profiles[+career]
-export function newMotor(trip?:Simulation){
+export function newMotor(trip?:Simulation,temporarySetup?:Setup){
   const car=current()
-  const s=new Simulation(profile.model,car.setup)
+  const s=new Simulation(profile.model,temporarySetup??car.setup)
   if(trip)s.resumeTrip(trip)
   s.battery=car.battery
+  Object.assign(s.systems,car.systems)
   s.health={...car.health}; s.wear=car.wear; s.temp=car.temp
   s.tireTemp=car.tireTemp; s.tireWear=car.tireWear
   s.clutchTemp=car.clutchTemp; s.clutchWear=car.clutchWear
@@ -35,6 +42,7 @@ export function newMotor(trip?:Simulation){
 export function saveCondition(s:Simulation){
   const car=profile.garage[s.car.id]
   car.battery=s.battery
+  Object.assign(car.systems,s.systems)
   Object.assign(car.health,s.health)
   car.wear=s.wear; car.temp=s.temp
   car.tireTemp=s.tireTemp; car.tireWear=s.tireWear
@@ -49,6 +57,7 @@ export function serviceCost(){
 export function serviceCar(){
   profile.cash-=serviceCost()
   const c=current()
+  Object.assign(c.systems,newSystems(cars[profile.model],Math.min(c.temp,85)),{odometer:c.systems.odometer})
   Object.assign(c,{health:newHealth(),wear:0,temp:Math.min(c.temp,85),tireTemp:25,tireWear:0,clutchTemp:25,clutchWear:0,battery:1})
 }
 function sameGearing(a:Setup,b:Setup){
@@ -63,7 +72,7 @@ export function quote(s:Setup){
   if(!Object.hasOwn(driveCost,s.drive)||!['open','flutter','recirc'].includes(s.bov)||
     !Number.isFinite(final)||final<2||final>6||ratios.length!==cars[profile.model].gears.length||
     ratios.some((v,i)=>!Number.isFinite(v)||v<.45||v>5.5||(i>0&&ratios[i-1]-v<.05-1e-8)))return Infinity
-  const extras=upgradeCost(current().setup,s,current().installed)
+  const extras=upgradeCost(current().setup,s,current().installed)+engineeringCost(current().setup,s,cars[profile.model].stock)
   if(!Number.isFinite(extras))return Infinity
   if(!profile.career)return 0
   let upgrade=!current().parts.has(s.induction)?inductionPrice[s.induction]:0
@@ -92,15 +101,16 @@ export function reward(mode:Mode) {
   return '　+'+money(payout)
 }
 // Only a reached timing gate earns a place in the on-page history.
-export function recordSprint(s:Pick<Simulation,'t100'|'t200'|'t400'>,drive:Drive,run?:Sprint,route="") {
-  if(!s.t100&&!s.t400)return
+export function recordSprint(s:Pick<Simulation,'t100'|'t200'|'t400'>&Partial<Record<Gates,number>>,drive:Drive,run?:Sprint,route="") {
+  if(!s.t60&&!s.t100&&!s.t400&&!s.t100to200&&!s.stop100)return
   if(!run){
     run={t100:0,t200:0,t400:0,name:tuneName()+' · '+drive+(route?' · '+route:'')}
     const log=current().runs
     log.unshift(run)
     if(log.length>12)log.pop()
   }
-  return Object.assign(run,{t100:s.t100,t200:s.t200,t400:s.t400})
+  const {t60,t100,t100to200,t200,t400,t1000,trap400,trap1000,topSpeed,stop100}=s
+  return Object.assign(run,{t60,t100,t100to200,t200,t400,t1000,trap400,trap1000,topSpeed,stop100})
 }
 export function chart(canvas:HTMLCanvasElement,cur:Pull,previous?:Pull){
   const c=canvas.getContext('2d')!

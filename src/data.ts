@@ -15,6 +15,8 @@ export function ratioBounds(ratios:number[],index:number):[number,number]{
   return [Number(low.toFixed(2)),Number(high.toFixed(2))]
 }
 export type Setup = {
+  dynamics?:import('./dynamics.ts').Dynamics
+  engineering?:import('./engineering.ts').Engineering
   hardware?:Hardware
   drive:Drive; ratios?:number[]; finalDrive?:number; bov:BlowOff; twoStep:boolean; antiLag:boolean
   bore: number; stroke: number; compression: number; boost: number

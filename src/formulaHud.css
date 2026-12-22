@@ -1,0 +1,67 @@
+/* The grips sit beside the display, leaving wheel contact and the pedals clear. */
+.fw-grip{display:none}
+.instruments.fw-on{
+  --fw-rail:clamp(36px,6.4vw,82px);
+  width:min(50vw,820px);padding-inline:calc(var(--fw-rail) + 3px);
+  border-radius:10px;background:#080f18;border-color:#586777 #101521 #080c14;
+  box-shadow:inset 0 0 0 2px #060912,0 4px #060912
+}
+.fw-on .fw-grip{
+  position:absolute;top:0;bottom:0;width:var(--fw-rail);display:flex;flex-direction:column;
+  justify-content:center;align-items:center;gap:1.5dvh;color:#d5dff0;border:2px solid #080c13;
+  background:repeating-linear-gradient(125deg,#161c27 0 3px,#202735 3px 6px);
+  box-shadow:inset 0 4px #5c6679,inset 0 -5px #121824
+}
+.fw-left{left:-2px;border-radius:18px 5px 5px 18px}
+.fw-right{right:-2px;border-radius:5px 18px 18px 5px}
+.fw-grip span,.fw-grip button{
+  color:var(--dial);font:800 clamp(10px,1.46vw,16px)/1 var(--num);letter-spacing:-.04em;
+  display:grid;place-content:center;padding:0;gap:3px;
+  width:min(100%,12dvh);height:min(40%,12dvh);min-height:0;text-shadow:0 1px #05070b
+}
+.fw-grip span:before{font-size:.86em;color:#c0c9d8;text-align:center}
+.fw-left span:before{content:'TYRE'}
+.fw-right span:before{content:'FUEL'}
+.fw-grip span{
+  background:#080e17;border:2px solid var(--dial);border-radius:50%;
+  box-shadow:0 0 0 2px #080e17
+}
+.fw-grip button{
+  width:100%;height:min(44%,15dvh);touch-action:none;
+  background:linear-gradient(#393e51,#191f31);border-radius:10px;
+  color:#eeeef6;border-color:#728099;box-shadow:inset 0 -3px #0a0e18
+}
+.fw-grip button:before{content:'';width:90%;height:3px;margin:auto;background:#0a0e18;border-radius:1px}
+.fw-grip button[data-state=ready]{color:#ffe17a;border-color:#d1a03b}
+.fw-grip button[data-state=active]{color:#83ffeb;border-color:#45e3bb;background:#14383a}
+.fw-left button[data-state=active]{color:#ffdb73;border-color:#ffac53;background:#4c3027}
+.fw-grip button[aria-pressed=true]:before{background:currentColor;box-shadow:0 0 6px currentColor}
+.fw-on #lights i{border-radius:50%;width:clamp(6px,1.08vw,13px);height:clamp(6px,1.08vw,13px)}
+.fw-on #lights i:nth-child(n+8){color:#72adff}
+.fw-on #bar{transform:none}
+.fw-on #bar .lit{background:#60ddd2}
+.fw-on #bar .warm.lit{background:#ffd470}
+.fw-on #bar .red.lit{background:#ff5249}
+.fw-on .stats>div:nth-child(2){background:#1a3140;color:#82ffef;border:1px solid #367780;border-radius:4px}
+.fw-on .stats>div:nth-child(2) small{display:none}
+.fw-on #nm{font-size:clamp(22px,7.25dvh,54px);font-style:normal}
+.fw-on .stats{align-items:center}
+.fw-on .stats strong{font-size:min(5dvh,2.5vw,40px)}
+.fw-on .stats em{font-size:clamp(8px,1.16vw,16px)}
+.fw-on:not(.rt-analogue *) .read b{font-size:min(8dvh,4.3vw,70px)}
+.fw-on .read>div:first-child{white-space:nowrap}
+.fw-on .read small{margin-left:3px}
+@media(orientation:landscape) and (max-width:720px){
+  .fw-on .read small{display:none}
+  .fw-on .stats em{margin-left:1px}
+  .fw-on #lights{gap:2px}
+  .fw-on #fault{font-size:9px}
+  .fw-on #fault svg{width:14px}
+}
+@media(orientation:portrait){
+  .instruments.fw-on{--fw-rail:11vw;width:94vw}
+  .fw-on .stats strong{font-size:4vw}
+  .fw-on .stats em{font-size:2vw}
+  .fw-on #nm{font-size:6vw}
+  .fw-on:not(.rt-analogue *) .read b{font-size:7vw}
+}

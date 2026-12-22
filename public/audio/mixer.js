@@ -1,15 +1,18 @@
 import { EngineVoice } from './motor.js'
 import { MotorDetails } from './details.js'
+import { DriveSounds } from './drive.js'
 
 const TAU = 2*Math.PI
 
-// Four stereo outputs in order: engine, blow-off, afterfire, tyres.
+// First four stereo outputs: engine, blow-off, afterfire, tyres.
+// New independent stems: transmission, surroundings, intake and exhaust.
 // Auxiliary sounds have independent clocks and RNGs. Enabling them must
 // never move a single firing pulse or change the engine's noise sequence.
 export class MotorMixer {
   constructor(rate) {
     this.motor = new EngineVoice(rate)
     this.details = new MotorDetails(rate)
+    this.drive = new DriveSounds(rate)
     this.rate = rate
     this.popSeed = 47
     this.tireSeed = 811
@@ -35,6 +38,7 @@ export class MotorMixer {
     this.motor.control(state)
     if (state.samples) return
     this.details.control(state,started)
+    this.drive.control(state)
     if (!state.running) {
       this.target = this.pending = 0
       return
@@ -65,6 +69,7 @@ export class MotorMixer {
     }
     this.afterfire(pops[0],pops[1])
     this.friction(tires[0],tires[1])
+    if(outputs.length>=7)this.drive.process(outputs)
   }
   afterfire(left,right) {
     if (!this.pending && this.pop < .0001) {

@@ -1,0 +1,34 @@
+dialog:has(.dynamics){width:min(780px,96vw)}
+#content:has(.dynamics){padding:10px 14px;overflow:hidden}
+.dynamics{display:grid;grid-template-columns:94px 1fr;gap:14px;min-width:0}
+.dy-menu{display:grid;gap:5px;align-content:start}
+.dy-menu button,.dy-pick button{font-size:14px;color:#dfe6f8;background:#282f42;border:1px solid #465069;border-radius:6px}
+.dy-menu button[aria-pressed=true]{color:var(--hot);background:#412d31;border-color:var(--hot);box-shadow:inset 4px 0 var(--hot)}
+.dy-page{min-width:0;height:min(330px,calc(90dvh - 180px));overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;display:grid;gap:12px 16px;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;padding:3px 6px}
+.dy-page strong,.dy-page label>span{display:flex;justify-content:space-between;gap:4px;color:#c6cde0;font-weight:600;font-size:14px;line-height:1.4;margin-bottom:5px}
+.dy-page input[type=range]{height:40px;touch-action:pan-y}
+.dy-pick{display:flex;gap:5px}
+.dy-pick button{flex:1;min-width:0;min-height:42px;padding:3px}
+.dy-pick button[aria-pressed=true]{border-color:var(--cold);background:#1f4245;color:#a6ffeb}
+.dy-wide{grid-column:1/-1}
+.dy-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.dy-stats>div{font-size:12px;color:var(--dim);background:#131928;padding:7px 8px;border-radius:6px}
+.dy-stats b{display:block;color:var(--cold);font:700 15px var(--num);padding-top:5px}
+#content .dy-page p{margin:0;line-height:1.5;border-left:3px solid #485774;padding-left:8px}
+@media(orientation:landscape) and (max-height:530px){
+  #content:has(.dynamics){padding:5px 10px}
+  .dynamics{gap:9px;grid-template-columns:80px 1fr}
+  .dy-page{height:min(300px,calc(96dvh - 128px - env(safe-area-inset-bottom)));gap:9px 12px}
+  .dy-menu{overflow:auto;max-height:calc(96dvh - 128px - env(safe-area-inset-bottom))}
+  .dy-menu button{min-height:clamp(35px,11.8dvh,46px)}
+  .dy-page strong,.dy-page label>span{font-size:13px;margin-bottom:3px}
+  .dy-page input[type=range],.dy-pick button{min-height:36px;height:36px}
+}
+@media(max-width:580px){
+  .dynamics{display:flex;flex-direction:column;gap:8px}
+  .dy-menu{display:flex}
+  .dy-menu button{flex:1;padding:2px}
+  .dy-page{grid-template-columns:1fr;height:calc(90dvh - 240px)}
+  .dy-stats{grid-template-columns:1fr 1fr}
+  .dy-pick button{font-size:13px}
+}
