@@ -4,7 +4,7 @@
 const TAU = Math.PI * 2
 const unit = x => Math.max(0, Math.min(1, x))
 // Body / intake formants (Hz), parallel send levels, block ringing (Hz).
-// Indexed by factory model IDs (0..11) and project layout voices (12..22).
+// Indexed by factory model IDs (0..15) and project layout voices (16..26).
 const voices = [
   [231, 1430, .125, .31, 6630], // 0: F20C
   [167,  780, .165, .16, 6800], // 1: 2JZ-GTE
@@ -18,17 +18,21 @@ const voices = [
   [174, 1280, .175, .28, 6820], // 9: RB26DETT V-Spec II
   [292, 1680, .155, .33, 7220], // 10: 13B-REW Spirit R
   [134,  810, .210, .22, 6460], // 11: EJ205
-  [198, 1180, .160, .25, 6720], // 12: project I3
-  [212, 1290, .150, .27, 6580], // 13: project I4
-  [176,  980, .160, .23, 6760], // 14: project I6
-  [156, 1060, .180, .25, 6520], // 15: project V6
-  [114,  680, .220, .20, 6140], // 16: project V8
-  [164, 1360, .170, .29, 6880], // 17: project V10
-  [188, 1520, .150, .32, 7040], // 18: project V12
-  [124,  760, .230, .20, 6280], // 19: project H4
-  [148, 1120, .190, .27, 6640], // 20: project H6
-  [282, 1610, .150, .31, 7180], // 21: project 2R
-  [308, 1760, .160, .34, 7320]  // 22: project 3R
+  [248, 1520, .170, .31, 6950], // 12: Formula MP-88T 1.5L V6T
+  [335, 2240, .140, .38, 7480], // 13: Formula SF-04 3.0L V10
+  [310, 2060, .155, .36, 7360], // 14: Formula RB-12K 2.4L V8 KERS
+  [262, 1680, .165, .32, 7120], // 15: Formula W-24E 1.6L V6T ERS
+  [198, 1180, .160, .25, 6720], // 16: project I3
+  [212, 1290, .150, .27, 6580], // 17: project I4
+  [176,  980, .160, .23, 6760], // 18: project I6
+  [156, 1060, .180, .25, 6520], // 19: project V6
+  [114,  680, .220, .20, 6140], // 20: project V8
+  [164, 1360, .170, .29, 6880], // 21: project V10
+  [188, 1520, .150, .32, 7040], // 22: project V12
+  [124,  760, .230, .20, 6280], // 23: project H4
+  [148, 1120, .190, .27, 6640], // 24: project H6
+  [282, 1610, .150, .31, 7180], // 25: project 2R
+  [308, 1760, .160, .34, 7320]  // 26: project 3R
 ]
 
 class Formant {
@@ -69,7 +73,7 @@ export class MotorDetails {
   }
 
   reset() {
-    this.fire = this.index = this.gearPhase = this.cut = 0
+    this.fire = this.index = this.gearPhase = this.ersPhase = this.cut = 0
     this.ping = this.pingAngle = this.tick = this.tickAngle = 0
     this.slow = this.fast = this.jet = this.gate = 0
     this.returnL = this.returnR = 0
@@ -157,6 +161,9 @@ export class MotorDetails {
       rpm/60*ratio*(1.12-.24*unit(s.size ?? .5)))
     const crossover = type==='twincharge' ? unit((4900-rpm)/2200) : 1
     const whine = crossover*motor.bypass*(.01+.034*unit(rpm/6500))
+    const ers = Math.min(1,Math.abs(s.ers ?? 0)/120)
+    const ersStep = ers>0 ? this.angle*Math.min(this.rate*.22,680+rpm*.15) : 0
+    const ersLevel = ers*(.012+.022*unit(rpm/12000))
     const gain = motor.gain
     for (let i=0;i<left.length;i++) {
       this.seed = (Math.imul(this.seed,1664525)+1013904223)>>>0
@@ -192,6 +199,11 @@ export class MotorDetails {
         this.gearPhase += gearStep*(1+noise*.004)
         if (this.gearPhase>TAU) this.gearPhase-=TAU
         mechanical += whine*(Math.sin(this.gearPhase)+.36*Math.sin(2*this.gearPhase))
+      }
+      if (ersStep>0) {
+        this.ersPhase += ersStep
+        if (this.ersPhase>TAU) this.ersPhase-=TAU
+        mechanical += ersLevel*(Math.sin(this.ersPhase)+.25*Math.sin(2*this.ersPhase))
       }
       color += mechanical*gain
       if (this.starter>0 || this.halt>0) color += this.transient(noise)

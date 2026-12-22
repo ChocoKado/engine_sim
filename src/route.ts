@@ -24,7 +24,8 @@ function dial(c:CanvasRenderingContext2D){
   }
   function face(limit:number){
     previous=limit
-    top=Math.ceil((limit+350)/1000)*1000
+    const raw=Math.ceil((limit+350)/1000)
+    top=(raw>=11&&raw%2?raw+1:raw)*1000
     b.clearRect(0,0,480,240)
     b.fillStyle='#0a1020';b.beginPath();b.arc(240,214,211,pi,pi*2);b.fill()
     arc('#65748a',210,4,0,top)

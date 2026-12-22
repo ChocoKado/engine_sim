@@ -5,8 +5,8 @@ import {showStudio} from './studio'
 import {showBodyShop} from './bodyshop'
 import {diagnosis,condition} from './components'
 import {createIcons,Gamepad2,House,Maximize,Minimize,Activity,Trophy,ChevronDown,ChevronLeft,ChevronRight,Volume2,VolumeX,Settings2,Warehouse,Wrench,Layers,ChartNoAxesCombined,Power,Play,Square,X,Flag,Pin,DraftingCompass,Paintbrush,CloudSun} from 'lucide'
-import {cars,type Mode} from './sim'
-import type {Gearbox} from './data'
+import {cars,type Mode,type ErsMode} from './sim'
+import {parts,type Gearbox} from './data'
 import {defaultGearbox,gearboxes,driverInputs,manualAdvice,shiftIntent} from './driver'
 import {MotorAudio,type Track} from './audio'
 import {makeGarageArt} from './bayArt'
@@ -14,7 +14,7 @@ import {makeBay} from './scene'
 import {showGarage} from './garage'
 import {showWorkshop} from './workshop'
 import {Pedal} from './pedals'
-import {profile,setProfile,profiles,current,catalogue,money,tuneName,newMotor,saveCondition,serviceCost,serviceCar,reward,recordSprint,chart,type Pull,type Sprint} from './game'
+import {profile,setProfile,profiles,current,catalogue,money,displacementCc,tuneName,newMotor,saveCondition,serviceCost,serviceCar,reward,recordSprint,chart,type Pull,type Sprint} from './game'
 
 const $=<T extends HTMLElement=HTMLElement>(q:string)=>document.querySelector<T>(q)!
 const all=(q:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>(q))
@@ -40,7 +40,7 @@ for(const event of ['dblclick','selectstart','contextmenu']){
 const lights=Array.from({length:9},()=>$('#lights').appendChild(document.createElement('i')))
 const cells=Array.from({length:36},()=>$('#bar').appendChild(document.createElement('i')))
 let s=newMotor(),mode:Mode='road',active=false,auto=false,autoTime=0
-let gearbox:Gearbox=defaultGearbox, telemetry=0, detailedSound=true, stalled=false
+let gearbox:Gearbox=defaultGearbox, ersMode:ErsMode='auto', telemetry=0, detailedSound=true, stalled=false
 let volume=.42,muted=false,cut=false,exploded=false,split=0,last=0
 let pull:Pull|null=null,roadDone=false,roadSaved:Sprint|undefined
 let resultReady=false
@@ -49,6 +49,10 @@ let physicsTime=0, timer:number|undefined
 const gas=new Pedal($('#pedal'),takeControl)
 const brake=new Pedal($('#brake'),takeControl)
 const clutch=new Pedal($('#clutch'),takeControl,100)
+const tachTop=(limit:number)=>{
+  const n=Math.ceil((limit+350)/1000)
+  return n>12&&n%2?n+1:n
+}
 const manual=()=>mode==='road'&&gearbox==='manual'
 let notice='',noticeUntil=0
 function feedback(note:string){
@@ -73,7 +77,9 @@ function refresh(){
     $('#routeBtn').title=routeSettings.name
   }
   txt('#vehicle',cars[i].name+' '+cars[i].series)
-  txt('#spec',cars[i].code+'  ·  '+cars[i].family+'  ·  '+tuneName()+'  ·  '+s.setup.drive)
+  const ccTag=displacementCc(s.setup,i).toLocaleString('en-US')+' cc'
+  const ersTag=cars[i].ersKw?' · ERS '+cars[i].ersKw+'kW':''
+  txt('#spec',cars[i].code+' · '+cars[i].family+' · '+ccTag+' · '+parts[s.setup.induction]+ersTag+' · '+s.setup.drive)
   txt('#profile span',profile.career?'生涯 '+money(profile.cash):'自由沙盒')
   txt('#scene',cut?'引擎剖面':mode==='dyno'?'馬力機':'空檔試音')
   $('#scene').hidden=!cut&&mode==='road'
@@ -96,8 +102,11 @@ function refresh(){
   $('#clutch').hidden=!manual()
   clutch.enable(manual())
   brake.enable(mode!=='free')
-  const n=Math.ceil((s.redline+350)/1000)
-  $('#scale').innerHTML=Array.from({length:n+1},(_,i)=>'<span>'+i+'</span>').join('')
+  const n=tachTop(s.redline), step=n>12?2:1
+  const ticks:number[]=[]
+  for(let k=0;k<=n;k+=step)ticks.push(k)
+  $('#scale').innerHTML=ticks.map(k=>'<span>'+k+'</span>').join('')
+  $('#ersHud').hidden=!s.ersMax
   cells.forEach((c,j)=>{const r=(j+1)*n*1000/cells.length;c.className=r>=s.redline?'red':r>s.redline*.75?'warm':''})
   $('#power').setAttribute('aria-label',active?'熄火':stalled?'重新點火':'點火')
   $('#power').classList.toggle('restart',stalled)
@@ -116,13 +125,14 @@ function halt(engineStalled=false){
   if(mode==='road'&&s.elapsed&&!roadDone){
     roadSaved=undefined
     s=newMotor()
+    s.ersMode=ersMode
   }
   audio.stop(engineStalled)
   refresh()
 }
 function reset(){
   halt()
-  s=newMotor();message='';roadDone=false;roadSaved=undefined;stalled=false
+  s=newMotor();s.ersMode=ersMode;message='';roadDone=false;roadSaved=undefined;stalled=false
   refresh()
 }
 function ignite(){
@@ -193,6 +203,16 @@ function multiButton(q:string,fn:()=>void){
   el.onclick=e=>{if(e.detail===0)fn()}
   el.oncontextmenu=e=>e.preventDefault()
 }
+const ersModes:ErsMode[]=['auto','attack','charge']
+const ersNames:Record<ErsMode,string>={auto:'ERS 自動',attack:'ERS 全輸出',charge:'ERS 強制充電'}
+function cycleErs(){
+  if(!s.ersMax)return
+  ersMode=ersModes[(ersModes.indexOf(ersMode)+1)%ersModes.length]
+  s.ersMode=ersMode
+  feedback('電能模式：'+ersNames[ersMode])
+  paint()
+}
+multiButton('#ersHud',cycleErs)
 multiButton('#down',()=>shift(-1))
 multiButton('#up',()=>shift(1))
 multiButton('#hold',()=>{
@@ -218,6 +238,7 @@ document.addEventListener('keydown',e=>{
   } else if(!e.repeat){
     if(e.code==='KeyQ')shift(-1)
     if(e.code==='KeyE')shift(1)
+    if(e.code==='KeyR')cycleErs()
     if(e.code==='KeyI')active?halt():ignite()
     if(e.code==='KeyD')startAuto()
     if(e.code==='Escape')backToGarage()
@@ -314,7 +335,8 @@ function advance(dt:number){
     }
   }
   if(mode==='road'&&!auto&&(!manual()||clutch.value>=.8)&&s.elapsed&&s.speed===0&&p===0){
-    s=newMotor();roadSaved=undefined;roadDone=false
+    const bat=s.battery
+    s=newMotor();s.battery=bat;s.ersMode=ersMode;roadSaved=undefined;roadDone=false
     feedback('已停車，回到一檔。下次起步重新計時')
   }
   if(auto&&mode==='free'&&(s.rpm>=s.redline-80||autoTime>5))finish('收油完成')
@@ -323,7 +345,7 @@ function advance(dt:number){
 const secs=(t:number)=>t?t.toFixed(2)+' s':'—'
 function paint(){
   const rpm=active?Math.round(s.rpm):0
-  const max=Math.ceil((s.redline+350)/1000)*1000
+  const max=tachTop(s.redline)*1000
   cells.forEach((c,i)=>c.classList.toggle('lit',i<Math.round(rpm/max*cells.length)))
   txt('#rpm',rpm)
   paintGauge(rpm,s.redline)
@@ -343,6 +365,16 @@ function paint(){
   txt('#heat',Math.round(s.temp))
   txt('#boost',active?s.boost.toFixed(2):'0.00')
   $('#boostFill').style.width=active?Math.min(100,s.boost*50)+'%':'0%'
+  if(s.ersMax){
+    const soc=Math.round(s.battery*100)
+    const state=!active||Math.abs(s.ersPower)<1?'idle':s.ersPower>0?'deploy':'charge'
+    $('#ersHud').dataset.state=state
+    const action=state==='deploy'?' · ⚡ +'+Math.round(s.ersPower*1.341)+' hp':
+      state==='charge'?' · 充電 +'+Math.round(-s.ersPower)+' kW':''
+    txt('#ersLabel',ersNames[s.ersMode]+action)
+    txt('#ersSoc',soc+'%')
+    $('#ersFill').style.width=soc+'%'
+  }
   gas.display(auto?s.throttle:gas.value)
   brake.display()
   if(manual()){
@@ -382,7 +414,7 @@ function runPhysics(){
     cylinders:s.car.cylinders,induction:s.setup.induction,exhaust:s.setup.exhaust,
     slip:s.slip,lockup:s.lockup,pipe:s.setup.pipe,pops:s.pops,launch:s.launch,
     model:s.car.voice??s.car.id,layout:s.car.family,order:s.car.project?s.car.order:undefined,temp:s.temp,knock:s.knock,wear:s.wear,twoStep:s.twoStep,antiLag:s.antiLag,
-    bov:s.setup.bov,boostTarget:s.setup.boost,limiting:s.limiting,gear:s.gear,size:s.setup.size,detail:detailedSound
+    bov:s.setup.bov,boostTarget:s.setup.boost,limiting:s.limiting,gear:s.gear,size:s.setup.size,ers:s.ersPower,detail:detailedSound
   })
 }
 function frame(now:number){
@@ -499,8 +531,8 @@ btn('#options',()=>{
   <h3>彈射、回火與防遲滯</h3><p>先安裝競技電腦。在一檔靜止狀態，撥片和自排踩到底煞車，手排踩到底離合器，接著全油門。轉速穩定後放開煞車或離合器。改裝排氣管後，高轉收油時可聽到回火聲。</p>
   <p>雙段限轉（Two-Step）在彈射時連續斷火。防遲滯（Anti-Lag）可在收油時維持渦輪轉速，也會增加熱負荷。</p>
   <p>點道路畫面上方的數字，依序查看計時、輪胎及離合器的溫度和剩餘耐久。切換場景或開啟選單會停止測試。</p>
-  <p>鍵盤　W / 空白鍵 油門　S 煞車　C 離合器　Q 降檔　E 升檔　I 點火　D 自動測試　Esc 回車庫。選取踏板後可用方向鍵微調 1%，Home 歸零。</p>
-  <h3>關於 REV ROOM · v0.8 測試版</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現十二款車與自製車。轉子使用等效排氣量與點火頻率計算。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
+  <p>鍵盤　W / 空白鍵 油門　S 煞車　C 離合器　Q 降檔　E 升檔　R 切換 ERS 電能模式　I 點火　D 自動測試　Esc 回車庫。選取踏板後可用方向鍵微調 1%，Home 歸零。</p>
+  <h3>關於 REV ROOM · v0.8 測試版</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現十六款車（含四個時期方程式賽車與 KERS / ERS 電能回充）及自製車。轉子使用等效排氣量與點火頻率計算。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
   <p><a href="/audio/CREDITS.md" target="_blank" rel="noopener">錄音來源與授權 ↗</a>　<a href="https://github.com/ChocoKado/engine_sim" target="_blank" rel="noopener">GitHub ↗</a></p>`)
   bindGearboxes()
   const detail=$<HTMLInputElement>('#detail')

@@ -1,5 +1,5 @@
 import {cars,parts,type Drive,type Induction} from './data'
-import {blueprint,layouts,assemble,buildPrice,design,displacementBounds,problem,rateDesign,type Layout} from './projects'
+import {blueprint,layouts,ersPacks,assemble,buildPrice,design,displacementBounds,problem,rateDesign,type Layout,type ErsOption} from './projects'
 import {profile,catalogue,money} from './game'
 import {drawCar} from './cars'
 import './studio.css'
@@ -45,7 +45,7 @@ export function showStudio(modal:Modal,done:()=>void){
     cancelAnimationFrame(frame)
     if(issue){field('envelope').textContent='';return}
     const car=design(b)
-    field('carTech').textContent=[car.family,parts[car.stock.induction],b.mass+' kg',b.drive].join(' · ')
+    field('carTech').textContent=[car.family,parts[car.stock.induction],...(car.ersKw?['ERS '+car.ersKw+'kW']:[]),b.mass+' kg',b.drive].join(' · ')
     frame=requestAnimationFrame(()=>{
       if(!commit.isConnected)return
       rateDesign(car)
@@ -88,9 +88,9 @@ export function showStudio(modal:Modal,done:()=>void){
         </div>
         <h3>底盤原型</h3>${picker('chassis')}
         ${choices('layoutDrive',['FWD','RWD','AWD'],b.drive,{FWD:'前驅 FWD',RWD:'後驅 RWD',AWD:'四驅 AWD'})}
-        ${range('mass','車重',650,2600,1,'kg')}
-        ${range('cd','風阻',.2,.55,.01,'Cd')}
-        ${range('area','迎風面積',1.4,3,.01,'m²')}
+        ${range('mass','車重',500,2600,1,'kg')}
+        ${range('cd','風阻',.2,1.1,.01,'Cd')}
+        ${range('area','迎風面積',1.2,3,.01,'m²')}
         <p>沿用原型的車身與齒比。組裝會新增車輛，原車保留。試玩進度在重新整理時重置。</p>`
       for(const key of ['brand','name'] as const){
         const el=field<HTMLInputElement>(key==='brand'?'makerName':'modelName')
@@ -102,16 +102,17 @@ export function showStudio(modal:Modal,done:()=>void){
       fields.innerHTML=`${choices('engineLayout',Object.keys(layouts),b.layout,{H4:'對臥 4',H6:'對臥 6','2R':'雙轉子','3R':'三轉子'})}
         ${range('cc','排氣量',min,max,10,'cc')}
         ${range('compression','壓縮比',7,14,.1,'∶ 1')}
-        ${range('redline','紅線',5000,10500,100,'rpm')}
+        ${range('redline','紅線',5000,19000,100,'rpm')}
         <h3>點火順序 <small>依序點兩個編號交換</small></h3><div id="orderRow"></div>
+        <h3>電能回收系統 · ERS</h3>${choices('buildErs',['0','60','120'],String(b.ers??0),{'0':ersPacks[0].name,'60':ersPacks[60].name,'120':ersPacks[120].name})}
         <h3>進氣方式</h3>${choices('buildInlet',Object.keys(parts),b.induction,parts)}
-        <p>更換引擎形式會重設點火順序與排氣量。轉子以每轉點火次數等效計算。改裝工房可進一步調整。</p>`
+        <p>更換引擎形式會重設點火順序與排氣量。選配 KERS / ERS 後可透過煞車與收油回充電池。改裝工房可進一步調整。</p>`
       orderRow()
     }else{
       const c=cars[b.donor!], setup=profile.garage[c.id].setup
       fields.innerHTML=`<h3>選擇引擎來源車</h3>${picker('donor')}
         <div class="donor"><canvas id="donorImage" width="196" height="64"></canvas><div>
-        <strong>${c.code} · ${c.family}</strong><br>${parts[setup.induction]}<br>壓縮比 ${setup.compression} ∶ 1</div></div>
+        <strong>${c.code} · ${c.family}</strong><br>${parts[setup.induction]}${c.ersKw?' · ERS '+c.ersKw+' kW':''}<br>壓縮比 ${setup.compression} ∶ 1</div></div>
         <p>移植來源車目前的引擎與改裝配置，搭配你選的底盤和變速箱。來源車保留，組裝後零件耐久從 100% 開始。</p>`
       drawCar(field<HTMLCanvasElement>('donorImage').getContext('2d')!,c.sprite,0,0,c.paint,0,profile.garage[c.id].look)
     }
@@ -130,6 +131,7 @@ export function showStudio(modal:Modal,done:()=>void){
           break
         case 'layoutDrive': b.drive=k as Drive; break
         case 'buildInlet': b.induction=k as Induction; break
+        case 'buildErs': b.ers=Number(k) as ErsOption; break
       }
       render()
     })

@@ -19,7 +19,7 @@ for(const [i,car] of cars.entries()){
     assert.ok(s.rpm>=car.redline-60)
     assert.ok(Math.abs(peak-car.referenceHp)<15, 'peak hp: '+peak)
     assert.ok(Math.abs(maxTorque-car.referenceNm)<15, 'peak Nm: '+maxTorque)
-    for(let n=0;n<3600&&!r.t200;n++)r.step(1/60,1,'road')
+    for(let n=0;n<3600&&(!r.t200||!r.t400);n++)r.step(1/60,1,'road')
     assert.ok(r.t100>0&&r.t100<r.t400&&r.t200>r.t100)
     assert.ok(r.gear>1)
   })

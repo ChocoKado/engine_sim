@@ -1,7 +1,7 @@
 import './garage.css'
 import {brands, cars} from './data'
 import {condition} from './components'
-import {profile, current, money, catalogue} from './game'
+import {profile, current, money, catalogue, displacementCc} from './game'
 import {drawCar} from './cars'
 
 type Car = (typeof cars)[number]
@@ -62,7 +62,7 @@ function modelCard(car: Car, brand: Brand) {
   }).join('')
   return `<article class="gr-card${selected ? ' gr-selected' : ''}">
     <div class="gr-model"><strong>${shortName}</strong><span>${car.series}</span></div>
-    <div class="gr-engine">${car.code} · ${car.family}${car.donor?' · 源自 '+car.donor:''}</div>
+    <div class="gr-engine">${car.code} · ${car.family} · ${displacementCc(car.stock,car.id).toLocaleString('en-US')} cc${car.ersKw?' · ERS '+car.ersKw+'kW':''}${car.donor?' · 源自 '+car.donor:''}</div>
     ${preview(car)}
     <div class="gr-metrics">${metrics}</div>
     <div class="gr-price">${owned ? '已擁有' : '售價 <b>'+money(car.price)+'</b>'}</div>

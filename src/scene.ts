@@ -211,7 +211,7 @@ export function makeBay(canvas:HTMLCanvasElement) {
   function drawFlame(model:number,y0:number,squat:number,now:number) {
     const t=(now-flashAt)/(launchPop?106:188)
     if(t<0 || t>=1) return
-    const x=62+[3,1,4,2,2,2][model], y=y0+Math.round(squat)+[52,52,50,52,52,52][model]
+    const x=62+([3,1,4,2,2,2,5,5,5,5][model]??2), y=y0+Math.round(squat)+([52,52,50,52,52,52,43,43,43,43][model]??52)
     const frame=Math.floor(t*10), seed=lastPops*7+frame
     const strength=(launchPop ? .79 : 1)*Math.min(1,.68+t*4,(1-t)*1.8)
     const length=Math.round((32+lastPops%4*3)*strength)
@@ -312,7 +312,7 @@ export function makeBay(canvas:HTMLCanvasElement) {
     const front=angle+(s.setup.drive==='RWD'?0:slipAngle)
     drawCar(ctx,model,rear,squat,s.car.paint,front,look)
     if(mode==='road'&&active&&s.brake>0){
-      const y=[26,28,25,24,29,23][model]+bodyDrop(squat,look)
+      const y=([26,28,25,24,29,23,46,46,46,46][model]??26)+bodyDrop(squat,look)
       ctx.globalAlpha=.25+.4*s.brake
       rect('#ff2831',1,y-2,17,7)
       rect('#ff2831',-3,y-1,7,5)

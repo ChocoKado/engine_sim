@@ -1,7 +1,7 @@
 import {partKeys,partSpec,condition,diagnosis,maps,mapKeys,type Part,type MapKey} from './components'
 import {cars, controls, mods, parts, inductionPrice, hasTurbo, driveCost, ratioBounds,
   type Setup, type ModKey, type Induction, type Drive, type BlowOff} from './data'
-import {current, profile, money, litres, quote, install, chart} from './game'
+import {current, profile, money, litres, displacementCc, quote, install, chart} from './game'
 import {previewPull} from './dyno'
 import {drawPart} from './parts'
 import './tuning.css'
@@ -99,7 +99,7 @@ export function showWorkshop(
       ? '還差 '+money(cost-profile.cash) : '餘額 '+money(profile.cash)
   }
   function update(drag=false){
-    el('previewSpec').textContent=litres(draft,model)+' L  ·  '+redline()+' rpm'
+    el('previewSpec').textContent=displacementCc(draft,model).toLocaleString('en-US')+' cc ('+litres(draft,model)+' L)  ·  '+redline()+' rpm'
     showCost()
     window.clearTimeout(timer)
     if(drag)timer=window.setTimeout(plot,100)

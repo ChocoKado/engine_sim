@@ -27,7 +27,11 @@ const palettes = [
   ['#121641','#192380','#1743ae','#1456d3','#3a88ef','#6dbafa','#cbecff'],
   ['#22353b','#3a5151','#667f76','#91a99a','#c1d4b4','#e3f1ce','#ffffee'],
   ['#471022','#831631','#b41e24','#db2923','#fa4830','#ff8a62','#ffdebb'],
-  ['#2c3241','#4c5568','#7c8895','#bec6d5','#e6ecfa','#f2f6fc','#ffffff']
+  ['#2c3241','#4c5568','#7c8895','#bec6d5','#e6ecfa','#f2f6fc','#ffffff'],
+  ['#4b1420','#8f1f27','#cf2d24','#f24329','#eef3fa','#ffffff','#fffdf2'],
+  ['#4c0918','#850d1e','#be161c','#e62222','#ff4133','#ff8568','#ffe8cf'],
+  ['#0f1333','#1b2259','#263384','#3147b3','#4d6be3','#7ea7ff','#d9ecff'],
+  ['#121b24','#1e2d39','#2d4454','#3d5d70','#13b8a6','#6bf3df','#e3fffb']
 ]
 
 export function bodyPalette(paintIndex:number,color:string) {
@@ -279,8 +283,10 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
     drawSkyline()
   } else if(model===4){
     drawRotaryCoupe()
-  } else {
+  } else if(model===5){
     drawRallySedan()
+  } else {
+    drawFormula(model-6)
   }
 
   function drawFastback() {
@@ -598,6 +604,171 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
     }
   }
 
+  function drawFormula(era:number){
+    // Open-wheel single-seaters across four regulations:
+    // 0 = 1988 1.5L V6T, 1 = 2004 3.0L V10, 2 = 2012 2.4L V8 KERS, 3 = 2024 1.6L V6T ERS.
+    const low88=era===0, v10=era===1, kers=era===2, halo=era===3
+    // Flat carbon floor, rear diffuser kick and plank shadow.
+    poly(ink,3,44,18,41,176,43,194,48,194,57,14,57,3,53)
+    rect(black,14,52,166,5)
+    rect(graphite,20,54,154,2)
+    poly(dark,4,44,24,38,56,38,54,53,6,52)
+    // Main monocoque tub, engine cover and nose profile per era.
+    if(low88){
+      // 1988 low wedge chassis, tall roll hoop, wide flat rectangular sidepods.
+      poly(ink,18,24,48,22,74,10,85,10,95,21,134,24,168,31,191,41,192,53,18,53)
+      poly(base,20,25,52,23,75,12,84,12,95,22,135,25,168,32,189,42,188,50,20,50)
+      poly(paint,22,25,68,21,96,22,140,26,174,35,166,40,94,37,24,36)
+      // Red-and-white two-tonechevron split when using factory or custom paint.
+      poly('#f4f7fc',56,23,95,22,136,26,162,32,146,37,88,36,64,29)
+      line(flash,75,12,84,12,95,22,136,25,169,32)
+      // Exposed steel roll hoop & turbo air scoop.
+      poly(steel,74,11,83,11,89,22,85,22,81,14,76,22,72,22)
+      rect(ink,67,16,8,6);rect(graphite,68,17,6,4)
+      // Boxy 80s sidepod + intercooler louvers.
+      poly(low,46,31,126,31,132,36,130,51,44,51)
+      poly(paint,48,32,124,32,128,36,126,47,48,47)
+      line(shine,49,32,123,32)
+      rect(ink,122,34,7,12);rect(dark,123,35,5,10)
+      for(let x=64;x<106;x+=6)rect(ink,x,34,3,5)
+      // Massive low-slung wide 80s rear wing.
+      if(look.aero!==2){
+        poly(ink,2,13,25,13,25,37,16,38,14,45,6,45,4,37,2,36)
+        rect(paint,3,14,21,18)
+        rect('#f4f7fc',4,15,19,8)
+        rect(flash,4,15,17,2)
+        rect(low,4,24,19,8)
+        rect(ink,5,19,16,2)
+      }
+      // Low 80s box front wing.
+      poly(ink,170,45,194,45,194,56,168,56)
+      rect('#f4f7fc',172,47,21,4)
+      rect(paint,171,51,22,4)
+      rect(flash,173,47,18)
+    }else if(v10){
+      // 2004 high-nose V10 screamer: sculpted airbox, chimney winglets & shark gills.
+      poly(ink,19,25,44,18,67,6,83,6,94,18,118,21,148,22,184,27,191,32,188,38,174,37,170,48,19,52)
+      poly(base,21,26,46,19,68,8,82,8,93,19,120,22,150,23,183,28,189,32,186,36,166,35,160,48,21,50)
+      poly(paint,23,25,52,18,69,8,81,8,93,19,149,23,183,28,177,33,125,33,48,34)
+      line(flash,69,8,81,8,93,19,148,23,182,28)
+      // Overhead oval V10 airbox & white sponsor flash.
+      rect(ink,82,9,5,6);rect('#f5f7fc',64,13,18,5);rect(flash,66,13,14)
+      // Sculpted sidepod, chimney winglet & 4 diagonal cooling gills.
+      poly(low,44,30,122,28,131,34,126,50,42,50)
+      poly(paint,46,31,120,29,127,34,122,46,46,46)
+      poly(ink,88,21,95,21,97,30,89,30);rect(paint,89,22,6,7);rect(shine,90,22,4)
+      for(let i=0;i<4;i++)line(ink,62+i*6,33,66+i*6,40)
+      poly(ink,119,31,129,32,126,46,118,46);rect(dark,121,33,6,11)
+      line(shine,48,31,118,29)
+      // Curved dual-plane 2004 rear wing.
+      if(look.aero!==2){
+        poly(ink,3,7,23,7,24,30,16,33,14,44,7,44,5,31,3,29)
+        rect('#f5f7fc',4,8,18,6);rect(flash,5,8,15)
+        rect(paint,4,15,18,13);rect(low,5,21,16,6)
+        line(shine,5,15,21,15)
+      }
+      // Twin front-wing pylons hanging from high nosecone + spoon wing.
+      rect(ink,173,35,4,14);rect(paint,174,36,2,12)
+      rect(ink,181,35,4,14);rect(steel,182,36,2,12)
+      poly(ink,169,47,194,46,194,56,167,56)
+      rect('#f5f7fc',171,48,22,3);rect(paint,170,51,23,4);rect(flash,173,48,17)
+    }else if(kers){
+      // 2012 V8 KERS: tall narrow rear wing, dorsal shark fin & stepped high nose.
+      poly(ink,18,23,22,11,67,9,82,6,92,18,124,21,139,21,146,24,186,25,191,29,188,34,172,34,166,48,18,52)
+      // Dorsal shark fin & engine spine.
+      poly(low,20,23,24,12,68,10,70,24)
+      poly(paint,22,22,25,13,67,11,68,22)
+      line(shine,25,12,67,10)
+      poly(base,44,19,69,9,81,7,91,19,124,22,139,22,146,25,185,26,189,29,186,32,166,32,158,48,20,50)
+      poly(paint,46,19,70,9,81,8,91,19,138,22,146,25,184,26,180,30,122,31,46,33)
+      line(flash,70,8,81,8,91,19,138,22)
+      line(flash,146,25,184,26)
+      rect(ink,81,9,5,6)
+      // Tightly undercut sidepods with KERS high-voltage amber/red flash.
+      poly(low,44,30,121,27,131,32,122,49,42,49)
+      poly(paint,46,31,119,28,128,32,119,44,47,44)
+      poly(ink,52,44,124,41,121,51,48,51)
+      line('#ffcb3d',54,37,88,34,114,35)
+      line('#ef343b',56,38,89,35,114,36)
+      poly(ink,119,29,130,31,124,45,117,44);rect(dark,121,31,6,11)
+      // Tall narrow 2012 rear wing.
+      if(look.aero!==2){
+        poly(ink,4,4,19,4,20,29,15,34,13,44,7,44,5,30)
+        rect(paint,5,5,13,22)
+        rect('#ffcb3d',6,6,11,3)
+        rect(low,6,15,11,11)
+        line(flash,6,5,17,5)
+      }
+      // Tall vertical nose pylons & wide multi-element 2012 front wing.
+      rect(ink,173,32,4,17);rect(paint,174,33,2,15)
+      rect(ink,181,32,4,17);rect(steel,182,33,2,15)
+      poly(ink,167,47,195,45,195,56,166,56)
+      rect(paint,169,48,25,4);rect('#ffcb3d',171,52,22,2);rect(flash,171,48,19)
+    }else{
+      // 2024 1.6L V6T ERS: Ground-effect venturi floor, downwash sidepod & Halo.
+      poly(ink,18,26,38,16,66,7,82,7,94,18,128,21,164,27,192,38,194,45,170,47,18,52)
+      poly(base,20,27,40,17,67,9,81,9,93,19,128,22,164,28,190,39,189,43,164,44,20,50)
+      poly(paint,22,27,45,17,68,9,80,9,93,19,132,23,166,29,188,39,176,41,120,34,44,35)
+      line(flash,68,9,80,9,93,19,130,22,165,28,187,38)
+      rect(ink,81,10,5,6)
+      // Sweeping water-slide downwash sidepod + teal ERS hybrid ribbon & venturi strakes.
+      poly(low,40,34,94,27,128,28,134,34,126,48,38,49)
+      poly(paint,42,35,95,28,126,29,131,34,122,44,42,45)
+      line('#25f2d6',44,39,88,33,124,34)
+      line('#e8fdfb',46,38,88,32,108,33)
+      poly(ink,123,29,133,31,129,44,121,43);rect(dark,125,31,6,10)
+      // Ground-effect floor edge wing & strakes.
+      rect(graphite,54,48,76,4);line(silver,56,49,126,49)
+      for(let x=64;x<122;x+=14)line(ink,x,48,x-4,53)
+      // Curved modern swept rear wing + lower beam wing.
+      if(look.aero!==2){
+        poly(ink,2,6,21,8,22,29,16,35,14,44,6,44,3,30)
+        poly(paint,4,8,19,10,19,26,4,25)
+        line('#25f2d6',5,9,18,11)
+        rect(low,5,17,14,8)
+        rect(graphite,6,36,12,4)
+      }
+      // Low drooping ground-effect nose & swept multi-flap front wing.
+      poly(ink,168,43,195,42,195,56,166,56)
+      rect(graphite,169,45,25,9)
+      rect(paint,170,49,24,4)
+      line('#25f2d6',171,46,193,45)
+      line(flash,172,50,192,50)
+    }
+    // Cockpit opening, driver helmet & visor (plus titanium Halo on 2024 car).
+    poly(ink,86,19,116,21,114,27,85,26)
+    // Helmet dome & visor.
+    const helm=low88?'#ffcf33':v10?'#f5f7fc':kers?'#49b6ff':'#25f2d6'
+    rect(ink,91,13,12,9)
+    rect(helm,92,14,10,7)
+    rect(white,94,14,6,2)
+    rect('#152238',98,16,5,3)
+    rect(ice,99,16,3)
+    if(halo){
+      // Curved Halo protection bar + forward central titanium pillar.
+      line(ink,85,20,97,11,115,12,122,22)
+      line(ink,85,21,97,12,115,13,121,22)
+      line(graphite,86,20,97,12,114,13,120,21)
+      line(silver,90,17,98,12,112,13)
+      line(ink,114,13,118,22);line(graphite,115,13,119,22)
+    }
+    // Rear central exhaust pipe & FIA rain/ERS harvest tail lamp.
+    rect(ink,3,41,10,6);rect(steel,4,42,7,3);rect(silver,4,42,6)
+    rect(ink,2,46,6,5);rect('#c9192b',3,47,4,3);rect('#ff6f61',4,47,2,2)
+    // Exposed carbon double-wishbone suspension arms & pushrods at both open axles.
+    for(const x of axles){
+      const hubX=x, bodyX=x<90?x+15:x-16
+      line(ink,bodyX,36,hubX,44);line(graphite,bodyX,37,hubX,45)
+      line(ink,bodyX,50,hubX,50);line(steel,bodyX,49,hubX,49)
+      line(ink,bodyX,32,hubX,47)
+    }
+    if(halo){
+      // 2024 18-inch front-wheel wake deflector eyebrows.
+      poly(ink,141,28,154,26,158,29,144,31)
+      line(silver,143,29,154,27)
+    }
+  }
+
   if(look.aero===1){
     // Body-colour lip, vented front valance and tapered side extensions.
     poly(ink,52,51,117,52,139,45,140,59,52,59)
@@ -611,7 +782,7 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
     rect(paint,10,55,11,2)
   }
   if(look.aero===2){
-    const deck=[21,24,18,19,26,18][model]
+    const deck=[21,24,18,19,26,18,22,19,18,19][model]
     // Tall lattice strut, twin end plates and carbon-fibre lower trim.
     poly(ink,5,deck,10,7,18,7,22,deck-2,15,deck-1,13,11,10,deck)
     line(steel,7,deck-2,12,6,16,7,19,deck-3)
@@ -629,7 +800,7 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
     rect(ink,139,26,11,2);rect(shade,140,29,7)
     for(let x=0;x<3;x++)line(ink,54+x*4,32,58+x*4,37)
   }
-  for (const x of axles) {
+  if(model<6)for (const x of axles) {
     // Three stepped rings follow the arch, including the painted inner lip.
     for (let dy=-19;dy<=6;dy++) {
       const width = (r:number) => Math.floor(Math.sqrt(r*r-Math.min(dy,0)**2))
@@ -661,7 +832,7 @@ const wheels=[
   {spokes:12,rim:11, metal:'#fcdb70', shadow:'#af6d24'},
   {spokes:6, rim:12, metal:'#b1bbcd', shadow:steel},
 ]
-const originalWheels=[0,1,2,7,0,4,7,0,6,2,4,5]
+const originalWheels=[0,1,2,7,0,4,7,0,6,2,4,5,3,1,6,4]
 const wheelChoices=[0,5,3,4,2]
 
 function paintWheel(ctx: Context, x: number, angle: number, design: number) {

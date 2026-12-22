@@ -4,6 +4,7 @@ import {cars,Simulation,type Mode,type Induction,type Setup} from './sim.ts'
 import {factoryCount,parts,inductionPrice,mods,modKeys,driveCost,type Drive} from './data.ts'
 
 export const money=(n:number)=>'$'+n.toLocaleString('en-US')
+export const displacementCc=(setup:Setup,i:number)=>Math.round(Math.PI*setup.bore**2*setup.stroke*cars[i].cylinders/(cars[i].rotor?8e3:4e3))
 export const litres=(setup:Setup,i:number)=> (Math.PI*setup.bore**2*setup.stroke*cars[i].cylinders/(cars[i].rotor?8e6:4e6)).toFixed(2)
 export type Pull={hp:number,nm:number,rpm:number,points:number[][],name:string}
 export type Sprint={t100:number,t200:number,t400:number,name:string}
@@ -110,7 +111,8 @@ export function chart(canvas:HTMLCanvasElement,cur:Pull,previous?:Pull){
     c.fillStyle='#abb3c8';c.fillText(String(max*j/4),61,y(max*j/4)+6)
   }
   c.textAlign='center'
-  for(let i=0;i<=limit;i+=2000)c.fillText(String(i),x(i),324)
+  const step=limit>14000?4000:2000
+  for(let i=0;i<=limit;i+=step)c.fillText(String(i),x(i),324)
   function line(p:Pull,column:number,color:string){
     c.strokeStyle=color;c.lineWidth=5;c.beginPath()
     for(const pt of p.points)c.lineTo(x(pt[0]),y(pt[column]))

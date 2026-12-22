@@ -29,6 +29,7 @@ export type MotorState = {
   limiting?: boolean
   gear?: number
   size?: number
+  ers?: number
 }
 type Message = MotorState | {running: false; stalled?: boolean} | {samples: Float32Array}
 type Send = (message: Message) => void

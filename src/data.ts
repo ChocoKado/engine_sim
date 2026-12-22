@@ -4,6 +4,7 @@ export type Induction = 'na' | 'turbo' | 'twin' | 'sequential' | 'roots' | 'scre
 export type Drive = 'FWD'|'RWD'|'AWD'
 export type Gearbox = 'paddle'|'automatic'|'manual'
 export type BlowOff = 'open'|'recirc'|'flutter'
+export type ErsMode = 'auto'|'attack'|'charge'
 export const hasTurbo=(induction:Induction)=>['turbo','twin','sequential','compound','twincharge'].includes(induction)
 export const driveCost={FWD:1800,RWD:0,AWD:3500} as const
 // Preserve the exact stock ratios. Round the travel limits inward to 0.01
@@ -34,6 +35,7 @@ function upgrades(){
 }
 export type Car = {
   rotor?:boolean; project?:boolean; voice?:number; donor?:string
+  openWheel?:boolean; cl?:number; tireGrip?:number; ersKw?:number; ersKj?:number
   id:number; series:string; family:string; price:number; sprite:number; paint:number
   referenceHp:number; referenceNm:number; allowed:ReturnType<typeof upgrades>
   name: string; code: string; cylinders: number; redline: number; mass: number; stock: Setup
@@ -143,7 +145,44 @@ brands.push({name:'Nissan',color:'#96a5ff',models:[rb,{
   stock:{...sti.stock,bore:92,stroke:75,compression:8,boost:.92},referenceHp:227,referenceNm:294,
   gears:[3.454,1.947,1.366,.972,.738],final:3.9,clutchNm:369,
   ve:[[0,.62],[1200,.81],[2600,.81],[3600,.866],[4500,.85],[5200,.82],[6000,.773],[7000,.60]]
-}]})
+}]},{name:'Formula',color:'#ff4d6d',models:[
+  {
+    id:12,series:'1988',family:'V6',openWheel:true,cl:1.95,tireGrip:1.85,
+    price:28000,sprite:6,paint:12,referenceHp:692,referenceNm:445,allowed:upgrades(),
+    name:'Formula MP-88T',code:'RA168E',cylinders:6,redline:12500,mass:540,
+    stock:{...standard,bore:79,stroke:50.8,compression:7.8,induction:'twin',boost:1.85,size:.74,launchRpm:5800},
+    gears:[4.45,2.92,2.16,1.70,1.39,1.16],final:3.75,radius:.325,
+    cd:.74,area:1.42,crr:.015,driverKg:75,clutchNm:490,idle:2400,inertia:.095,order:[1,4,2,5,3,6],
+    ve:[[0,.62],[3000,.78],[5500,.98],[7800,1.14],[9800,1.21],[11200,1.20],[12500,1.07]]
+  },
+  {
+    id:13,series:'2004',family:'V10',openWheel:true,cl:2.35,tireGrip:2.15,
+    price:34000,sprite:7,paint:13,referenceHp:898,referenceNm:381,allowed:upgrades(),
+    name:'Formula SF-04',code:'Tipo 053',cylinders:10,redline:18500,mass:605,
+    stock:{...standard,bore:96,stroke:41.4,compression:12.6,induction:'na',launchRpm:7200},
+    gears:[5.10,3.62,2.75,2.20,1.82,1.54,1.33],final:4.85,radius:.330,
+    cd:.78,area:1.44,crr:.015,driverKg:75,clutchNm:415,idle:3800,inertia:.082,order:[1,6,5,10,2,7,3,8,4,9],
+    ve:[[0,.62],[4000,.79],[7500,.92],[11000,1.04],[14500,1.14],[16800,1.155],[18500,1.04]]
+  },
+  {
+    id:14,series:'2012',family:'V8',openWheel:true,cl:2.50,tireGrip:1.95,ersKw:60,ersKj:400,
+    price:32000,sprite:8,paint:14,referenceHp:827,referenceNm:366,allowed:upgrades(),
+    name:'Formula RB-12K',code:'RS27-KERS',cylinders:8,redline:18000,mass:640,
+    stock:{...standard,bore:98,stroke:39.7,compression:12.5,induction:'na',launchRpm:7000},
+    gears:[5.10,3.60,2.74,2.20,1.83,1.56,1.36],final:4.75,radius:.330,
+    cd:.80,area:1.46,crr:.015,driverKg:75,clutchNm:415,idle:3600,inertia:.076,order:[1,8,3,6,4,5,2,7],
+    ve:[[0,.63],[4000,.81],[7500,.96],[11000,1.10],[14200,1.21],[16500,1.225],[18000,1.12]]
+  },
+  {
+    id:15,series:'2024',family:'V6',openWheel:true,cl:2.75,tireGrip:1.95,ersKw:120,ersKj:1200,
+    price:38000,sprite:9,paint:15,referenceHp:1041,referenceNm:620,allowed:upgrades(),
+    name:'Formula W-24E',code:'PU106-ERS',cylinders:6,redline:15000,mass:798,
+    stock:{...standard,bore:80,stroke:53,compression:8.2,induction:'turbo',boost:1.85,size:.68,launchRpm:6200},
+    gears:[5.05,3.68,2.84,2.28,1.89,1.61,1.40,1.24],final:4.30,radius:.360,
+    cd:.72,area:1.48,crr:.014,driverKg:75,clutchNm:685,idle:3200,inertia:.088,order:[1,4,2,5,3,6],
+    ve:[[0,.66],[3500,.88],[6000,1.08],[9000,1.23],[11500,1.26],[13200,1.20],[15000,1.03]]
+  }
+]})
 export const cars=brands.flatMap(brand=>brand.models).sort((a,b)=>a.id-b.id)
 
 export const factoryCount=cars.length
@@ -174,7 +213,7 @@ type Metric='boost'|'size'|'bore'|'stroke'|'compression'|'cam'|'launchRpm'|'exha
 export const controls:[Metric,string,number,number,number,string][][]=[
   [['boost','目標增壓',.2,2,.05,' bar'],['size','增壓器尺寸',0,1,.05,'%']],
   [['exhaust','排氣通暢度',0,1,.05,'%']],
-  [['launchRpm','彈射轉速',2500,5500,100,' rpm'],['fuel','供油量',.8,1.2,.01,'%'],['timing','點火提前修正',-8,8,1,'°']],
+  [['launchRpm','彈射轉速',2500,7500,100,' rpm'],['fuel','供油量',.8,1.2,.01,'%'],['timing','點火提前修正',-8,8,1,'°']],
   [],
-  [['bore','缸徑',75,105,.5,' mm'],['stroke','行程',65,110,.1,' mm'],['compression','壓縮比',7,14,.1,' : 1'],['cam','高轉凸輪',0,1,.05,'%']]
+  [['bore','缸徑',75,105,.5,' mm'],['stroke','行程',38,110,.1,' mm'],['compression','壓縮比',7,14,.1,' : 1'],['cam','高轉凸輪',0,1,.05,'%']]
 ]

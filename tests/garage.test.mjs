@@ -11,7 +11,7 @@ test('Every model has a unique garage slot, a firing order and compatible stock 
       assert.equal(cars[car.id],car)
       assert.ok(car.name.startsWith(brand.name))
       assert.ok(car.mass>0&&car.cd>0&&car.area>0&&car.crr>0)
-      assert.deepEqual([...car.order].sort(),Array.from({length:car.cylinders},(_,i)=>i+1))
+      assert.deepEqual([...car.order].sort((a,b)=>a-b),Array.from({length:car.cylinders},(_,i)=>i+1))
       assert.ok(car.ve.every(([rpm,ve],i)=>ve>0&&(!i||rpm>car.ve[i-1][0])))
       assert.ok(car.allowed.induction.includes(car.stock.induction))
       for(const key of modKeys){

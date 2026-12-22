@@ -1,5 +1,5 @@
 import {cars,hasTurbo,parts,type Setup} from './data.ts'
-import {current,profile,money} from './game.ts'
+import {current,profile,money,displacementCc} from './game.ts'
 import {partKeys,partSpec,type Part} from './components.ts'
 import {bodyPalette} from './cars.ts'
 import {drawPart} from './parts.ts'
@@ -94,6 +94,13 @@ export function drawBay(canvas:HTMLCanvasElement,draft:Setup,selected:Slot){
   casting(196,93,29,28,alloy)
   box('#4a91b6',198,110,25,8);dot(black,210,99,8);dot(yellow,210,99,6)
   box('#826340',206,98,9,2)
+  if(car.ersKw){
+    // High-voltage hybrid energy store and orange MGU-K bus cables.
+    casting(17,95,35,25,'#193848')
+    box(cyan,20,99,28,5);box('#122436',20,106,28,9)
+    for(let x=22;x<46;x+=5)box(cyan,x,108,3,5)
+    stroke(orange,3,48,104,78,104,98,94)
+  }
   // Intake runners, exhaust manifold and pulley drive beneath the covers.
   const n=car.rotor?car.cylinders/2:car.cylinders
   const banks=/^[VH]/.test(car.family)
@@ -274,7 +281,7 @@ export function showEngineBay(modal:Modal,draft:Setup,back:()=>void){
   function refresh(){
     spots=drawBay(canvas,draft,selected)
     const sectionOpen=hidden(selected)
-    el('bayMeta').textContent=car.family+' · '+parts[draft.induction]
+    el('bayMeta').textContent=car.family+' · '+displacementCc(draft,profile.model).toLocaleString('en-US')+' cc · '+parts[draft.induction]+(car.ersKw?' · ERS '+car.ersKw+'kW':'')
     el('bayViewMode').textContent=sectionOpen?'內部剖面':'俯視配置'
     cutBtn.textContent=sectionOpen?'蓋上汽缸蓋':'開啟內部剖面'
     slotBox.innerHTML=slots.map(k=>{
