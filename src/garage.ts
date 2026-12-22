@@ -32,7 +32,7 @@ function brandTile(brand: Brand, index: number) {
   return `<button class="gr-brand" data-brand="${index}" style="--marque:${brand.color}">
     <strong>${brand.name}</strong>
     ${preview(featured)}
-    <span class="gr-caption">${brand.models.length} 款${profile.career ? ' · 已有 '+owned : '車型'}
+    <span class="gr-caption">${profile.career ? '已有 '+owned+'/'+brand.models.length : brand.models.length+' 款車型'}
       <i data-lucide="chevron-right" aria-hidden="true"></i>
     </span>
   </button>`
@@ -81,10 +81,12 @@ export function showGarage(
   function listModels(index: number) {
     const brand = makes[index]
     modal(brand.name+' 車系', `<div class="garage" style="--marque:${brand.color}">
-      ${account()}
-      <div class="gr-nav">
-        <button id="gr-back"><i data-lucide="chevron-left" aria-hidden="true"></i>返回品牌</button>
-        <span>基準規格 · ${brand.models.length} 款</span>
+      <div class="gr-tools">
+        ${account()}
+        <div class="gr-nav">
+          <button id="gr-back"><i data-lucide="chevron-left" aria-hidden="true"></i>返回品牌</button>
+          <span>基準規格 · ${brand.models.length} 款</span>
+        </div>
       </div>
       <div class="gr-models">${brand.models.map(car => modelCard(car,brand)).join('')}</div>
     </div>`, '')
@@ -106,7 +108,7 @@ export function showGarage(
       <section class="gr-current">
         ${preview(car)}
         <div>
-          <span class="gr-driver">使用中 · ${setup.drive}</span>
+          <span class="gr-driver">使用中 · ${setup.drive}${car.ersKw?' · 電量 '+Math.round(current().battery*100)+'%':''}</span>
           <strong>${car.name} <span>${car.series}</span></strong>
           <div class="gr-condition">
             <span>耐久 <b class="${health<=70 ? 'gr-alert' : ''}">${health}%</b></span>
@@ -119,7 +121,7 @@ export function showGarage(
         <div>離合器 · 耐久<b>${Math.round(clutchTemp)} °C · ${Math.round(100*(1-clutchWear))}%</b></div>
       </div>
       <div class="gr-service">
-        <button id="repair" class="secondary" ${cost>profile.cash?'disabled':''}>維修與冷卻${cost?' '+money(cost):''}</button>
+        <button id="repair" class="secondary" ${cost>profile.cash?'disabled':''}>${car.ersKw?'保養與充電':'維修與冷卻'}${cost?' '+money(cost):''}</button>
         <button id="goTune" class="primary"><i data-lucide="wrench" aria-hidden="true"></i>改裝零件</button>
       </div>
       <h3>選擇品牌</h3>

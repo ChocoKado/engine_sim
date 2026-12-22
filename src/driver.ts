@@ -8,6 +8,16 @@ export const gearboxes: Record<Gearbox,{symbol:string; name:string; info:string}
 
 export const defaultGearbox:Gearbox='paddle'
 
+// Keep the distance and clock compact on narrow landscape screens.
+export function roadReadout(distance:number,seconds:number){
+  const metres=Math.round(distance)
+  const length=metres<10000?metres+' m':(metres/1000).toFixed(2)+' km'
+  const whole=Math.floor(seconds+.005)
+  const clock=seconds<599.995?seconds.toFixed(2)+' s':
+    Math.floor(whole/60)+':'+String(whole%60).padStart(2,'0')
+  return length+' · '+clock
+}
+
 // Scripted acceleration and D both select their own gears. Only a scripted
 // test takes the throttle and brake away from the driver.
 export function driverInputs(box:Gearbox,mode:Mode,automaticTest:boolean,elapsed:number,gas:number,brake:number,clutch:number){

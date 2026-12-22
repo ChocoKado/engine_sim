@@ -314,3 +314,16 @@ input[type=checkbox]{height:20px;width:20px}
  .mt #clutch b,.mt #brake b{font-size:clamp(16px,5vw,26px)}
 }
 @media(orientation:portrait) and (max-width:430px){#screen{display:none}#scene{font-size:12px}}
+
+/* Keep the tyre contact patch clear of the energy meter and phone home bar. */
+@media(orientation:landscape){
+ main:not(.cutaway) #game{--meter:0px;object-position:50% calc(50% - var(--meter) - max(0px,var(--b) - 3dvh))}
+ main:not(.cutaway):has(#ersHud:not([hidden])) #game{--meter:clamp(14px,4.5dvh,23px)}
+ .cutaway:has(#ersHud:not([hidden])) #game{height:35dvh}
+}
+@media(orientation:landscape) and (max-height:340px){
+ main:not(.cutaway):has(#ersHud:not([hidden])) #game{--meter:23px}
+ .cutaway:has(#ersHud:not([hidden])) #game{height:32dvh}
+ .instruments:has(#ersHud:not([hidden])) .stats{padding:1px 0}
+ .instruments:has(#ersHud:not([hidden])) #bar{margin:1px 0}
+}

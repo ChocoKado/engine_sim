@@ -1,5 +1,5 @@
 import {partKeys,partSpec,condition,diagnosis,maps,mapKeys,type Part,type MapKey} from './components'
-import {cars, controls, mods, parts, inductionPrice, hasTurbo, driveCost, ratioBounds,
+import {cars, controls, mods, parts, inductionPrice, hasTurbo, driveCost, ratioBounds, launchControl,
   type Setup, type ModKey, type Induction, type Drive, type BlowOff} from './data'
 import {current, profile, money, litres, displacementCc, quote, install, chart} from './game'
 import {previewPull} from './dyno'
@@ -316,6 +316,13 @@ export function showWorkshop(
     }
     const list=controls[tab].filter(([key])=>
       (key!=='launchRpm'||mods.ecu[draft.ecu].launch)&&(tab!==0||draft.induction!=='na'))
+    const launchIndex=list.findIndex(([key])=>key==='launchRpm')
+    if(launchIndex!==-1){
+      const {min,max,target}=launchControl(car,draft)
+      const [key,label,,,step,unit]=list[launchIndex]
+      list[launchIndex]=[key,label,min,max,step,unit]
+      draft.launchRpm=target
+    }
     editor.innerHTML=section()+list.map(([key,baseLabel,min,max,step])=>{
       const label=car.rotor&&key==='cam'?'高轉進氣埠':car.rotor&&(key==='bore'||key==='stroke')?'等效'+baseLabel:baseLabel
       return `<label for="in-${key}" class="range"><span class="between">${label}<output id="out-${key}"></output></span><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${draft[key]}" id="in-${key}"></label>`

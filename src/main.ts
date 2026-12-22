@@ -7,7 +7,7 @@ import {diagnosis,condition} from './components'
 import {createIcons,Gamepad2,House,Maximize,Minimize,Activity,Trophy,ChevronDown,ChevronLeft,ChevronRight,Volume2,VolumeX,Settings2,Warehouse,Wrench,Layers,ChartNoAxesCombined,Power,Play,Square,X,Flag,Pin,DraftingCompass,Paintbrush,CloudSun} from 'lucide'
 import {cars,type Mode,type ErsMode} from './sim'
 import {parts,type Gearbox} from './data'
-import {defaultGearbox,gearboxes,driverInputs,manualAdvice,shiftIntent} from './driver'
+import {defaultGearbox,gearboxes,driverInputs,manualAdvice,shiftIntent,roadReadout} from './driver'
 import {MotorAudio,type Track} from './audio'
 import {makeGarageArt} from './bayArt'
 import {makeBay} from './scene'
@@ -122,23 +122,18 @@ function halt(engineStalled=false){
   release()
   window.clearInterval(timer)
   timer=undefined
-  if(mode==='road'&&s.elapsed&&!roadDone){
-    roadSaved=undefined
-    s=newMotor()
-    s.ersMode=ersMode
-  }
   audio.stop(engineStalled)
   refresh()
 }
-function reset(){
+function reset(keepRoad=!home&&mode==='road'){
   halt()
-  s=newMotor();s.ersMode=ersMode;message='';roadDone=false;roadSaved=undefined;stalled=false
+  s=newMotor(keepRoad?s:undefined);s.ersMode=ersMode;message='';roadDone=false;roadSaved=undefined;stalled=false
   refresh()
 }
 function ignite(){
   if(s.wear>=1){feedback('引擎損壞，請按「進廠修復」');return false}
   if(!active){
-    if(stalled||!s.running||s.elapsed>0||s.rpm>s.car.idle+200||s.gear!==1)reset()
+    if(stalled||!s.running||s.sprintTime>0||s.rpm>s.car.idle+200||s.gear!==1)reset()
     if(manual())clutch.clear(100)
     message=''
     active=true;error=''
@@ -177,7 +172,7 @@ function release(){
 }
 function changeMode(m:Mode){
   if(!home&&mode===m)return
-  reset();home=false;cut=false;exploded=false;mode=m
+  reset(false);home=false;cut=false;exploded=false;mode=m
   clutch.clear(manual()?100:0)
   refresh()
   ignite()
@@ -251,7 +246,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)halt()})
 window.addEventListener('pagehide',()=>halt())
 window.addEventListener('blur',()=>manual()?halt():release())
 function backToGarage(){
-  reset();home=true;cut=false;exploded=false
+  reset(false);home=true;cut=false;exploded=false
   refresh()
 }
 btn('#home',backToGarage)
@@ -299,7 +294,7 @@ function advance(dt:number){
   const {gas:p,brake:b}=input
   if(mode==='dyno'&&p>.96&&!b&&!pull&&s.rpm<s.car.idle+550)
     pull={hp:0,nm:0,rpm:0,points:[],name:tuneName()}
-  const locked=s.lockup
+  const locked=s.lockup, lastSprint=s.sprint
   if(mode==='road'){
     s.gripScale=routeSettings.grip
     s.airScale=routeSettings.air
@@ -325,19 +320,20 @@ function advance(dt:number){
       finish('峰值 '+Math.round(pull.hp)+' hp · '+Math.round(pull.nm)+' Nm'+reward('dyno'),true)
     }
   }
-  if(mode==='road'&&s.elapsed>0&&!roadDone){
-    roadSaved=recordSprint(s,s.setup.drive,roadSaved,routeSettings.name)
-    if((s.t400&&s.t200)||(auto&&s.elapsed>36)){
+  if(s.sprint!==lastSprint){
+    roadSaved=undefined
+    roadDone=false
+    message=''
+  }
+  if(mode==='road'&&s.sprintTime>0&&!roadDone){
+    if((s.t100||s.t400)&&(!roadSaved||s.t100!==roadSaved.t100||s.t200!==roadSaved.t200||s.t400!==roadSaved.t400))
+      roadSaved=recordSprint(s,s.setup.drive,roadSaved,routeSettings.name)
+    if((s.t400&&s.t200)||(auto&&s.sprintTime>36)){
       roadDone=true
       const result='400 m　'+secs(s.t400)+'　0–200　'+secs(s.t200)+(s.t400?reward('road'):'')
       if(auto)finish(result)
       else{message=result;refresh()}
     }
-  }
-  if(mode==='road'&&!auto&&(!manual()||clutch.value>=.8)&&s.elapsed&&s.speed===0&&p===0){
-    const bat=s.battery
-    s=newMotor();s.battery=bat;s.ersMode=ersMode;roadSaved=undefined;roadDone=false
-    feedback('已停車，回到一檔。下次起步重新計時')
   }
   if(auto&&mode==='free'&&(s.rpm>=s.redline-80||autoTime>5))finish('收油完成')
   if(auto&&autoTime>14&&mode==='dyno')finish('未達紅線，請調整引擎設定後重試')
@@ -385,10 +381,11 @@ function paint(){
   if(mode==='road'){
     const temp=telemetry===1?s.tireTemp:s.clutchTemp
     const life=Math.round(100*(1-(telemetry===1?s.tireWear:s.clutchWear)))
-    const values=telemetry===0?s.setup.drive+' · '+Math.round(s.distance)+' m · '+s.elapsed.toFixed(2)+' s':
+    const values=telemetry===0?s.setup.drive+' · '+roadReadout(s.distance,s.elapsed):
+      telemetry===3?'本段 · '+roadReadout(s.sprintDistance,s.sprintTime):
       (telemetry===1?'輪胎 ':'離合器 ')+Math.round(temp)+'°C · '+life+'%'
     txt('#runData span',values)
-    $('#runData').classList.toggle('warn',telemetry!==0 && (life<30||temp>(telemetry===1?105:200)))
+    $('#runData').classList.toggle('warn',(telemetry===1||telemetry===2) && (life<30||temp>(telemetry===1?105:200)))
   }
   const tip=manual()&&active&&!auto?manualAdvice(s.speed,s.targetRpm,rpm,s.redline,clutch.value):''
   const launch=s.launch?(manual()?'放開離合器起步':brake.fixed?'煞車向下滑至 0% 起步':'放開煞車起步'):''
@@ -509,7 +506,7 @@ btn('#gearMode',()=>{
   bindGearboxes()
 })
 multiButton('#runData',()=>{
-  telemetry=(telemetry+1)%3
+  telemetry=(telemetry+1)%4
   $('#runData').dataset.page=String(telemetry)
   paint()
 })
@@ -530,9 +527,10 @@ btn('#options',()=>{
   <p>手排點火後，最左側的離合器先踩到底。稍微給油，從頂端慢慢下滑接合。換檔前踩下至少 80%，退檔時依接合目標補油。轉速差過大會鎖死驅動輪，接合時轉速超過紅線 10% 可能傷車。</p>
   <h3>彈射、回火與防遲滯</h3><p>先安裝競技電腦。在一檔靜止狀態，撥片和自排踩到底煞車，手排踩到底離合器，接著全油門。轉速穩定後放開煞車或離合器。改裝排氣管後，高轉收油時可聽到回火聲。</p>
   <p>雙段限轉（Two-Step）在彈射時連續斷火。防遲滯（Anti-Lag）可在收油時維持渦輪轉速，也會增加熱負荷。</p>
-  <p>點道路畫面上方的數字，依序查看計時、輪胎及離合器的溫度和剩餘耐久。切換場景或開啟選單會停止測試。</p>
+  <p>道路上方顯示這趟的里程和行駛時間。停車時暫停累計，再起步會從原地繼續。點數字可輪流查看輪胎、離合器與本段加速數據。本段從每次靜止起步開始，回車庫才結束整趟試駕。</p>
+  <p>方程式賽車和自製油電車可點電量條切換電能模式。儀表顯示電池的淨輸出或回充功率。重新點火會保留電量，進廠保養可以充滿。</p>
   <p>鍵盤　W / 空白鍵 油門　S 煞車　C 離合器　Q 降檔　E 升檔　R 切換 ERS 電能模式　I 點火　D 自動測試　Esc 回車庫。選取踏板後可用方向鍵微調 1%，Home 歸零。</p>
-  <h3>關於 REV ROOM · v0.8 測試版</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現十六款車（含四個時期方程式賽車與 KERS / ERS 電能回充）及自製車。轉子使用等效排氣量與點火頻率計算。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
+  <h3>關於 REV ROOM · v0.8.1 測試版</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現十六款車（含四個時期方程式賽車與 KERS / ERS 電能回充）及自製車。轉子使用等效排氣量與點火頻率計算。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
   <p><a href="/audio/CREDITS.md" target="_blank" rel="noopener">錄音來源與授權 ↗</a>　<a href="https://github.com/ChocoKado/engine_sim" target="_blank" rel="noopener">GitHub ↗</a></p>`)
   bindGearboxes()
   const detail=$<HTMLInputElement>('#detail')

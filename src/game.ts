@@ -10,7 +10,7 @@ export type Pull={hp:number,nm:number,rpm:number,points:number[][],name:string}
 export type Sprint={t100:number,t200:number,t400:number,name:string}
 export const makeEntry=(i:number,career:boolean)=>({
   owned:!career||!i,setup:structuredClone(cars[i].stock),look:defaultLook(),health:newHealth(),wear:0,temp:25,
-  tireTemp:25,tireWear:0,clutchTemp:25,clutchWear:0,
+  tireTemp:25,tireWear:0,clutchTemp:25,clutchWear:0,battery:1,
   drives:new Set<Drive>([cars[i].stock.drive]),
   installed:new Set(modKeys.map(k=>k+'-0')),
   pulls:[] as Pull[],runs:[] as Sprint[],parts:new Set<Induction>([cars[i].stock.induction,'na'])
@@ -22,9 +22,11 @@ export const catalogue=()=>cars.filter(c=>c.id<factoryCount||profile.garage[c.id
 export const current=()=>profile.garage[profile.model]
 export const tuneName=()=> parts[current().setup.induction]+' · '+litres(current().setup,profile.model)+' L'
 export const setProfile=(career:boolean)=>profile=profiles[+career]
-export function newMotor(){
+export function newMotor(trip?:Simulation){
   const car=current()
   const s=new Simulation(profile.model,car.setup)
+  if(trip)s.resumeTrip(trip)
+  s.battery=car.battery
   s.health={...car.health}; s.wear=car.wear; s.temp=car.temp
   s.tireTemp=car.tireTemp; s.tireWear=car.tireWear
   s.clutchTemp=car.clutchTemp; s.clutchWear=car.clutchWear
@@ -32,6 +34,7 @@ export function newMotor(){
 }
 export function saveCondition(s:Simulation){
   const car=profile.garage[s.car.id]
+  car.battery=s.battery
   Object.assign(car.health,s.health)
   car.wear=s.wear; car.temp=s.temp
   car.tireTemp=s.tireTemp; car.tireWear=s.tireWear
@@ -46,7 +49,7 @@ export function serviceCost(){
 export function serviceCar(){
   profile.cash-=serviceCost()
   const c=current()
-  Object.assign(c,{health:newHealth(),wear:0,temp:Math.min(c.temp,85),tireTemp:25,tireWear:0,clutchTemp:25,clutchWear:0})
+  Object.assign(c,{health:newHealth(),wear:0,temp:Math.min(c.temp,85),tireTemp:25,tireWear:0,clutchTemp:25,clutchWear:0,battery:1})
 }
 function sameGearing(a:Setup,b:Setup){
   const car=cars[profile.model]

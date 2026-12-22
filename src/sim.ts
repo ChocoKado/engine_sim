@@ -1,7 +1,7 @@
 /** Four-stroke, single-zone model for the mobile game. SI internally, engine
  * capacities in mm, display pressures in bar and road speed in km/h. The flow
  * maps, combustion efficiency and wear thresholds are game calibrations. */
-import {cars, mods, hasTurbo, type Mode, type Car, type Setup, type Induction, type ErsMode} from './data.ts'
+import {cars, mods, hasTurbo, launchControl, type Mode, type Car, type Setup, type Induction, type ErsMode} from './data.ts'
 import {mapValue, newHealth, condition} from './components.ts'
 export {cars, type Mode, type Car, type Setup, type Induction, type ErsMode} from './data.ts'
 
@@ -38,8 +38,20 @@ export class Simulation {
   private burnTiming = NaN
   speed = 0
   gear = 1
+  // Road position and moving time belong to the trip. Each standing start
+  // gets separate timing gates, even when a previous run passed 400 m.
   distance = 0
   elapsed = 0
+  sprint = 0
+  private startTime = 0
+  private startDistance = 0
+  get sprintTime() { return this.elapsed - this.startTime }
+  get sprintDistance() { return this.distance - this.startDistance }
+  resumeTrip(previous: Simulation) {
+    if (this.car.id !== previous.car.id) return
+    this.startTime = this.elapsed = previous.elapsed
+    this.startDistance = this.distance = previous.distance
+  }
   t100 = 0
   t200 = 0
   t400 = 0
@@ -363,7 +375,7 @@ export class Simulation {
     const sweep = Math.min(2010, (this.redline - this.car.idle) / 6.9)
     const ramp = dyno ? Math.min(rise, sweep * Math.sqrt(open)) : rise
     const fall = Math.min(4400 * this.car.inertia / inertia, 4.8 * (this.rpm - idle))
-    const target = this.launch ? clamp(this.setup.launchRpm, idle, this.redline - 150) :
+    const target = this.launch ? launchControl(this.car, this.setup).target :
       idle + open * (this.redline - idle + 700 * open ** 6)
     const rate = clamp((target - this.rpm) * 16, -fall, ramp)
     const brakeLoad = dyno ? this.brake * (1.55 + this.rpm / this.redline) * sweep : 0
@@ -487,13 +499,25 @@ export class Simulation {
     if (setup.damage) this.tireWear = clamp(this.tireWear + dt*(v/180000 + scrub*(1+hot*2)/12e6))
     const next = Math.max(0, v + accel * dt)
     const dx = 0.5 * (v + next) * dt
-    if (this.elapsed || dx > 0) {
+    if (dx > 0) {
+      if (v === 0) {
+        this.sprint++
+        this.startTime = this.elapsed
+        this.startDistance = this.distance
+        this.t100 = this.t200 = this.t400 = 0
+      }
       // Interpolate crossings so the clocks are insensitive to display FPS.
-      if (!this.t100 && next >= 100 / 3.6) this.t100 = this.elapsed + dt * (100 / 3.6 - v) / (next - v)
-      if (!this.t200 && next >= 200 / 3.6) this.t200 = this.elapsed + dt * (200 / 3.6 - v) / (next - v)
-      if (!this.t400 && this.distance + dx >= 400) this.t400 = this.elapsed + dt * (400 - this.distance) / dx
+      if (!this.t100 && v < 100 / 3.6 && next >= 100 / 3.6) this.t100 = this.sprintTime + dt * (100 / 3.6 - v) / (next - v)
+      if (!this.t200 && v < 200 / 3.6 && next >= 200 / 3.6) this.t200 = this.sprintTime + dt * (200 / 3.6 - v) / (next - v)
+      if (!this.t400 && this.sprintDistance + dx >= 400) this.t400 = this.sprintTime + dt * (400 - this.sprintDistance) / dx
       this.elapsed += dt
       this.distance += dx
+      if (!fullManual && next === 0) {
+        // Release the assisted clutch at rest, without restarting the motor.
+        this.gear = 1
+        this.shift = this.blip = 0
+        this.quick = this.pendingDownshift = false
+      }
     }
     this.speed = next * 3.6
   }
@@ -518,7 +542,7 @@ export class Simulation {
     const ecu = mods.ecu[s.ecu], pipe = mods.pipe[s.pipe]
     this.launch = mode === 'road' && this.speed < 1 && this.gear === 1 && pedal > 0.95 &&
       ecu.launch && (this.clutch >= clutchOpen || (!fullManual && this.brake >= 0.9))
-    this.twoStep = this.launch && s.twoStep && this.rpm >= s.launchRpm - 120
+    this.twoStep = this.launch && s.twoStep && this.rpm >= launchControl(car,s).target - 120
     const detached = mode === 'road' && (this.clutch >= 0.65 || this.pendingDownshift || this.launch)
     // In a fixed gear the wheels can reach redline before the smoothed tach.
     const coupled = mode === 'road' && !detached && !this.shifting
@@ -586,20 +610,25 @@ export class Simulation {
       let deploy = 0, harvest = 0
       if (mode === 'road' && this.brake > 0.02 && this.speed > 4)
         harvest += kwMax * 1.4 * this.brake * clamp(this.speed / 55)
-      if (open < 0.12 && this.rpm > car.idle * 1.18 && !this.launch)
+      // A limiter cut or a shift is not a driver lifting off the accelerator.
+      if (pedal < 0.12 && this.rpm > car.idle * 1.18 && !detached)
         harvest += kwMax * (mode === 'road' ? 0.55 : 0.36) * rev
       if (hasTurbo(s.induction) && this.spool > 0.28 && open >= 0.12 && open < 0.78 && this.ersMode !== 'attack')
         harvest += kwMax * 0.32 * this.spool
       if (this.ersMode === 'charge' && this.battery < 1 && !this.launch) {
         if (open >= 0.12 && this.torque > 20) {
-          const genKw = Math.min(kwMax * 0.58, this.torque * this.rpm / 9549 * 0.34)
+          const room = Math.max(0,(1-this.battery)*kjMax/dt - harvest)
+          const genKw = Math.min(room, kwMax * 0.58, this.torque * this.rpm / 9549 * 0.34)
           harvest += genKw
           this.torque = Math.max(0, this.torque - genKw * 9549 / Math.max(this.rpm, 800))
         } else {
           harvest += kwMax * 0.18
         }
       }
-      if (!this.limiter && !this.quick && !this.launch && this.ersMode !== 'charge' && this.battery > 0) {
+      // Only spend charge against a load, never against the brake or while
+      // the driver is rev-matching with the clutch fully disengaged.
+      const assist = (mode === 'dyno' || coupled) && this.brake <= 0.02
+      if (assist && !this.limiter && this.ersMode !== 'charge' && this.battery > 0) {
         const demand = this.ersMode === 'attack' ? clamp((open - 0.2) / 0.45) : clamp((open - 0.62) / 0.33)
         const avail = clamp(this.battery / 0.06)
         const targetKw = kwMax * demand * avail
@@ -611,8 +640,11 @@ export class Simulation {
             this.turbine = approach(this.turbine, 0.78, dt, 0.22)
         }
       }
-      this.battery = clamp(this.battery + (harvest - deploy) * dt / kjMax)
-      this.ersPower = deploy > 0.5 ? deploy : this.battery < 0.999 && harvest > 0.5 ? -harvest : 0
+      // Exhaust recovery and wheel assist can overlap. Report actual net
+      // battery flow (positive = discharge), including the final partial tick.
+      const previousBattery = this.battery
+      this.battery = clamp(previousBattery + (harvest - deploy) * dt / kjMax)
+      this.ersPower = (previousBattery - this.battery) * kjMax / dt
     } else {
       this.ersPower = 0
     }

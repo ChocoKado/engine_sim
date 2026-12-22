@@ -209,11 +209,22 @@ export const mods = {
 
 export const modKeys=['pipe','ecu','flywheel','clutch'] as const
 export type ModKey=typeof modKeys[number]
+const launchRange=[2500,7500,100] as const
+// Keep launch control above cold idle and below the ECU's fuel cut. Round
+// inward so each slider stop is also an attainable Two-Step target.
+export function launchControl(car:Car, setup:Setup){
+  const [floor,ceiling,step]=launchRange
+  const redline=car.redline+mods.ecu[setup.ecu].rpm
+  const min=Math.max(floor,Math.ceil((car.idle+400)/step)*step)
+  const max=Math.min(ceiling,Math.floor((redline-150)/step)*step)
+  const target=Math.max(min,Math.min(max,setup.launchRpm))
+  return {min,max,target}
+}
 type Metric='boost'|'size'|'bore'|'stroke'|'compression'|'cam'|'launchRpm'|'exhaust'|'fuel'|'timing'
 export const controls:[Metric,string,number,number,number,string][][]=[
   [['boost','目標增壓',.2,2,.05,' bar'],['size','增壓器尺寸',0,1,.05,'%']],
   [['exhaust','排氣通暢度',0,1,.05,'%']],
-  [['launchRpm','彈射轉速',2500,7500,100,' rpm'],['fuel','供油量',.8,1.2,.01,'%'],['timing','點火提前修正',-8,8,1,'°']],
+  [['launchRpm','彈射轉速',...launchRange,' rpm'],['fuel','供油量',.8,1.2,.01,'%'],['timing','點火提前修正',-8,8,1,'°']],
   [],
   [['bore','缸徑',75,105,.5,' mm'],['stroke','行程',38,110,.1,' mm'],['compression','壓縮比',7,14,.1,' : 1'],['cam','高轉凸輪',0,1,.05,'%']]
 ]
