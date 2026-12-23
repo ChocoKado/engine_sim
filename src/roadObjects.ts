@@ -4,7 +4,7 @@ import {routeSettings,crossingOffset,type routeState} from './roadArt.ts'
 
 type Pen=CanvasRenderingContext2D
 type Rival={delta:number,speed:number,id:number,ghost?:boolean}
-export type TrackView={clock?:number,racing?:boolean,start?:number,finish?:number,rival?:Rival}
+export type TrackView={clock?:number,racing?:boolean,start?:number,finish?:number,rival?:Rival,state?:ReturnType<typeof routeState>}
 
 // Perspective puts the outside lane further left. Project both the rival's
 // front bumper and the far end of each timing stripe with the same offset.

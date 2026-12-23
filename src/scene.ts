@@ -254,7 +254,8 @@ export function makeBay(canvas:HTMLCanvasElement) {
     }
   }
   pen=ctx;ctx.imageSmoothingEnabled=false
-  ctx.scale(3,3)
+  let scale=canvas.width/480 || 3
+  ctx.scale(scale,scale)
   let angle=0, drivenOffset=0, lastPops=0, flashAt=-Infinity, launchPop=false
   let lastSim:Simulation|undefined, lastMode:Mode|undefined, lastDistance=0, nextPuff=0
   const smoke:{born:number, distance:number, drift:number, radius:number, life:number}[]=[]
@@ -335,6 +336,12 @@ export function makeBay(canvas:HTMLCanvasElement) {
 
   const contact={RWD:[99],FWD:[218],AWD:[99,218]}
   return (s:Simulation,model:number,mode:Mode,active:boolean,now:number,dt:number,cut:boolean,explode:number,look:Look,view:TrackView={})=>{
+    // Changing the backing size resets the context and its transform.
+    if(canvas.width && canvas.width!==480*scale){
+      scale=canvas.width/480
+      ctx.scale(scale,scale)
+      ctx.imageSmoothingEnabled=false
+    }
     const advancing=active && dt>0
     if(lastSim!==s || lastMode!==mode || s.distance<lastDistance || cut) {
       lastSim=s; lastMode=mode
@@ -359,7 +366,7 @@ export function makeBay(canvas:HTMLCanvasElement) {
     ctx.save()
     if(mode==='road'){
       const clock=view.clock??s.elapsed
-      const state=routeState(s.distance,clock)
+      const state=view.state??routeState(s.distance,clock)
       // A slight tilt conveys the grade; the camera follows most of it to
       // leave the two lower corners of the short landscape viewport clear.
       if(state.grade){

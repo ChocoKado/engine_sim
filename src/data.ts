@@ -37,7 +37,7 @@ function upgrades(){
 }
 export type Car = {
   rotor?:boolean; project?:boolean; voice?:number; donor?:string
-  openWheel?:boolean; cl?:number; tireGrip?:number; ersKw?:number; ersKj?:number
+  openWheel?:boolean; formulaYear?:number; cl?:number; tireGrip?:number; ersKw?:number; ersKj?:number
   id:number; series:string; family:string; price:number; sprite:number; paint:number
   referenceHp:number; referenceNm:number; allowed:ReturnType<typeof upgrades>
   name: string; code: string; cylinders: number; redline: number; mass: number; stock: Setup
@@ -149,7 +149,7 @@ brands.push({name:'Nissan',color:'#96a5ff',models:[rb,{
   ve:[[0,.62],[1200,.81],[2600,.81],[3600,.866],[4500,.85],[5200,.82],[6000,.773],[7000,.60]]
 }]},{name:'Formula',color:'#ff4d6d',models:[
   {
-    id:12,series:'1988',family:'V6',openWheel:true,cl:1.95,tireGrip:1.85,
+    id:12,series:'1988',family:'V6',openWheel:true,formulaYear:1988,cl:1.95,tireGrip:1.85,
     price:28000,sprite:6,paint:12,referenceHp:692,referenceNm:445,allowed:upgrades(),
     name:'Formula MP-88T',code:'RA168E',cylinders:6,redline:12500,mass:540,
     stock:{...standard,bore:79,stroke:50.8,compression:7.8,induction:'twin',boost:1.85,size:.74,launchRpm:5800},
@@ -158,7 +158,7 @@ brands.push({name:'Nissan',color:'#96a5ff',models:[rb,{
     ve:[[0,.62],[3000,.78],[5500,.98],[7800,1.14],[9800,1.21],[11200,1.20],[12500,1.07]]
   },
   {
-    id:13,series:'2004',family:'V10',openWheel:true,cl:2.35,tireGrip:2.15,
+    id:13,series:'2004',family:'V10',openWheel:true,formulaYear:2004,cl:2.35,tireGrip:2.15,
     price:34000,sprite:7,paint:13,referenceHp:898,referenceNm:381,allowed:upgrades(),
     name:'Formula SF-04',code:'Tipo 053',cylinders:10,redline:18500,mass:605,
     stock:{...standard,bore:96,stroke:41.4,compression:12.6,induction:'na',launchRpm:7200},
@@ -167,7 +167,7 @@ brands.push({name:'Nissan',color:'#96a5ff',models:[rb,{
     ve:[[0,.62],[4000,.79],[7500,.92],[11000,1.04],[14500,1.14],[16800,1.155],[18500,1.04]]
   },
   {
-    id:14,series:'2012',family:'V8',openWheel:true,cl:2.50,tireGrip:1.95,ersKw:60,ersKj:400,
+    id:14,series:'2012',family:'V8',openWheel:true,formulaYear:2012,cl:2.50,tireGrip:1.95,ersKw:60,ersKj:400,
     price:32000,sprite:8,paint:14,referenceHp:827,referenceNm:366,allowed:upgrades(),
     name:'Formula RB-12K',code:'RS27-KERS',cylinders:8,redline:18000,mass:640,
     stock:{...standard,bore:98,stroke:39.7,compression:12.5,induction:'na',launchRpm:7000},
@@ -176,7 +176,7 @@ brands.push({name:'Nissan',color:'#96a5ff',models:[rb,{
     ve:[[0,.63],[4000,.81],[7500,.96],[11000,1.10],[14200,1.21],[16500,1.225],[18000,1.12]]
   },
   {
-    id:15,series:'2024',family:'V6',openWheel:true,cl:2.75,tireGrip:1.95,ersKw:120,ersKj:1200,
+    id:15,series:'2024',family:'V6',openWheel:true,formulaYear:2024,cl:2.75,tireGrip:1.95,ersKw:120,ersKj:1200,
     price:38000,sprite:9,paint:15,referenceHp:1041,referenceNm:620,allowed:upgrades(),
     name:'Formula W-24E',code:'PU106-ERS',cylinders:6,redline:15000,mass:798,
     stock:{...standard,bore:80,stroke:53,compression:8.2,induction:'turbo',boost:1.85,size:.68,launchRpm:6200},

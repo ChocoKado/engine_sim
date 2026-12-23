@@ -28,7 +28,9 @@ export type Dynamics={
   drs:boolean
   pit:boolean
 }
-export const supportsDrs=(car:Car)=>Boolean(car.openWheel&&Number(car.series)>=2012)
+// Garage projects display a Pxx series number. DRS and gearbox hardware
+// belong to the chassis and follow it even after multiple engine swaps.
+export const supportsDrs=(car:Car)=>Boolean(car.openWheel&&(car.formulaYear??0)>=2012)
 export const defaultDynamics=(car:Car):Dynamics=>({
   compound:car.openWheel?'medium':'street',pressure:car.openWheel?21:32,
   octane:98,abs:true,tcs:0,lsd:35,frontShare:40,spring:50,wing:10,
@@ -54,7 +56,11 @@ export function heatCycle(sys:Systems,dt:number,coolant:number,speed:number,rev:
   load:number,boost:number,intercooling:number,lean:number,timing:number,als:boolean,wear:number){
   const airflow=clamp(speed/150)
   const heatIn=load*rev*(12+21*boost)*(1-.53*intercooling)+Math.max(0,coolant-99)*.3
-  sys.heatSoak=approach(sys.heatSoak,heatIn/(1+1.6*airflow),dt,21/(1+airflow))
+  // The core absorbs heat slowly across several pulls. On lift the lower
+  // inlet temperature and passing air let it shed stored heat more quickly.
+  const equilibrium=heatIn/(1+1.6*airflow)
+  const tau=equilibrium>sys.heatSoak?32:21
+  sys.heatSoak=approach(sys.heatSoak,equilibrium,dt,tau/(1+airflow))
   const soak=Math.max(0,sys.heatSoak-7)
   sys.iat=34.85+(31-18*intercooling)*boost+.23*(coolant-85)+soak
   sys.egt=approach(sys.egt,205+rev*185+load*(445+boost*48+lean*345-timing*5)+(als?430:0),dt,1.65)
@@ -86,7 +92,7 @@ export function brakeFade(temp:number,racePads:boolean){
 }
 export function shiftSeconds(car:Car,up:boolean,quick:boolean){
   if(!car.openWheel)return up?(quick?.105:.205):(quick?.135:.15)
-  const year=Number(car.series)
+  const year=car.formulaYear??0
   if(up)return year<2000?(quick?.145:.245):year<2010?.104:year<2020?.095:.086
   return year<2000?.15:year<2010?.135:year<2020?.13:.122
 }

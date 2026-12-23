@@ -43,6 +43,7 @@ export class Simulation {
   health = newHealth()
   valveFloat = false
   gripScale = 1
+  weather?: 'clear'|'rain'|'snow'
   airScale = 1
   fuelDelivery = 1
   battery = 1
@@ -238,11 +239,18 @@ export class Simulation {
     target2 = clamp(target2) * energy * Math.sqrt(turboHealth)
     this.turbine = approach(this.turbine, target, dt, target > this.turbine ? lag : 0.58 + 0.3 * s.size)
     this.secondary = approach(this.secondary, target2, dt, target2 > this.secondary ? lag2 : 0.71)
+    // One pressure request drives both stages, belt load and bearing stress.
+    // A gear cap applies on the road only, after both controller maps.
+    const control = hw?.controller && turboActive ?
+      mapValue(hw,'boostMap',ratio)*.01*(.5+.5*this.health.controller) : 1
+    const calibrated = hw?.controller&&turboActive ? trim(e,'boost',ratio,this.load)/100 : 1
+    const gear = road&&turboActive ? (e?.gears?.[this.gear-1]??100)/100 : 1
+    const targetBar = Math.max(turboActive?e?.spring??0:0,s.boost*control*calibrated*gear)
     let turbo = this.turbine ** 2
-    if (s.induction === 'compound' && s.boost > 0) {
+    if (s.induction === 'compound' && targetBar > 0) {
       // Series stages multiply pressure ratios, both sharing the boost limit.
-      const stage = Math.sqrt(1 + s.boost) - 1
-      turbo = ((1 + stage * turbo) * (1 + stage * this.secondary ** 2) - 1) / s.boost
+      const stage = Math.sqrt(1 + targetBar) - 1
+      turbo = ((1 + stage * turbo) * (1 + stage * this.secondary ** 2) - 1) / targetBar
     } else if (s.induction === 'sequential') {
       turbo += (this.secondary ** 2 - turbo) * clamp((rpm - 3300) / 700) * 0.5
     }
@@ -252,17 +260,13 @@ export class Simulation {
       if(s.induction==='twincharge'&&e.crossover)
         drive *= clamp((e.crossover+500-rpm)/1000)
     }
-    this.driven = drive * loss * demand * s.boost
+    this.driven = drive * loss * demand * targetBar
     this.spool = drive > 0 ? Math.max(ratio, this.turbine) : this.turbine
     const taper = 1 - clamp((ratio - 0.7) * 2.5) * Math.max(0, 0.3 - 0.46 * s.size)
-    const control = hw?.controller && turboActive ?
-      mapValue(hw,'boostMap',ratio)*.01*(.5+.5*this.health.controller) : 1
-    const calibrated = hw?.controller&&turboActive ? trim(e,'boost',ratio,this.load)/100 : 1
-    const gear = road&&turboActive ? (e?.gears?.[this.gear-1]??100)/100 : 1
-    const targetBar = Math.max(turboActive?e?.spring??0:0,s.boost*control*calibrated*gear)
     const compressor = e&&turboActive ? compressorFactor(e,ratio,targetBar) : 1
     const pressure = s.induction === 'na' ? 0 : targetBar * (drive + turbo * taper * compressor) * demand
     this.boost = approach(this.boost, pressure, dt, hw?.intercooler ? .082 : .049)
+    return targetBar
   }
 
   // Integrate each trapped charge independently through compression and
@@ -515,8 +519,11 @@ export class Simulation {
     const soft=1-spec.spring/100
     const front = clamp(0.52 - this.acceleration / 9.81 * (.16+.08*soft), 0.25, 0.8)
     const wing=(spec.wing-10)/10
+    // Grip includes the road surface. Rain on a prepared strip can still
+    // have high grip. Only legacy callers that supply no weather infer it.
+    const rain=this.weather===undefined?clamp((.9-this.gripScale)/.17):Number(this.weather!=='clear')
     this.drs=supportsDrs(car)&&this.drsRequested&&!this.pit&&this.speed>110&&
-      this.gripScale>.82&&this.brake<.01&&pedal>.7
+      !rain&&this.brake<.01&&pedal>.7
     const airLoad=.5*1.225*this.airScale*car.area*v*v
     const lift=car.openWheel?(car.cl??2)*(1+wing*.19):.18*Math.max(0,wing)
     const downforce=airLoad*lift*(this.drs?.71:1)
@@ -525,7 +532,6 @@ export class Simulation {
     const tire=compounds[spec.compound]
     const pressureError=(spec.pressure-(car.openWheel?21:32))/12
     const cold=clamp((75-this.tireTemp)/50), hot=clamp((this.tireTemp-tire.hot)/65)
-    const rain=clamp((.9-this.gripScale)/.17)
     const mu=(1.145-tire.cold*cold-.33*hot)*tire.grip*(1+rain*(tire.rain-1))*
       (1-.09*pressureError**2)*(1-.32*this.tireWear)*(car.tireGrip??1)*this.gripScale
     const differential=1+(.00055+rain*.00045)*(spec.lsd-35)
@@ -666,7 +672,7 @@ export class Simulation {
     const pitCut=this.pit&&mode==='road'&&this.speed>=79.75
     const open = this.limiter||pitCut ? 0 : this.throttle
     this.load = approach(this.load, open, dt, 0.032)
-    this.induction(dt, mode === 'free' || (detached && !this.launch), mode==='road')
+    const targetBar=this.induction(dt, mode === 'free' || (detached && !this.launch), mode==='road')
     const rev = Math.min(1, this.rpm / this.redline)
     let i = 1
     while (i < car.ve.length - 1 && this.rpm > car.ve[i][0]) i++
@@ -784,7 +790,9 @@ export class Simulation {
       const stockBoost=hasTurbo(car.stock.induction)?car.stock.boost:0
       const overheat=Math.max(0,this.temp-114)/12
       const overboost=Math.max(0,this.boost-(hw?.piston ? 2.15 : Math.max(1.75,stockBoost+.2)))*.6
-      const stress=overheat+knock*.38+overboost+clamp((sys.egt-1020)/140)
+      // Short, mild detonation costs less life than sustained high-load knock.
+      // Keep severe detonation and heat fully destructive.
+      const stress=overheat+knock*.38*(.45+.55*clamp(knock/3))+overboost+clamp((sys.egt-1020)/140)
       // There is no passive wear at a safe limiter. Load on each system
       // depends on different failure mechanisms, not a shared HP pool.
       h.piston=clamp(h.piston-dt*stress**2*(hw?.piston ? .0045 : .019))
@@ -802,11 +810,12 @@ export class Simulation {
       if(hasTurbo(s.induction)){
         // A tired bearing cannot make commanded boost. It can still
         // overspeed as the wastegate stays shut trying to reach the target.
-        const control=hw?.controller?mapValue(hw,'boostMap',rev)*.01:1
-        const demand=s.boost*control*this.load*clamp(this.spool*3)
+        const demand=targetBar*this.load*clamp(Math.max(this.turbine,this.secondary)*3)
         const baseTurbo=Math.max(1.06,stockBoost-.32)
         const excess=Math.max(0,Math.max(demand,this.boost)-(hw?.turbo ? baseTurbo+.3 : baseTurbo)-.72*s.size)
-        const heatLoad=excess**2+(this.antiLag ? .06 : 0)
+        // Progressive bearing stress keeps moderate tunes usable for repeated
+        // pulls while a small turbo at maximum pressure can still seize.
+        const heatLoad=excess**2*(.2+.8*clamp(excess/.8)**2)+(this.antiLag ? .06 : 0)
         h.turbo=clamp(h.turbo-dt*heatLoad*(hw?.turbo ? .015 : .094))
         if(h.turbo<.12&&heatLoad>0)h.turbo=0 // bearing seizure
         if(hw?.controller)h.controller=clamp(h.controller-dt*heatLoad*.009)

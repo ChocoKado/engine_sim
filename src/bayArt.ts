@@ -581,7 +581,8 @@ export function makeGarageArt(canvas:HTMLCanvasElement){
       parked.drawImage(carArt.canvas,142,88)
     }
     ctx.save()
-    ctx.setTransform(3,0,0,3,0,0)
+    const scale=canvas.width/width
+    ctx.setTransform(scale,0,0,scale,0,0)
     ctx.imageSmoothingEnabled=false
     ctx.drawImage(parked.canvas,0,0)
     ctx.drawImage(fan[frame%fan.length],303,61)

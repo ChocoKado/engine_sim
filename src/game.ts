@@ -54,6 +54,12 @@ export function serviceCost(){
   const lowestHealth=Math.round(100*(1-Math.max(c.wear,c.tireWear,c.clutchWear,1-condition(c.health))))
   return profile.career && lowestHealth<100 ? Math.min(500,profile.cash) : 0
 }
+// Enter events from the garage record, never from the previous session's
+// (possibly destroyed) motor. This also makes a repeated repair tap harmless.
+export function needsRaceService(){
+  const entry=current()
+  return entry.wear>=1 || entry.systems.fuelLitres<=0
+}
 export function serviceCar(){
   profile.cash-=serviceCost()
   const c=current()

@@ -5,6 +5,7 @@ import {sample,goalDone,gateChanged,goals,testControls,type Sample,type Goal} fr
 import {showDynamics,readSystems} from './dynamicsPanel'
 import {supportsDrs} from './dynamics'
 import {paintFormula} from './formulaHud'
+import {RenderClock,renderSize} from './renderClock'
 import {showRoute,routeSettings,routeState,paintGauge} from './route'
 import {showEngineBay} from './engineBay'
 import './engineBay.css'
@@ -21,7 +22,7 @@ import {makeBay} from './scene'
 import {showGarage} from './garage'
 import {showWorkshop} from './workshop'
 import {Pedal,feel} from './pedals'
-import {profile,setProfile,profiles,current,catalogue,money,displacementCc,tuneName,newMotor,saveCondition,serviceCost,serviceCar,reward,recordSprint,chart,type Pull,type Sprint} from './game'
+import {profile,setProfile,profiles,current,catalogue,money,displacementCc,tuneName,newMotor,saveCondition,serviceCost,serviceCar,needsRaceService,reward,recordSprint,chart,type Pull,type Sprint} from './game'
 
 const $=<T extends HTMLElement=HTMLElement>(q:string)=>document.querySelector<T>(q)!
 const all=(q:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>(q))
@@ -32,8 +33,11 @@ function txt(q:string,value:string|number) {
 }
 const btn=(q:string,fn:()=>void)=>$(q).onclick=fn
 const sheet=$<HTMLDialogElement>('#sheet')
-const draw=makeBay($('#game'))
-const drawGarage=makeGarageArt($('#bay'))
+const gameCanvas=$<HTMLCanvasElement>('#game'),bayCanvas=$<HTMLCanvasElement>('#bay')
+const draw=makeBay(gameCanvas)
+const drawGarage=makeGarageArt(bayCanvas)
+const renderer=new RenderClock()
+let economy=false,framePending=false
 let home=true
 const positions=$('#position')
 const audio=new MotorAudio()
@@ -48,7 +52,7 @@ const lights=Array.from({length:9},()=>$('#lights').appendChild(document.createE
 const cells=Array.from({length:36},()=>$('#bar').appendChild(document.createElement('i')))
 let s=newMotor(),mode:Mode='road',active=false,auto=false,autoTime=0
 let gearbox:Gearbox=defaultGearbox, ersMode:ErsMode='auto', telemetry=0, detailedSound=true, stalled=false
-let volume=.42,muted=false,cut=false,exploded=false,split=0,last=0
+let volume=.42,muted=false,cut=false,exploded=false,split=0
 let pull:Pull|null=null,roadDone=false,roadSaved:Sprint|undefined
 let resultReady=false,paused=false,countdown=0,worldClock=0
 let goal:Goal='sprint',roadTrace:Sample[]=[],dynoClock=0
@@ -136,6 +140,8 @@ function refresh(){
   $('#auto').innerHTML='<i data-lucide="'+(auto?'square':'play')+'"></i><span>'+action.slice(0,2)+'<span>'+action.slice(2)+'</span></span>'
   icons()
   lastDraw=0
+  renderer.reset()
+  wake()
 }
 function holdTime(){
   if(!active)return
@@ -155,6 +161,7 @@ function countIn(){
   txt('#overlay b',3)
   audio.setVolume(0)
   void audio.resume().catch(()=>{})
+  wake()
 }
 function continueDrive(){
   paused=false;countdown=0;overlay.hidden=true
@@ -178,6 +185,7 @@ function reset(keepRoad=!home&&mode==='road'){
   roadTrace=[];roadLabel=''
   if(!keepRoad)worldClock=0
   s=newMotor(keepRoad?s:undefined);s.ersMode=ersMode;message='';roadDone=false;roadSaved=undefined;stalled=false
+  route=routeState(s.distance,worldClock)
   refresh()
 }
 function ignite(){
@@ -302,7 +310,8 @@ document.addEventListener('keyup',e=>{
   keys[e.code]?.key(e.code,false)
 })
 function interrupt(){if(active)holdTime();else release()}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)interrupt()})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)interrupt();else wake()})
+window.addEventListener('pageshow',wake)
 window.addEventListener('pagehide',interrupt)
 window.addEventListener('blur',interrupt)
 function clearEvent(){
@@ -363,11 +372,15 @@ function advance(dt:number){
     {pull={hp:0,nm:0,rpm:0,points:[],trace:[],name:race?'馬力對決 · 試裝':tuneName()};dynoClock=0}
   const locked=s.lockup, lastSprint=s.sprint
   if(mode==='road'){
-    worldClock+=dt
-    route=routeState(s.distance,worldClock)
+    s.weather=route.sky
     s.gripScale=route.grip;s.airScale=route.air;s.grade=route.grade
   }
   s.step(dt,p,mode,b,input.selectGears,input.clutch,input.fullManual)
+  // Reuse this snapshot for the HUD, scene, audio and the next physics step.
+  if(mode==='road'){
+    worldClock+=dt
+    route=routeState(s.distance,worldClock)
+  }
   if(!locked&&s.lockup)feedback(s.brakeLock?'煞車鎖死，請減少煞車開度或開啟 ABS':s.wear>current().wear?'強制退檔超轉，驅動輪鎖死，引擎受損':'轉速差過大，驅動輪短暫鎖死')
   saveCondition(s)
   if(!s.running){
@@ -476,7 +489,7 @@ function paint(){
     $('#ersFill').style.width=soc+'%'
   }
   gas.display(auto?s.throttle:gas.value)
-  brake.display()
+  brake.display(auto?s.brake:brake.value)
   if(manual()){
     clutch.display(auto?s.clutch:clutch.value)
     $('#clutch').classList.toggle('biting',s.clutch>.34&&s.clutch<.65)
@@ -537,15 +550,23 @@ function runPhysics(){
     bov:s.setup.bov,boostTarget:s.setup.boost,limiting:s.limiting,gear:s.gear,size:s.setup.size,ers:s.ersPower,detail:detailedSound
   })
 }
+// Leave the GPU idle behind a dialog or while the program is suspended.
+// A native dialog can also close via Esc or Android's back gesture.
+function wake(){
+  if(framePending||document.hidden||sheet.open)return
+  framePending=true
+  requestAnimationFrame(frame)
+}
+sheet.addEventListener('close',wake)
 function frame(now:number){
-  const dt=Math.min(.16,(now-last)*.001)
-  last=now
+  framePending=false
+  if(document.hidden||sheet.open)return
   if(home){
-    if(!lastDraw||now-lastDraw>1000/24){
+    if(renderer.tick(now,economy?12:24)!==null){
       drawGarage(cars[profile.model],now,current().look)
       lastDraw=now
     }
-    requestAnimationFrame(frame)
+    wake()
     return
   }
   if(paused){
@@ -553,16 +574,19 @@ function frame(now:number){
       if(now>=countdown)continueDrive()
       else txt('#overlay b',Math.ceil((countdown-now)/1000))
     }
-    if(paused&&lastDraw){requestAnimationFrame(frame);return}
+    if(paused&&lastDraw){if(countdown)wake();return}
   }
   runPhysics()
+  if(sheet.open)return
+  wake()
+  const idling=mode==='road'&&!race&&!cut&&!s.speed&&!s.throttle
+  const fps=!active&&split===Number(exploded)?4:economy||idling?30:60
+  const dt=renderer.tick(now,fps)
+  if(dt===null)return
   const target=exploded?1:0
   split+=Math.sign(target-split)*Math.min(Math.abs(target-split),dt*3.4)
-  if(active||!lastDraw||now-lastDraw>250||split!==target){
-    draw(s,s.car.sprite,mode,active,now,active&&!paused?dt:0,cut,split,current().look,{...race?.marker,clock:worldClock})
-    if(!lastDraw||now-lastDraw>40||!active){paint();lastDraw=now}
-  }
-  requestAnimationFrame(frame)
+  draw(s,s.car.sprite,mode,active,now,active&&!paused?dt:0,cut,split,current().look,{...race?.marker,clock:worldClock,state:route})
+  if(!lastDraw||now-lastDraw>=39||!active){paint();lastDraw=now}
 }
 function setAudio(){
   audio.setVolume(muted?0:volume)
@@ -644,6 +668,8 @@ multiButton('#runData',()=>{
 })
 btn('#options',()=>{
   modal('設定與操作',`
+  <label class="between check">省電顯示 · 30 FPS<input id="economy" type="checkbox" ${economy?'checked':''}></label>
+  <p>減少繪圖次數並將畫布調為 960 × 432。物理、計時與引擎聲維持原有更新頻率。</p>
   <label class="range"><span class="between">音量 <output id="vol"></output></span><input type="range" min="0" max="100" id="volume" value="${muted?0:Math.round(volume*100)}"></label>
   <label class="between check">細節音效<input id="detail" type="checkbox" ${detailedSound?'checked':''}></label>
   <p>加入各車的進排氣層次、冷啟動、洩壓、機械與故障聲。關閉即可比較 v0.3 原始聲浪。</p>
@@ -664,10 +690,16 @@ btn('#options',()=>{
   <p>道路上方顯示這趟的里程和行駛時間。停車時暫停累計，再起步會從原地繼續。點數字可輪流查看輪胎、離合器、本段加速與機油進排氣數據。本段從每次靜止起步開始，回車庫才結束整趟試駕。</p>
   <p>方程式賽車和自製油電車可點電量條切換電能模式。儀表顯示電池的淨輸出或回充功率。重新點火會保留電量，進廠保養可以充滿。</p>
   <p>鍵盤　W / 空白鍵 油門　S 煞車　C 離合器　Q 降檔　E 升檔　R 切換 ERS　F 切換 DRS　P 暫停　I 點火　D 自動測試　Esc 回車庫。選取踏板後可用方向鍵微調 1%，Home 歸零。</p>
-  <h3>關於 REV ROOM · v0.9.0 測試版</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現十六款車（含四個時期方程式賽車與 KERS / ERS 電能回充）及自製車。轉子使用等效排氣量與點火頻率計算。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
+  <h3>關於 REV ROOM · v0.9.1 測試版</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現十六款車（含四個時期方程式賽車與 KERS / ERS 電能回充）及自製車。轉子使用等效排氣量與點火頻率計算。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
   <p><a href="/audio/CREDITS.md" target="_blank" rel="noopener">錄音來源與授權 ↗</a>　<a href="https://github.com/ChocoKado/engine_sim" target="_blank" rel="noopener">GitHub ↗</a></p>`)
   bindGearboxes()
   audio.bindPerspective();bindPedals()
+  const energy=$<HTMLInputElement>('#economy')
+  energy.onchange=()=>{
+    economy=energy.checked
+    for(const canvas of [gameCanvas,bayCanvas])Object.assign(canvas,renderSize(economy))
+    renderer.reset();lastDraw=0
+  }
   const detail=$<HTMLInputElement>('#detail')
   detail.onchange=()=>detailedSound=detail.checked
   btn('#coldStart',()=>{
@@ -733,10 +765,13 @@ function openEvents(){
   showEvents(modal,beginEvent,()=>showStudio(modal,()=>{close();reset()}),()=>{close();changeMode('road')})
 }
 function beginEvent(next:Ticket){
-  if(s.wear>=1||current().systems.fuelLitres<=0){
+  if(needsRaceService()){
     modal('需要整備','<p>車況不足以出賽。請先維修並補充燃油。</p>',
       '<button id="repairStart" class="primary">整備 '+(serviceCost()?money(serviceCost()):'免費')+'</button>')
-    btn('#repairStart',()=>{serviceCar();beginEvent(next)})
+    btn('#repairStart',()=>{
+      if(needsRaceService())serviceCar()
+      beginEvent(next)
+    })
     return
   }
   if(sheet.open)sheet.close()
@@ -840,4 +875,4 @@ function bindPedals(){
     f.oninput=()=>{feel[k]=Number(f.value);f.parentElement!.querySelector('output')!.value=f.value+u}
   }
 }
-setAudio();refresh();requestAnimationFrame(frame)
+setAudio();refresh()

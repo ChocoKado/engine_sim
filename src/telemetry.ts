@@ -19,13 +19,69 @@ export function snapshot(s:Simulation,time:number):Sample{
     wheel,loss:hp-wheel,throttle:throttle*100,slip:slip*100,brake:brake*100,spark:s.sparkTrim,
     afr:systems.afr,iat:systems.iat,egt:systems.egt,fuel:systems.fuelLph,turbo:systems.turboRpm}
 }
-// Keep the launch and gates at full resolution. Thin the remainder on long cruises.
+// Keep the opening minute at 10 Hz for launches and the ghost. A long cruise
+// doubles the time bucket size as needed instead of removing a block of time.
+// Timing gates keep their exact frames even when two fall in the same bucket.
+export const sampleLimit=1200
+const detailSeconds=60
+// One sprint has seven timing gates and a final stop. Keep headroom for
+// future gates, but don't let repeated force signals bypass the memory cap.
+const gateLimit=16
+type Sampling={period:number,gates:Set<Sample>}
+const sampling=new WeakMap<Sample[],Sampling>()
+function bucket(frame:Sample,period:number){
+  return Math.floor((frame.time-detailSeconds+1e-6)/period)
+}
+function sameBucket(a:Sample,b:Sample,state:Sampling){
+  return a.time>detailSeconds&&!state.gates.has(a)&&!state.gates.has(b)&&bucket(a,state.period)===bucket(b,state.period)
+}
+function compact(trace:Sample[],state:Sampling){
+  state.period*=2
+  let count=0
+  for(const point of trace){
+    if(count&&sameBucket(trace[count-1],point,state))count--
+    trace[count++]=point
+  }
+  trace.length=count
+}
 export function sample(trace:Sample[],s:Simulation,time:number,force=false){
-  if(!force && trace.length && time-trace.at(-1)!.time<(time>60?.5:.1)-1e-6)return
-  if(trace.length>=1200)trace.splice(600,100)
+  const last=trace[trace.length-1]
+  if(!Number.isFinite(time)||time<0||(last&&time<=last.time))return
+  const stop=last&&last.speed>0&&s.speed===0
+  const tooSoon=last&&time-last.time<(time>detailSeconds?.5:.1)-1e-6
+  if(tooSoon&&!force&&!stop)return
+  let state=sampling.get(trace)
+  if(!state||!last){
+    state={period:.5,gates:new Set()}
+    sampling.set(trace,state)
+  }
+  if(tooSoon&&state.gates.size>=gateLimit)return
   const frame=snapshot(s,time)
-  if(trace.at(-1)?.time===time)trace[trace.length-1]=frame
-  else trace.push(frame)
+  if((!last||force||stop)&&state.gates.size<gateLimit)state.gates.add(frame)
+  while(trace.length>=sampleLimit)compact(trace,state)
+  if(trace.length&&sameBucket(trace[trace.length-1],frame,state))trace.pop()
+  trace.push(frame)
+}
+
+// Time, not the sample index, drives the scrubber and cursor. Discrete gear
+// changes happen at their recorded instant. Never mutate the stored frames.
+const keys=Object.keys(channels) as Channel[]
+export function atTime(trace:Sample[],time:number,out={} as Sample):Sample|undefined{
+  if(!trace.length)return
+  let lo=0,hi=trace.length-1
+  while(hi-lo>1){
+    const mid=(lo+hi)>>1
+    if(trace[mid].time<=time)lo=mid
+    else hi=mid
+  }
+  const a=trace[lo],b=trace[hi]
+  if(time<=a.time)return Object.assign(out,a)
+  if(time>=b.time)return Object.assign(out,b)
+  const weight=(time-a.time)/(b.time-a.time)
+  out.time=time
+  out.distance=a.distance+(b.distance-a.distance)*weight
+  for(const k of keys)out[k]=k==='gear'?a.gear:a[k]+(b[k]-a[k])*weight
+  return out
 }
 export function gates(r:Sprint){
   const seconds=(x?:number)=>x?x.toFixed(2)+' s':'—'
