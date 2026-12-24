@@ -6,6 +6,7 @@ import {readFileSync} from 'node:fs'
 
 const induction=['na','turbo','twin','sequential','roots','screw','centrifugal','compound','twincharge']
 const motor=(id,options={})=>new Simulation(id,{...cars[id].stock,...options})
+const speedAtRedline=(car,gear)=>car.redline*Math.PI*car.radius*3.6/(30*gear*car.final)
 for(const [i,car] of cars.entries()){
   test(car.name+' '+car.series+' stock dyno and sprint',()=>{
     const s=motor(i),r=motor(i)
@@ -20,7 +21,15 @@ for(const [i,car] of cars.entries()){
     assert.ok(Math.abs(peak-car.referenceHp)<15, 'peak hp: '+peak)
     assert.ok(Math.abs(maxTorque-car.referenceNm)<15, 'peak Nm: '+maxTorque)
     for(let n=0;n<3600&&(!r.t200||!r.t400);n++)r.step(1/60,1,'road')
-    assert.ok(r.t100>0&&r.t100<r.t400&&r.t200>r.t100)
+    assert.ok(r.t100>0&&r.t100<r.t400&&r.running)
+    // A short four-speed can hit its limiter below 200 despite a large V8.
+    const limit=speedAtRedline(car,car.gears.at(-1))
+    if(limit<200){
+      assert.equal(r.t200,0)
+      assert.ok(r.topSpeed>limit-2&&r.topSpeed<limit+.3)
+    }else if(car.referenceHp<200&&!r.t200){
+      assert.ok(r.speed>175&&r.topSpeed<200,'low-power classic sustained speed '+r.speed)
+    }else assert.ok(r.t200>r.t100)
     assert.ok(r.gear>1)
   })
   test(car.name+' '+car.series+' induction and PCM output',()=>{
@@ -253,7 +262,11 @@ for(const [i,car] of cars.entries()){
     for(const manual of [false,true]){
       const s=motor(i)
       s.step(2,1,'road',1,manual)
-      assert.ok(s.rpm>car.idle+1000)
+      if(car.electricStartKmh){
+        assert.ok(s.electricOnly&&s.running)
+        assert.equal(s.rpm,0)
+        assert.equal(s.battery,1)
+      }else assert.ok(s.rpm>car.idle+1000)
       assert.equal(s.throttle,1)
       assert.equal(s.brake,1)
       assert.equal(s.elapsed,0)
@@ -276,12 +289,16 @@ for(const [i,car] of cars.entries()){
       assert.equal(s.brake,Math.min(1,Math.max(0,brake)))
       return s.speed
     })
-    assert.ok(speeds[0]>speeds[1] && speeds[1]>speeds[2])
+    if(car.electricStartKmh){
+      // The electric starter interlocks the motor whenever the brake is held.
+      assert.ok(speeds[0]>10)
+      assert.deepEqual(speeds.slice(1),[0,0])
+    }else assert.ok(speeds[0]>speeds[1] && speeds[1]>speeds[2])
   })
 
   test(car.name+' '+car.series+' first gear fuel cut, upshift, overrev prevention and rev matching',()=>{
     const s=motor(i)
-    const limit=car.redline*Math.PI*car.radius*3.6/(30*car.gears[0]*car.final)
+    const limit=speedAtRedline(car,car.gears[0])
     let cut=false
     for(let n=0;n<600;n++){
       s.step(1/60,1,'road',0,true)
@@ -290,7 +307,8 @@ for(const [i,car] of cars.entries()){
       if(s.rpm>car.redline-200 && s.torque===0)cut=true
     }
     assert.ok(cut && s.speed>limit-2)
-    assert.equal(s.t100,0)
+    if(limit>=100)assert.ok(s.t100>0&&s.t100<=s.elapsed)
+    else assert.equal(s.t100,0)
     const firstRpm=s.rpm
     assert.equal(s.quickShift(1),'ok')
     s.step(.08,1,'road',0,true)
@@ -305,8 +323,10 @@ for(const [i,car] of cars.entries()){
     s.step(.7,0,'road',.75,true)
     const secondRpm=s.rpm
     assert.equal(s.quickShift(-1),'ok')
+    // Close-ratio, low-revving classics may only need a ~1,030 rpm blip.
+    const gap=s.targetRpm-secondRpm
     s.step(.07,0,'road',0,true)
-    assert.ok(s.throttle>0 && s.rpm>secondRpm+1000)
+    assert.ok(gap>0&&s.throttle>0&&s.rpm>secondRpm+Math.min(1000,gap*.9))
     s.step(.1,0,'road',0,true)
     assert.equal(s.throttle,0)
     assert.ok(!s.shifting && s.gear===1)

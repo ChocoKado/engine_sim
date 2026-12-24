@@ -46,13 +46,18 @@
       <button id="eventsBtn"><i data-lucide="trophy"></i><span>賽事</span></button>
       <button data-mode="road"><i data-lucide="flag"></i><span>道路試駕</span><i data-lucide="chevron-right"></i></button>
     </nav>
-    <small class="build">v0.9.1 BETA</small>
+    <small class="build">v0.9.5 BETA</small>
   </section>
   <section id="track" class="track-only" aria-label="駕駛">
     <div class="world">
       <canvas id="game" width="1440" height="648" role="img" aria-label="像素引擎工房"></canvas>
       <button id="service" hidden>進廠修復</button>
-      <div id="routeHud" hidden><b></b><small></small></div>
+      <button id="routeHud" aria-label="導航與巡航" hidden><b></b><small></small></button>
+      <div id="streetControls" hidden>
+        <button id="rivalCall" hidden>應戰</button>
+        <button id="lane" aria-label="切換車道">換道</button>
+        <button id="camera" aria-label="切換車內視角">車內</button>
+      </div>
       <div id="duelHud" hidden><span></span><i></i></div>
       <button id="refuel" hidden>加滿油</button>
       <canvas id="lapGraph" width="420" height="162" aria-label="即時馬力與扭力" hidden></canvas>

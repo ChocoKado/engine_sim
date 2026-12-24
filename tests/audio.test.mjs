@@ -150,6 +150,7 @@ test('seven separate worklet gain paths, stock EQ, perspective, suspension and t
     state='suspended'
     async resume(){this.state='running'}
     async suspend(){this.state='suspended'}
+    createDelay(){return {...node(),delayTime:param()}}
     createGain(){return {...node(),gain:param()}}
     createWaveShaper(){return safety=node()}
     createBiquadFilter(){

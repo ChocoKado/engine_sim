@@ -1,6 +1,6 @@
 {
   "name": "engine-sim",
-  "version": "0.9.1-beta.1",
+  "version": "0.9.5-beta.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "check": "tsc --noEmit",
     "build": "npm run check && vite build",
     "preview": "vite preview",
+    "benchmark": "node --experimental-strip-types scripts/benchmark.mjs --report",
     "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "devDependencies": {

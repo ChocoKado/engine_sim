@@ -1,9 +1,13 @@
+import {HybridSound} from './hybridSound.ts'
 import type {Engineering} from './engineering'
 const tracks = ['engine','bov','pops','tires','transmission','ambiance','motorsport'] as const
 const positions={outside:'車外側面',driver:'駕駛座',bay:'引擎室',tail:'排氣尾端',tunnel:'隧道'}
 type Position=keyof typeof positions
 export type Track = typeof tracks[number]
 export type MotorState = {
+  cabin?:boolean
+  electricOnly?:boolean
+  startBurst?:number
   running: boolean
   rpm: number
   throttle: number
@@ -158,6 +162,9 @@ export class MotorAudio {
   private colour?:BiquadFilterNode
   private mic?:GainNode
   private pipe = 0
+  private hybrid?:HybridSound
+  private ev=false
+  private unequal?:GainNode
 
   private async setup(ctx: AudioContext) {
     const output = this.output = ctx.createGain()
@@ -183,6 +190,11 @@ export class MotorAudio {
       node.connect(track==='engine' ? filter : bus)
       return node
     })
+    // Unequal bank lengths colour the parallel exhaust send. The dry path is unchanged.
+    const delay=ctx.createDelay(.02),gain=this.unequal=ctx.createGain()
+    delay.delayTime.value=.0026
+    gain.gain.value=0
+    mic.connect(delay);delay.connect(gain);gain.connect(this.stems.motorsport!)
     // The procedural voice is playable immediately, even if the clips fail.
     const bank = readBank().catch(() => undefined)
     this.send = await createVoice(ctx, channels)
@@ -205,7 +217,7 @@ export class MotorAudio {
       throw error
     })
     await Promise.all([resume, this.ready])
-    if (this.active && this.latest) this.send?.(this.latest)
+    if (this.active && this.latest) this.update(this.latest)
   }
 
   // Suspending this dedicated context freezes both the worklet clocks and
@@ -244,11 +256,23 @@ export class MotorAudio {
   }
 
   update(state: MotorState) {
-    const perspective=state.detail===false?'outside':this.perspective
+    const perspective=state.detail===false?'outside':state.cabin?'driver':this.perspective
     if(this.ctx&&perspective!==this.latest?.perspective){
       const high=perspective==='driver'?-9:perspective==='tail'?-3:perspective==='bay'?2:0
       this.colour?.gain.setTargetAtTime(high,this.ctx.currentTime,.025)
       this.mic?.gain.setTargetAtTime(perspective==='driver'?.77:perspective==='bay'?.88:1,this.ctx.currentTime,.025)
+    }
+    if(this.ctx&&this.send&&this.active){
+      const ctx=this.ctx
+      if(state.electricOnly!==undefined&&!this.hybrid)
+        this.hybrid=new HybridSound(ctx,this.stems.transmission!,this.stems.motorsport!)
+      this.hybrid?.update(!!state.electricOnly,state.startBurst??0,state.speed??0,state.load,state.detail!==false)
+      if(this.ev!==!!state.electricOnly){
+        this.ev=!!state.electricOnly
+        if(this.ev)this.send({running:false})
+      }
+      const unequal=state.detail!==false&&state.engineering?.unequalHeader
+      if(this.unequal)this.unequal.gain.setTargetAtTime(unequal?.32:0,ctx.currentTime,.018)
     }
     const pipe = state.pipe ?? 0
     if (pipe !== this.pipe) {
@@ -259,12 +283,13 @@ export class MotorAudio {
     const e=state.engineering
     this.latest = {...state,perspective,engineering:e?{
       length:e.length,diameter:e.diameter,header:e.header,intake:e.intake,
-      pulley:e.pulley,crossover:e.crossover,turbine:e.turbine,ar:e.ar,spring:e.spring
+      pulley:e.pulley,crossover:e.crossover,turbine:e.turbine,impeller:e.impeller,ar:e.ar,spring:e.spring,unequalHeader:e.unequalHeader,duration:e.duration
     }:undefined}
-    if (this.active) this.send?.(this.latest)
+    if (this.active&&!state.electricOnly) this.send?.(this.latest)
   }
 
   stop(stalled = false) {
+    this.hybrid?.stop();this.ev=false
     this.active = false
     this.latest = undefined
     this.send?.({running:false,stalled})

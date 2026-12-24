@@ -21,11 +21,21 @@ export const makeEntry=(i:number,career:boolean)=>({
   installed:new Set(modKeys.map(k=>k+'-0')),
   pulls:[] as Pull[],runs:[] as Sprint[],parts:new Set<Induction>([cars[i].stock.induction,'na'])
 })
-const fresh=(career:boolean)=>({career,model:career?0:1,cash:5500,garage:cars.map((_,i)=>makeEntry(i,career))})
+const fresh=(career:boolean)=>({career,model:career?0:1,cash:5500,garage:cars.map((_,i)=>makeEntry(i,career)),
+  bays:{expanded:false,slots:[-1,-1]}})
 export const profiles=[fresh(false),fresh(true)]
 export let profile=profiles[0]
 export const catalogue=()=>cars.filter(c=>c.id<factoryCount||profile.garage[c.id].owned)
 export const current=()=>profile.garage[profile.model]
+// Keep pinned slots when a displayed car goes out for a drive. Fill any
+// temporarily vacant spaces from this profile's collection, never the dealer.
+export function displayBays(){
+  const available=(id:number)=>id!==profile.model&&profile.garage[id]?.owned
+  const slots=profile.bays.slots.map(id=>available(id)?id:-1)
+  for(let side=0;side<2;side++)if(slots[side]<0)
+    slots[side]=profile.garage.findIndex((_,id)=>available(id)&&!slots.includes(id))
+  return slots
+}
 export const tuneName=()=> parts[current().setup.induction]+' · '+litres(current().setup,profile.model)+' L'
 export const setProfile=(career:boolean)=>profile=profiles[+career]
 export function newMotor(trip?:Simulation,temporarySetup?:Setup){

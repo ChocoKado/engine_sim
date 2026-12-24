@@ -1,6 +1,7 @@
 import {makeRoadArt,routeState} from './roadArt.ts'
 import {roadObjects,type TrackView} from './roadObjects.ts'
-import {drawCar,bodyDrop,type Look} from "./cars.ts"
+import {dashboard} from './cockpit.ts'
+import {drawCar,bodyDrop,headlightsOn,type Look} from "./cars.ts"
 import type {Simulation} from "./sim.ts"
 export type Mode="free"|"dyno"|"road"
 export function makeBay(canvas:HTMLCanvasElement) {
@@ -334,6 +335,7 @@ export function makeBay(canvas:HTMLCanvasElement) {
     ctx.globalAlpha=1
   }
 
+  let sprung=0,velocity=0,gear=1
   const contact={RWD:[99],FWD:[218],AWD:[99,218]}
   return (s:Simulation,model:number,mode:Mode,active:boolean,now:number,dt:number,cut:boolean,explode:number,look:Look,view:TrackView={})=>{
     // Changing the backing size resets the context and its transform.
@@ -343,6 +345,7 @@ export function makeBay(canvas:HTMLCanvasElement) {
       ctx.imageSmoothingEnabled=false
     }
     const advancing=active && dt>0
+    if(lastSim!==s){sprung=velocity=0;gear=s.gear}
     if(lastSim!==s || lastMode!==mode || s.distance<lastDistance || cut) {
       lastSim=s; lastMode=mode
       lastDistance=s.distance
@@ -377,9 +380,16 @@ export function makeBay(canvas:HTMLCanvasElement) {
         ctx.scale(crop,crop)
         ctx.translate(-240,-120)
       }
-      drawRoad(ctx,s.distance,clock*1000,state)
+      const lat=view.racing?0:view.street?.lateral??0
+      const lit=headlightsOn(look,state.light==='night'||state.tunnel||state.sky!=='clear')
+      drawRoad(ctx,s.distance,clock*1000,state,lit&&!view.cockpit,lat)
+      if(view.cockpit){
+        dashboard(ctx,s,state,view,active)
+        ctx.restore()
+        return
+      }
       roadObjects(ctx,state,s.distance,clock,s.car,view)
-      ctx.translate(80,-20)
+      ctx.translate(80-Math.round(lat*24),-20-Math.round(lat*19))
       rect('#12101e',58,140,202,6)
       const roll=advancing?s.speed/3.6/s.car.radius*dt:0
       const locked=advancing && (s.lockup||s.brakeLock) && s.speed>0
@@ -400,7 +410,7 @@ export function makeBay(canvas:HTMLCanvasElement) {
     }
     const y0=mode==='road'?79:69
     const shake=(s.temp<65 ? .28:0)+s.knock*.7+(s.fault ? .23:0)
-    const squat=active?s.throttle*.65+Math.sin(now/72)*.36+(.18+shake)*Math.sin(now/21):0
+    const squat=active&&!s.electricOnly?s.throttle*.65+Math.sin(now/72)*.36+(.18+shake)*Math.sin(now/21):0
     if(s.fault) {
       // A hot engine can vent after shutdown. Evaluate the plume directly so
       // engine-off redraws with zero dt never enqueue a batch of particles.
@@ -411,7 +421,7 @@ export function makeBay(canvas:HTMLCanvasElement) {
         puff(x,y0+22-age*48,2+age*9,.7*(1-age),true)
       }
     }
-    if(active){
+    if(active&&!s.electricOnly){
       for (let n=0;n<7;n++) {
         const age=(now/620+n/7)%1
         ctx.globalAlpha=(1-age)*0.22
@@ -419,28 +429,45 @@ export function makeBay(canvas:HTMLCanvasElement) {
       }
       ctx.globalAlpha=1
     }
-    const pitch=mode==='road'?s.pitch:0
+    // Damped body response to torque interruption. Wheel contacts stay on the road.
+    if(mode==='road'&&advancing){
+      if(gear!==s.gear){
+        velocity=(s.gear>gear?1:-1)*.22*Math.min(1,s.speed/35)
+        gear=s.gear
+      }
+      const h=Math.min(dt,.06)/6
+      for(let n=0;n<6;n++){
+        velocity-=h*(sprung*(130+1.8*s.dynamics.spring)+velocity*12)
+        sprung+=velocity*h
+      }
+    }
+    const pitch=mode==='road'?s.pitch+sprung:0
     const tailDrop=bodyDrop(squat,look)-Math.round(pitch*91)
-    if(active) drawFlame(model,y0,tailDrop,now)
+    if(active&&!s.electricOnly) drawFlame(model,y0,tailDrop,now)
     ctx.save();ctx.translate(62,y0)
     const slipAngle=mode==='road'?drivenOffset:0
     const rear=angle+(s.setup.drive==='FWD'?0:slipAngle)
     const front=angle+(s.setup.drive==='RWD'?0:slipAngle)
-    drawCar(ctx,model,rear,squat,s.car.paint,front,look,pitch)
-    if(s.drs&&model>=8){
+    const state=view.state
+    drawCar(ctx,model,rear,squat,s.car.paint,front,look,pitch,{
+      headlights:mode==='road'&&!!state&&(state.tunnel||state.light==='night'||state.sky!=='clear'),
+      brake:mode==='road'&&active&&s.brake>.03,signal:!!view.street?.signal,now})
+    if(s.drs&&s.car.openWheel){
       const y=tailDrop+(model===8?7:10)
       rect('#0f1427',4,y,16,5)
       rect('#a7ffff',4,y,16)
       rect('#46ffd2',4,y+4,16)
     }
-    if(mode==='road'&&active&&s.brake>0){
-      const y=([26,28,25,24,29,23,46,46,46,46][model]??26)+tailDrop
-      ctx.globalAlpha=.25+.4*s.brake
-      rect('#ff2831',1,y-2,17,7)
-      rect('#ff2831',-3,y-1,7,5)
+    if(mode==='road'&&state?.sky==='rain'){
+      // Broken specular highlights are sampled from the actual live livery.
+      const xy=ctx.getTransform()
+      const scale=Math.hypot(xy.a,xy.b)
+      for(let i=0;i<15;i++){
+        ctx.globalAlpha=(15-i)*.017
+        const x=Math.round(Math.sin(i*3+now*.006)*3)
+        ctx.drawImage(canvas,xy.e,xy.f+(62-i*2)*scale,196*scale,scale,x,65+i,196,1)
+      }
       ctx.globalAlpha=1
-      rect('#ff4d42',6,y,10,3)
-      rect('#ffead3',6,y,8,1)
     }
     ctx.restore()
     if(mode==='dyno')straps()

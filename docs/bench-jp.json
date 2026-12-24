@@ -1,0 +1,22 @@
+[
+  [0,6.3,243,"https://www.automobile-catalog.com/car/2000/1129655/honda_s2000.html","美規 2.0 L 六速，240 hp。加速及無限速極速均為模型估算。"],
+  [1,5,257,"https://www.automobile-catalog.com/car/1994/3560105/toyota_supra_turbo.html","美規 320 hp 六速加速估算。[Car and Driver 實測](https://www.caranddriver.com/reviews/a15142755/toyota-supra-turbo-instrumented-test/)限速 160 mph。"],
+  [3,6.2,240,"https://fastestlaps.com/models/honda-s2000-ap2","2.2 L、237 hp 六速，採 FastestLaps 彙整值。"],
+  [4,6.8,245,"https://www.automobile-catalog.com/car/1994/3559835/toyota_supra_sz-r.html","1994 年日規 SZ-R 五速，225 PS。加速及解除限速後的極速為估算。"],
+  [6,4.9,252,"https://fastestlaps.com/models/nissan-skyline-gt-r","加速採 FastestLaps 彙整。日規限速 180 km/h，表列為[解除限速估算](https://www.automobile-catalog.com/performance/1999/2138135/nissan_skyline_gt-r.html)。"],
+  [7,5.2,252,"https://www.automobile-catalog.com/car/1993/1656335/mazda_rx-7_turbo.html","1993 年北美 255 hp 五速 FD，資料庫列值。"],
+  [8,5.04,233,"https://www.autoweek.com/news/a2101961/2004-subaru-impreza-wrx-sti-imprezive-subaru-one-ups-its-wrx/","北美 2.5 L 300 hp，AutoWeek 測加速。[Car and Driver](https://www.caranddriver.com/features/a15106637/2015-subaru-wrx-sti-vs-2004-subaru-impreza-wrx-sti-feature/)列限速 145 mph。"],
+  [9,5.5,252,"https://www.automobile-catalog.com/car/2001/2138285/nissan_skyline_gt-r_v-spec_ii.html","日規 V-Spec II 六速，按標稱 280 PS 推估，未套電子限速。與一般版起跑條件不同，不宜比較兩車排名。"],
+  [10,5.2,256,"https://www.automobile-catalog.com/car/2002/1656230/mazda_rx-7_spirit_r_type_a.html","2002 年 Spirit R Type A 五速，採資料庫模擬，極速以無限速計。"],
+  [11,6.4,225,"https://www.automobile-catalog.com/car/2002/3256385/subaru_impreza_wrx_sedan.html","美規 227 hp 五速四門加速估算。[Car and Driver 實測](https://www.caranddriver.com/reviews/a70079573/2002-subaru-impreza-wrx-archive-test/)極速 140 mph。"],
+  [16,8.5,199,"https://www.automobile-catalog.com/car/1984/3531485/toyota_sprinter_trueno_3door_gt_apex.html","日規三門 GT Apex 130 PS，依標稱功率估算，未套電子限速。"],
+  [17,5.7,237,"https://www.automobile-catalog.com/car/1995/3626090/toyota_mr2_gt-s.html","日規 GT-S 後期 245 PS 五速，估算值，未套電子限速。"],
+  [18,5.7,250,"https://www.automobile-catalog.com/car/1991/63110/honda_nsx.html","日規 3.0 L C30A 五速 280 PS，資料庫模擬值，未套電子限速。"],
+  [19,7.1,228,"https://www.automobile-catalog.com/car/1997/1116260/honda_civic_type-r.html","日規 B16B 五速 185 PS，估算值，未套電子限速。"],
+  [20,5.6,266,"https://www.automobile-catalog.com/car/1999/2180750/nissan_silvia_spec-r_6-speed.html","日規 Spec-R 六速，無限速理論估算。[Spec-R Aero 彙整](https://fastestlaps.com/models/nissan-silvia-s15-spec-r-aero)僅 244 km/h，空力與版本差異大。"],
+  [21,8,199,"https://www.automobile-catalog.com/car/1971/2104190/nissan_fairlady_240z.html","日規 1971 年 L24 五速，採資料庫列值，早期馬力標示方式有別。"],
+  [22,9.1,187,"https://www.automobile-catalog.com/car/1990/63530/mazda_mx-5_miata_export_usa.html","美規初代 1.6 L 五速，116 hp。[Car and Driver 實測](https://www.caranddriver.com/reviews/a15141519/1990-mazda-mx-5-miata-archived-test-review/)裝硬頂極速 116 mph。"],
+  [23,4.6,232,"https://fastestlaps.com/models/subaru-impreza-22b-sti-version","22B 加速採 FastestLaps 彙整。[Car and Driver 實測](https://www.caranddriver.com/reviews/a15140145/subaru-impreza-22b-sti-archived-test-review/)極速 144 mph。"],
+  [24,4.7,241,"https://www.automobile-catalog.com/car/2000/1991210/mitsubishi_lancer_gsr_evolution_vi.html","英規 GSR Evolution VI 五速 280 PS，資料庫列值，無日規限速。"],
+  [25,5.6,274,"https://www.automobile-catalog.com/car/1995/1967540/mitsubishi_3000_gt_vr-4.html","1995 年美規 320 hp 六速，採加速及無限速極速估算。"]
+]

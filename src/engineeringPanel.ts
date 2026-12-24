@@ -7,13 +7,15 @@ export function knobs(section:'core'|'air'|'pipe',e:Engineering|undefined,induct
   const keys:Dimension[]=[]
   let note='',extra=''
   if(section==='core'){
-    keys.push('block','crank')
-    if(!rotor)keys.push('piston','rod','valves')
+    keys.push('block','crank','crankWeight')
+    if(!rotor)keys.push('piston','pistonWeight','rodWeight','rod','chamber','head','valves','duration','lift')
     keys.push('intake')
-    note='鋁合金缸體散熱快，鑄鐵蓄熱久。輕量曲軸拉轉快，全配重降轉慢。長歧管偏低轉扭力。'
+    note='鋁合金缸體較輕，散熱快。旋轉件減重能加快轉速變化，也降低超轉承受力。'
   }else if(section==='pipe'){
     keys.push('header','diameter','length')
-    note='長歧管改善中低轉。加大尾管偏向高轉，管長會改變共鳴。'
+    note='不等長歧管強化低轉脈動，等長歧管有利高轉流量。管長會改變共鳴。'
+    extra='<h3>排氣歧管排列</h3><div class="switch">'+['等長','不等長'].map((label,i)=>
+      `<button data-knob="unequalHeader" data-n="${i}" aria-pressed="${!!e?.unequalHeader===!!i}">${label}</button>`).join('')+'</div>'
   }else{
     if(induction==='na')return ''
     if(hasTurbo(induction)){
@@ -29,39 +31,48 @@ export function knobs(section:'core'|'air'|'pipe',e:Engineering|undefined,induct
     }
     if(induction==='twincharge')keys.push('crossover')
   }
-  return '<section class="knobs"><h3>精密設定</h3><p>'+note+'</p>'+keys.map(k=>{
+  const titles={core:'缸體與機件',air:'進氣與增壓',pipe:'排氣系統'}
+  return '<section class="knobs"><h3>'+titles[section]+'</h3><p>'+note+'</p>'+keys.map(k=>{
     const [name,lo,hi,step,,options]=adjustments[k],n=value(e,k)
+    const tip=k==='chamber'?'<p>楔型偏低轉，半球型偏高轉。提高壓縮比可縮小餘隙容積，爆震風險也會增加。</p>':
+      k==='head'?'<p>SOHC 偏低轉，DOHC 偏高轉。VVT 會在低轉減少汽門重疊。加大持續角會讓怠速起伏加劇，揚程太高可能造成汽門浮動。</p>':''
     return typeof options==='string'?slider(k,name,lo,hi,step,n,options):
       '<h3>'+name+'</h3><div class="switch">'+options.map((s,i)=>
-        `<button data-knob="${k}" data-n="${i}" aria-pressed="${i===n}">${s}</button>`).join('')+'</div>'
+        `<button data-knob="${k}" data-n="${i}" aria-pressed="${i===n}">${s}</button>`).join('')+'</div>'+tip
   }).join('')+extra+'</section>'
 }
 function slider(key:string,name:string,min:number,max:number,step:number,n:number,unit:string){
   return `<label class="precision">${name}<input type="range" data-knob="${key}" min="${min}" max="${max}" step="${step}" value="${n}" aria-label="${name}"><output data-unit="${unit}">${number(n)} ${unit}</output></label>`
 }
-function efficiencyChart(e:Engineering|undefined){
+function efficiencyChart(e:Engineering|undefined,request:number){
   const flow=[.2,.4,.6,.8,1],bars=[2,1.5,1,.5]
+  const target=Math.max(e?.spring??0,request)
+  if(!bars.includes(target))bars.push(target)
+  bars.sort((a,b)=>b-a)
   return '<h3>壓縮機效率 · 估計 %</h3><div class="islands"><span>bar</span>'+
-    flow.map(f=>'<span>'+f*100+'%</span>').join('')+bars.map(b=>'<span>'+b.toFixed(1)+'</span>'+
+    flow.map(f=>'<span>'+f*100+'%</span>').join('')+bars.map(b=>'<span class="'+(b===target?'target':'')+'">'+b.toFixed(2)+'</span>'+
     flow.map(f=>{
       const n=Math.round(compressorEfficiency(e??{},f,b)*100)
-      return `<b style="background:hsl(${(n-40)*4} 45% 26%)">${n}</b>`
-    }).join('')).join('')+'</div><p>橫軸為轉速占紅線比例，左側為目標增壓。綠色為高效率區。此圖為遊戲估算。</p>'
+      return `<b class="${b===target?'target':''}" style="background:hsl(${(n-40)*4} 45% 26%)">${n}</b>`
+    }).join('')).join('')+'</div><p>橫軸為轉速占紅線比例，綠色為高效率區。框線標示基礎目標增壓，未套用 ECU 與分檔限制。此圖為遊戲估算。</p>'
 }
-export function wireKnobs(container:HTMLElement,holder:{engineering?:Engineering},update:(drag?:boolean)=>void,gears=0){
+export function wireKnobs(container:HTMLElement,holder:{engineering?:Engineering;boost?:number},update:(drag?:boolean)=>void,gears=0){
   const chart=container.querySelector<HTMLElement>('.compressor')
-  const refresh=()=>{if(chart)chart.innerHTML=efficiencyChart(holder.engineering)}
+  const boost=container.querySelector<HTMLInputElement>('#in-boost,[data-key="boost"]')
+  const refresh=()=>{if(chart)chart.innerHTML=efficiencyChart(holder.engineering,boost?.valueAsNumber??holder.boost??.7)}
   refresh()
+  if(chart)boost?.addEventListener('input',refresh)
   for(const node of container.querySelectorAll<HTMLInputElement|HTMLButtonElement>('[data-knob]')){
     const key=node.dataset.knob!
     function set(n:number){
       const e=holder.engineering??={}
-      if(key.startsWith('gear')){
+      if(key==='unequalHeader')e.unequalHeader=!!n
+      else if(key.startsWith('gear')){
         const list=e.gears??=Array(gears).fill(100)
         list[Number(key.slice(4))]=n
       }else{
         e[key as Dimension]=n
-        if(['impeller','turbine','ar'].includes(key))refresh()
+        if(['impeller','turbine','ar','spring'].includes(key))refresh()
       }
     }
     if(node instanceof HTMLButtonElement){

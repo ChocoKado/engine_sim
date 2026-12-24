@@ -1,0 +1,50 @@
+.pad-insets{box-sizing:content-box;position:fixed;inset:0 auto auto 0;width:var(--x);height:var(--b);padding-top:var(--t);pointer-events:none;visibility:hidden}
+.pad-settings{margin:12px 0;background:#121928;border:1px solid #3b475c;border-radius:7px}
+.pad-settings summary{padding:11px 12px;cursor:pointer;font-weight:700;color:#e5edff}
+.pad-settings[open] summary{color:var(--cold)}
+.pad-design{display:grid;gap:6px 10px;align-items:center;padding:2px 12px 12px;grid-template-columns:minmax(0,1fr) auto}
+.pad-preview,.pad-sides,.pad-design label{grid-column:1/-1}
+.pad-design label{display:grid;grid-template-columns:5em minmax(0,1fr) 4ch;gap:8px;align-items:center;font-size:14px}
+.pad-design input[type=range]{touch-action:pan-y;height:36px}
+.pad-design output{text-align:right}
+.pad-sides,.pad-sides div{display:flex;gap:4px;align-items:center;font-size:14px;white-space:nowrap}
+.pad-sides{gap:14px}
+.pad-sides div{flex:2}
+.pad-sides div+div{flex:3}
+.pad-sides button{flex:1;border:1px solid var(--line);background:#252e42;min-width:0;min-height:38px;padding:1px 2px;font-size:13px}
+.pad-sides button[aria-pressed=true]{color:#0f202c;background:var(--cold);border-color:var(--cold)}
+#pad-reset{font-size:14px;padding-inline:10px}
+.pad-preview{
+  height:clamp(100px,33dvh,145px);position:relative;border-radius:6px;overflow:hidden;margin-bottom:4px;
+  border:1px solid #38425a;background:linear-gradient(#18233d,#39435f 36%,#101525 36%,#16202e)
+}
+.pad-preview div{position:absolute;bottom:var(--rise);width:var(--bank);height:100%;left:var(--edge)}
+.pad-preview div:last-child{left:auto;right:var(--edge)}
+.pad-preview span,.pad-preview b,.pad-preview i{
+  font:700 11px/1 var(--num);position:absolute;display:grid;place-content:center;white-space:nowrap;
+  height:var(--pad);bottom:0;width:100%;background:#572a36;color:#ffbfc0;border:1px solid #e76372;border-radius:3px
+}
+.pad-preview span{background:#252f47;color:white;border-color:#7086a2;height:max(15px,var(--key));bottom:calc(var(--pad) + 3px)}
+.pad-preview .is-gas b{color:#ffc58c;border-color:#fc9457;background:#6d3727}
+.pad-preview i{left:33%;width:34%;bottom:3%;height:29%;background:#192335;border-color:#486883;color:#88cec5}
+@media(max-width:450px){
+  .pad-sides{flex-direction:column;align-items:stretch;gap:4px}
+  .pad-sides div{flex:auto}
+}
+/* Mirror each thumb bank independently without transforming the pads.
+   Pedal pointer math and keyboard focus keep using the real bounds. */
+#track .drive[data-user-layout][data-gas=left] #pedal{left:var(--x);right:auto}
+#track .drive[data-user-layout][data-gas=left] :is(#clutch,#brake){left:auto;right:var(--x)}
+.mt #track .drive[data-user-layout][data-gas=left] #brake{right:calc(var(--x) + (var(--bank) + var(--gap))/2)}
+#track .drive[data-user-layout][data-shifts=right] #shifter{left:auto;right:var(--x)}
+#track .drive[data-user-layout][data-shifts=right] .drive-tools{left:var(--x);right:auto}
+#track .drive[data-user-layout][data-shifts=split] :is(#shifter,.drive-tools){display:contents}
+#track .drive[data-user-layout][data-shifts=split] :is(#down,#up,#hold,#power){
+  position:absolute;width:calc((var(--bank) - var(--gap))/2);height:var(--button);bottom:calc(var(--b) + var(--gap) + var(--travel))
+}
+#track .drive[data-user-layout][data-shifts=split] #down{left:var(--x)}
+#track .drive[data-user-layout][data-shifts=split] #up{right:var(--x)}
+#track .drive[data-user-layout][data-shifts=split] #power{left:calc(var(--x) + (var(--bank) + var(--gap))/2)}
+#track .drive[data-user-layout][data-shifts=split] #hold{right:calc(var(--x) + (var(--bank) + var(--gap))/2)}
+#track .drive[data-user-layout][data-narrow] :is(#shifter span,#hold svg){display:none}
+#track .drive[data-user-layout][data-narrow] #power{flex:1}

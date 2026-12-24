@@ -1,9 +1,12 @@
+import {layoutPanel,bindLayout} from './controlLayout'
+import {Street,isStreet} from './street'
+import {routes,type Road} from './roadArt'
 import {showEvents,resultPanel,type Ticket} from './events'
 import {Race,captureGhost,events,type RaceResult} from './race'
 import {analyse,showLogs,plotLive} from './analysis'
-import {sample,goalDone,gateChanged,goals,testControls,type Sample,type Goal} from './telemetry'
+import {sample,TopSpeedRun,goalDone,gateChanged,goals,testControls,type Sample,type Goal} from './telemetry'
 import {showDynamics,readSystems} from './dynamicsPanel'
-import {supportsDrs} from './dynamics'
+import {defaultDynamics,supportsDrs} from './dynamics'
 import {paintFormula} from './formulaHud'
 import {RenderClock,renderSize} from './renderClock'
 import {showRoute,routeSettings,routeState,paintGauge} from './route'
@@ -50,6 +53,7 @@ for(const event of ['dblclick','selectstart','contextmenu']){
 }
 const lights=Array.from({length:9},()=>$('#lights').appendChild(document.createElement('i')))
 const cells=Array.from({length:36},()=>$('#bar').appendChild(document.createElement('i')))
+let vmaxRun=new TopSpeedRun()
 let s=newMotor(),mode:Mode='road',active=false,auto=false,autoTime=0
 let gearbox:Gearbox=defaultGearbox, ersMode:ErsMode='auto', telemetry=0, detailedSound=true, stalled=false
 let volume=.42,muted=false,cut=false,exploded=false,split=0
@@ -58,7 +62,7 @@ let resultReady=false,paused=false,countdown=0,worldClock=0
 let goal:Goal='sprint',roadTrace:Sample[]=[],dynoClock=0
 let race:Race|undefined, ticket:Ticket|undefined,oldRoute:typeof routeSettings.road|undefined
 let oldTour=false,oldDynamic=false
-let route=routeState(0,0)
+let route=routeState(0,0),street=new Street(),cockpit=false
 let roadLabel='',roadGraph=0
 const overlay=$('#overlay')
 let message='',error='',lastDraw=0,offAt=0
@@ -171,6 +175,7 @@ function continueDrive(){
   refresh()
 }
 function halt(engineStalled=false){
+  street.setCruise(0)
   paused=false;countdown=0;overlay.hidden=true
   active=auto=resultReady=false;pull=null;offAt=0;autoTime=0;noticeUntil=0
   release()
@@ -183,9 +188,10 @@ function halt(engineStalled=false){
 function reset(keepRoad=!home&&mode==='road'){
   halt()
   roadTrace=[];roadLabel=''
-  if(!keepRoad)worldClock=0
+  if(!keepRoad){worldClock=0;street=new Street()}
+  else street.setCruise(0)
   s=newMotor(keepRoad?s:undefined);s.ersMode=ersMode;message='';roadDone=false;roadSaved=undefined;stalled=false
-  route=routeState(s.distance,worldClock)
+  route=street.state(s.distance,worldClock)
   refresh()
 }
 function ignite(){
@@ -204,6 +210,7 @@ function ignite(){
   return true
 }
 function startAuto(){
+  street.setCruise(0)
   if(race){
     if(mode==='road'){auto=!auto;release();autoTime=1;refresh()}
     return
@@ -211,6 +218,7 @@ function startAuto(){
   if(auto){auto=false;release();refresh();return}
   reset()
   if(!ignite())return
+  vmaxRun=new TopSpeedRun()
   auto=true
   refresh()
 }
@@ -218,6 +226,7 @@ function takeControl(){
   if(paused||sheet.open)return false
   if(stalled){feedback('按電源重新點火');return false}
   if(!ignite())return false
+  if(street.cruise){street.setCruise(0);feedback('已解除巡航')}
   // Taking over an automatic run keeps speed, gear, timer and boost.
   if(auto){
     auto=false;autoTime=0
@@ -297,6 +306,8 @@ document.addEventListener('keydown',e=>{
     e.preventDefault()
     if(!e.repeat)keys[e.code].key(e.code,true)
   } else if(!e.repeat){
+    if(e.code==='KeyL')switchLane()
+    if(e.code==='KeyV')switchCamera()
     if(e.code==='KeyQ')shift(-1)
     if(e.code==='KeyE')shift(1)
     if(e.code==='KeyR')cycleErs()
@@ -367,6 +378,11 @@ function advance(dt:number){
   if(auto)autoTime+=dt
   const input=driverInputs(gearbox,mode,auto,autoTime,gas.value,brake.value,clutch.value)
   if(mode==='road'&&auto&&!race&&autoTime>.38)Object.assign(input,testControls(goal,s))
+  const before=s.distance
+  if(street.cruise&&mode==='road'&&!race&&!auto){
+    if(manual()||input.brake>.01||input.gas>.01)street.setCruise(0)
+    else Object.assign(input,street.assist(s.speed,s.distance,route,dt))
+  }
   const {gas:p,brake:b}=input
   if(mode==='dyno'&&p>.96&&!b&&!pull&&s.rpm<s.car.idle+550)
     {pull={hp:0,nm:0,rpm:0,points:[],trace:[],name:race?'馬力對決 · 試裝':tuneName()};dynoClock=0}
@@ -379,9 +395,11 @@ function advance(dt:number){
   // Reuse this snapshot for the HUD, scene, audio and the next physics step.
   if(mode==='road'){
     worldClock+=dt
-    route=routeState(s.distance,worldClock)
+    route=race?routeState(s.distance,worldClock):street.tick(dt,before,s.distance,s.speed,worldClock,auto)
+    if(!race&&street.notice)feedback(street.notice)
   }
   if(!locked&&s.lockup)feedback(s.brakeLock?'煞車鎖死，請減少煞車開度或開啟 ABS':s.wear>current().wear?'強制退檔超轉，驅動輪鎖死，引擎受損':'轉速差過大，驅動輪短暫鎖死')
+  if(s.startBurst>.53)feedback('V8 點火 · 油電合流')
   saveCondition(s)
   if(!s.running){
     stalled=s.stalled
@@ -438,7 +456,7 @@ function advance(dt:number){
     if(race){
       const outcome=race.step(s,dt)
       if(outcome)endEvent(outcome)
-    }else if(auto&&goalDone(goal,s,autoTime)){
+    }else if(auto&&goalDone(goal,s,autoTime,vmaxRun)){
       auto=false;release();refresh()
       const value=goal==='braking'?s.stop100?s.stop100.toFixed(1)+' m':'—':goal==='vmax'?s.topSpeed.toFixed(1)+' km/h':
         secs(goal==='sprint'?s.t400:goal==='kilometre'?s.t1000:s.t200)
@@ -468,7 +486,7 @@ function paint(){
   if(service)txt('#service','進廠修復'+(serviceCost()?' '+money(serviceCost()):''))
   $('#refuel').hidden=!!race||!empty&&!(mode==='road'&&route.station&&s.speed<1&&s.systems.fuelLitres<s.systems.fuelCapacity-.01)
   txt('#refuel',empty?'燃油耗盡 · 補給':'加滿油')
-  txt('#status',empty?'缺油':s.wear>=1?'損壞':stalled?'熄火':!active?'待機':s.lockup?'鎖死':s.abs?'ABS':s.tcs?'TCS':s.drs?'DRS':s.pit?'PIT 80':s.temp>112?'過熱':
+  txt('#status',empty?'缺油':s.wear>=1?'損壞':stalled?'熄火':!active?'待機':s.electricOnly?'EV 純電':s.startBurst>0?'V8 點火':s.lockup?'鎖死':s.abs?'ABS':s.tcs?'TCS':s.drs?'DRS':s.pit?'PIT 80':s.temp>112?'過熱':
     s.valveFloat?'汽門浮動':s.fuelDelivery<.99?'供油不足':s.knock>.12?'爆震':s.twoStep?'2-STEP':s.launch?'彈射待命':s.antiLag?'ALS':manual()&&clutch.value>=.8?'已分離':
     s.shifting?'換檔':s.brake>0?'煞車':s.limiting?'斷油':s.slip>.12?'打滑':s.clutchSlip>.12?'離合打滑':
     s.throttle>0?'加速':s.temp<65?'暖機':rpm>s.car.idle+100?'收油':'怠速')
@@ -488,8 +506,8 @@ function paint(){
     txt('#ersSoc',soc+'%')
     $('#ersFill').style.width=soc+'%'
   }
-  gas.display(auto?s.throttle:gas.value)
-  brake.display(auto?s.brake:brake.value)
+  gas.display(auto||street.cruise?s.throttle:gas.value)
+  brake.display(auto||street.cruise?s.brake:brake.value)
   if(manual()){
     clutch.display(auto?s.clutch:clutch.value)
     $('#clutch').classList.toggle('biting',s.clutch>.34&&s.clutch<.65)
@@ -505,9 +523,19 @@ function paint(){
     $('#runData').classList.toggle('warn',(telemetry===1||telemetry===2) && (life<30||temp>(telemetry===1?105:200)))
   }
   $('#routeHud').hidden=mode!=='road'||!!race||cut
+  const roadVisible=mode==='road'&&!race&&!cut
+  $('#streetControls').hidden=!roadVisible
+  if(roadVisible){
+    $('#lane').hidden=auto||!isStreet(route.road)||!!street.challenge
+    txt('#lane',street.lane?'↘ 外道':'↗ 內道')
+    $('#rivalCall').hidden=auto||street.offer===undefined
+    txt('#camera',cockpit?'車外':'車內')
+  }
   if(mode==='road'&&!race&&!cut){
-    txt('#routeHud b',route.name+(Math.abs(route.grade)>.25?' '+(route.grade>0?'+':'')+route.grade.toFixed(1)+'%':''))
-    txt('#routeHud small',route.signalIn<175?({green:'綠燈',amber:'黃燈',red:'紅燈'}[route.signal])+' '+Math.round(route.signalIn)+' m':
+    txt('#routeHud b',street.challenge?'街頭對決 · 400 m':route.name+(Math.abs(route.grade)>.25?' '+(route.grade>0?'+':'')+route.grade.toFixed(1)+'%':''))
+    txt('#routeHud small',street.challenge?'差距 '+(s.distance-street.challenge.start-street.challenge.meters).toFixed(1)+' m':
+      street.nextExit?'↗ '+routes[street.nextExit].name+' '+street.exitIn(s.distance)+'m':
+      street.cruise?'巡航 '+street.cruise+' km/h':route.signalIn<175?({green:'綠燈',amber:'黃燈',red:'紅燈'}[route.signal])+' '+Math.round(route.signalIn)+' m':
       route.station?'服務區 · 停車加油':route.serviceIn<180?'加油站 '+Math.round(route.serviceIn)+' m':
       '油量 '+s.systems.fuelLitres.toFixed(1)+' L')
   }
@@ -522,7 +550,7 @@ function paint(){
   }
   const tip=manual()&&active&&!auto?manualAdvice(s.speed,s.targetRpm,rpm,s.redline,clutch.value):''
   const launch=s.launch?(manual()?'放開離合器起步':brake.fixed?'煞車向下滑至 0% 起步':'放開煞車起步'):''
-  const health='耐久 '+Math.round(Math.min(1-s.wear,condition(s.health))*100)+'% · 胎溫 '+Math.round(s.tireTemp)+' °C'
+  const health=s.electricOnly?'EV 純電起步 · '+s.car.electricStartKmh+' km/h 啟動 V8':'耐久 '+Math.round(Math.min(1-s.wear,condition(s.health))*100)+'% · 胎溫 '+Math.round(s.tireTemp)+' °C'
   txt('#help',error||(performance.now()<noticeUntil?notice:'')||launch||diagnosis(s.health,s.car.rotor)||tip||message||
     (cut?'藍色進氣　粉色壓縮　橘色做功　紫色排氣':active&&mode==='road'?health:desc()))
 }
@@ -540,13 +568,14 @@ function runPhysics(){
     updated=true
   }
   if(updated&&active&&!paused)audio.update({
-    speed:s.speed,distance:s.distance,tunnel:mode==='road'&&route.tunnel,road:mode==='road',
+    cabin:cockpit&&mode==='road'&&!race&&!cut,speed:s.speed,distance:s.distance,tunnel:mode==='road'&&route.tunnel,road:mode==='road',
     garage:mode!=='road',faultLevel:1-condition(s.health),cam:s.setup.cam,engineering:s.setup.engineering,
     openWheel:s.car.openWheel,wet:mode==='road'&&route.sky!=='clear',turboRpm:s.systems.turboRpm,
+    electricOnly:s.car.electricStartKmh&&mode==='road'?s.electricOnly:undefined,startBurst:s.startBurst,
     running:true,rpm:s.rpm,throttle:s.throttle,load:s.load,spool:s.spool,boost:s.boost,
     cylinders:s.car.cylinders,induction:s.setup.induction,exhaust:s.setup.exhaust,
     slip:s.slip,lockup:s.lockup,pipe:s.setup.pipe,pops:s.pops,launch:s.launch,
-    model:s.car.voice??s.car.id,layout:s.car.family,order:s.car.project?s.car.order:undefined,temp:s.temp,knock:s.knock,wear:s.wear,twoStep:s.twoStep,antiLag:s.antiLag,
+    model:s.car.voice??s.car.id,layout:s.car.family,order:s.car.project||s.car.id>=16?s.car.order:undefined,temp:s.temp,knock:s.knock,wear:s.wear,twoStep:s.twoStep,antiLag:s.antiLag,
     bov:s.setup.bov,boostTarget:s.setup.boost,limiting:s.limiting,gear:s.gear,size:s.setup.size,ers:s.ersPower,detail:detailedSound
   })
 }
@@ -585,7 +614,10 @@ function frame(now:number){
   if(dt===null)return
   const target=exploded?1:0
   split+=Math.sign(target-split)*Math.min(Math.abs(target-split),dt*3.4)
-  draw(s,s.car.sprite,mode,active,now,active&&!paused?dt:0,cut,split,current().look,{...race?.marker,clock:worldClock,state:route})
+  const duel=street.challenge
+  const marker=duel?{racing:true,rival:{id:duel.id,speed:duel.speed,delta:duel.start+duel.meters-s.distance},finish:duel.start+400-s.distance}:race?.marker
+  draw(s,s.car.sprite,mode,active,now,active&&!paused?dt:0,cut,split,current().look,{
+    ...marker,clock:worldClock,state:route,cockpit:cockpit&&!race,street:race?undefined:street})
   if(!lastDraw||now-lastDraw>=39||!active){paint();lastDraw=now}
 }
 function setAudio(){
@@ -648,7 +680,7 @@ const gearboxChoices=()=>`<div class="shift-choices">${(Object.keys(gearboxes) a
 }).join('')}</div>`
 function bindGearboxes(){
   all('[data-box]').forEach(b=>b.onclick=()=>{
-    gearbox=b.dataset.box as Gearbox
+    gearbox=b.dataset.box as Gearbox;street.setCruise(0)
     close()
     if(active)clutch.clear(manual()&&s.speed<1?100:0)
     else reset()
@@ -670,6 +702,7 @@ btn('#options',()=>{
   modal('設定與操作',`
   <label class="between check">省電顯示 · 30 FPS<input id="economy" type="checkbox" ${economy?'checked':''}></label>
   <p>減少繪圖次數並將畫布調為 960 × 432。物理、計時與引擎聲維持原有更新頻率。</p>
+  ${layoutPanel()}
   <label class="range"><span class="between">音量 <output id="vol"></output></span><input type="range" min="0" max="100" id="volume" value="${muted?0:Math.round(volume*100)}"></label>
   <label class="between check">細節音效<input id="detail" type="checkbox" ${detailedSound?'checked':''}></label>
   <p>加入各車的進排氣層次、冷啟動、洩壓、機械與故障聲。關閉即可比較 v0.3 原始聲浪。</p>
@@ -689,11 +722,11 @@ btn('#options',()=>{
   <p>雙段限轉（Two-Step）在彈射時連續斷火。防遲滯（Anti-Lag）可在收油時維持渦輪轉速，也會增加熱負荷。</p>
   <p>道路上方顯示這趟的里程和行駛時間。停車時暫停累計，再起步會從原地繼續。點數字可輪流查看輪胎、離合器、本段加速與機油進排氣數據。本段從每次靜止起步開始，回車庫才結束整趟試駕。</p>
   <p>方程式賽車和自製油電車可點電量條切換電能模式。儀表顯示電池的淨輸出或回充功率。重新點火會保留電量，進廠保養可以充滿。</p>
-  <p>鍵盤　W / 空白鍵 油門　S 煞車　C 離合器　Q 降檔　E 升檔　R 切換 ERS　F 切換 DRS　P 暫停　I 點火　D 自動測試　Esc 回車庫。選取踏板後可用方向鍵微調 1%，Home 歸零。</p>
-  <h3>關於 REV ROOM · v0.9.1 測試版</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現十六款車（含四個時期方程式賽車與 KERS / ERS 電能回充）及自製車。轉子使用等效排氣量與點火頻率計算。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
+  <p>鍵盤　W / 空白鍵 油門　S 煞車　C 離合器　Q 降檔　E 升檔　L 換道　V 車內視角　R 切換 ERS　F 切換 DRS　P 暫停　I 點火　D 自動測試　Esc 回車庫。選取踏板後可用方向鍵微調 1%，Home 歸零。</p>
+  <h3>關於 REV ROOM · v0.9.5 測試版</h3><p>本版以簡化逐缸熱力學模擬及混合聲音呈現四十七款車（含四個時期方程式賽車與 KERS / ERS 電能回充）及自製車。轉子使用等效排氣量與點火頻率計算。車身為原創像素圖，聲音含共用的實車錄音與合成音。車型名稱僅用於辨識。</p>
   <p><a href="/audio/CREDITS.md" target="_blank" rel="noopener">錄音來源與授權 ↗</a>　<a href="https://github.com/ChocoKado/engine_sim" target="_blank" rel="noopener">GitHub ↗</a></p>`)
   bindGearboxes()
-  audio.bindPerspective();bindPedals()
+  audio.bindPerspective();bindPedals();bindLayout()
   const energy=$<HTMLInputElement>('#economy')
   energy.onchange=()=>{
     economy=energy.checked
@@ -755,6 +788,53 @@ function chassis(){
     feedback('已套用底盤與油料設定')
   },current())
 }
+function switchCamera(){
+  if(home||mode!=='road'||race||cut||paused)return
+  cockpit=!cockpit
+  feedback(cockpit?'駕駛座 · 車內收音':'車外側視')
+  refresh()
+}
+function switchLane(){
+  if(home||mode!=='road'||race||auto||cut||paused||street.challenge||!isStreet(route.road))return
+  feedback(street.changeLane(s.distance)?(street.lane?'切換至內側車道':'切換至外側車道'):'側方有車或正在換道')
+}
+multiButton('#camera',switchCamera)
+multiButton('#lane',switchLane)
+multiButton('#rivalCall',()=>{
+  if(!auto&&!race&&active&&!paused&&street.accept(s.distance,s.speed))feedback('街頭挑戰 · 先跑完 400 m')
+})
+btn('#routeHud',navigatorPanel)
+function navigatorPanel(){
+  if(home||race||mode!=='road')return
+  const target=street.nextExit
+  const canPark=route.station&&s.speed<1
+  modal('道路導航 · 超車 '+street.passes+' 次 · 街頭 '+street.wins+' 勝',`
+    <h3>${target?'已選 '+routes[target].name+' · '+street.exitIn(s.distance)+' m 後轉入':'選擇下個交流道 · '+Math.ceil(600-route.local)+' m'}</h3>
+    <div class="street-grid">${(Object.keys(routes) as Road['road'][]).map(k=>
+      '<button data-exit="'+k+'" class="'+(k===route.road?'here':'')+'" aria-pressed="'+(target===k)+'">'+routes[k].name+'</button>').join('')}</div>
+    <h3>定速巡航 · ${manual()?'請先切到 M 或 D 檔':'自動跟車，踩踏板解除，M 檔請自行換檔'}</h3>
+    <div class="street-grid">${[0,60,90,120].map(v=>'<button data-cruise="'+v+'" aria-pressed="'+(v===street.cruise)+'" '+(v&&(manual()||!!street.challenge||!active)?'disabled':'')+'>'+(v?v+' km/h':'關閉')+'</button>').join('')}
+      ${canPark?'<button class="wide" id="park">停車休息 · 降溫</button><button class="wide" id="pitRepair">維修與加油 '+(serviceCost()?money(serviceCost()):'免費')+'</button>':''}
+    </div>
+    <p>${canPark?'服務區 · 維修可補滿油電並保留里程。':'沿途服務區可停車、加油、降溫及整備。'} 點「應戰」與路過的車比 400 m。</p>`,
+    '<button id="navBack">試駕控制</button><button id="navGo" class="primary">'+(active?'繼續行駛':'關閉')+'</button>')
+  for(const b of all('[data-exit]'))b.onclick=()=>{
+    street.routeTo(b.dataset.exit as Road['road'],s.distance);navigatorPanel()
+  }
+  for(const b of all('[data-cruise]'))b.onclick=()=>{
+    street.setCruise(Number(b.dataset.cruise));auto=false;navigatorPanel()
+  }
+  if(canPark){
+    btn('#park',()=>{
+      s.temp=Math.min(80,s.temp);s.clutchTemp=Math.min(45,s.clutchTemp)
+      s.systems.brakeTemp=Math.min(45,s.systems.brakeTemp);s.systems.heatSoak=0
+      saveCondition(s);close();feedback('休息完成 · 已降溫')
+      if(active)countIn()
+    })
+    btn('#pitRepair',()=>{repair();ignite();feedback('整備完成 · 油電全滿')})
+  }
+  btn('#navBack',pitMenu);btn('#navGo',()=>{close();if(active)countIn()})
+}
 function toggleDrs(){
   if(!supportsDrs(s.car))return
   s.drsRequested=!s.drsRequested
@@ -784,6 +864,7 @@ function beginEvent(next:Ticket){
   ticket=next
   if(next.setup){s=newMotor(undefined,next.setup);auto=true}
   race=new Race(next.event,s,next.ai,current().ghost,next.target)
+  if(next.event!=='dyno'&&next.event!=='roll')s.step(1/60,0,'road')
   holdTime()
   if(next.event==='roll'&&manual())clutch.clear(0)
   refresh();countIn()
@@ -815,9 +896,10 @@ function pitMenu(){
     ${road&&!race?`<button class="primary" id="launchTest">自動測試 · ${goals[goal]}</button>
     <button id="pickGoal">更換測試項目</button>
     <button id="instant">查看本段數據</button>
-    <button id="join">賽事中心</button>`:''}
+    <button id="join">賽事中心</button><button id="navigate">導航與巡航</button>`:''}
     ${road&&s.car.openWheel?`<button id="pitLimit">PIT 80 · ${s.pit?'開':'關'}</button>
     <button id="openDrs" ${supportsDrs(s.car)?'':'disabled'}>DRS · ${!supportsDrs(s.car)?'未搭載':s.drsRequested?'待命':'關'}</button>`:''}
+    ${road&&!race&&s.car.electricStartKmh?`<button id="startMode">起步 · ${s.dynamics.engineStart?'V8 直接':'電推 '+s.car.electricStartKmh}</button>`:''}
     ${!race?'<button id="pitSetup">整備與調校</button>':''}
     ${race?'<button id="restartRace">重新起跑</button>':''}
     <button id="exitRoad">回車庫</button>
@@ -829,7 +911,7 @@ function pitMenu(){
   if(road&&!race){
     btn('#launchTest',()=>{close();auto=false;startAuto()})
     btn('#pickGoal',goalMenu)
-    btn('#join',openEvents)
+    btn('#join',openEvents);btn('#navigate',navigatorPanel)
     $<HTMLButtonElement>('#instant').disabled=!roadSaved
     btn('#instant',()=>{if(roadSaved)analyse(modal,roadSaved,pitMenu)})
   }
@@ -837,9 +919,18 @@ function pitMenu(){
     btn('#pitLimit',()=>{s.pit=!s.pit;pitMenu()})
     btn('#openDrs',()=>{toggleDrs();pitMenu()})
   }
+  if(road&&!race&&s.car.electricStartKmh){
+    btn('#startMode',()=>{
+      const engineStart=!s.dynamics.engineStart
+      s.dynamics.engineStart=engineStart
+      current().setup.dynamics={...defaultDynamics(s.car),...current().setup.dynamics,engineStart}
+      if(!s.speed&&active)s.step(1/60,0,'road')
+      pitMenu()
+    })
+  }
 }
 function goalMenu(){
-  modal('自動測試項目',`<p>從目前位置靜止起跑，完成後交還控制。各項成績都會獨立記錄。</p><div class="pit-menu">
+  modal('自動測試項目',`<p>從目前位置靜止起跑，完成後交還控制。極速至少測 60 秒，連續 5 秒最高車速增加不到 0.25 km/h 即結束。</p><div class="pit-menu">
     ${(Object.keys(goals) as Goal[]).map(k=>`<button data-goal="${k}" aria-pressed="${goal===k}">${goals[k]}</button>`).join('')}
   </div>`,'<button id="backPit">返回</button>')
   for(const b of all('[data-goal]'))b.onclick=()=>{goal=b.dataset.goal as Goal;pitMenu()}

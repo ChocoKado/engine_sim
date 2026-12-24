@@ -1,10 +1,11 @@
+import type {Street} from './street.ts'
 import {drawCar,type Look} from './cars.ts'
 import {cars,type Car} from './data.ts'
 import {routeSettings,crossingOffset,type routeState} from './roadArt.ts'
 
 type Pen=CanvasRenderingContext2D
 type Rival={delta:number,speed:number,id:number,ghost?:boolean}
-export type TrackView={clock?:number,racing?:boolean,start?:number,finish?:number,rival?:Rival,state?:ReturnType<typeof routeState>}
+export type TrackView={street?:Street,cockpit?:boolean,clock?:number,racing?:boolean,start?:number,finish?:number,rival?:Rival,state?:ReturnType<typeof routeState>}
 
 // Perspective puts the outside lane further left. Project both the rival's
 // front bumper and the far end of each timing stripe with the same offset.
@@ -60,6 +61,35 @@ export function roadObjects(ctx:Pen,state:ReturnType<typeof routeState>,d:number
       ctx.globalAlpha=1
       ctx.fillStyle=ghost?'#55fff3':'#ffb553'
       for(let i=0;i<5;i++)ctx.fillRect(92+i,-5+i,11-i*2,1)
+    }
+  }else if(view.street){
+    const street=view.street
+    if(street.traffic.length){
+      ctx.fillStyle='#292b3c';ctx.fillRect(0,96,480,13)
+      ctx.fillStyle='#9997aa';ctx.fillRect(0,95,480,1)
+      ctx.fillStyle='#cdc2ae'
+      for(let i=-Math.floor(d*14)%76;i<480;i+=76)ctx.fillRect(i,110,34,1)
+      for(const other of street.traffic){
+        const dist=other.position-d
+        if(Math.abs(dist)>33)continue
+        const vehicle=cars[other.id]
+        ctx.save()
+        ctx.translate(Math.round(159+dist*12-other.lane*42),other.lane?54:70)
+        ctx.scale(.77,.77)
+        ctx.globalAlpha=other.lane===street.lane&&Math.abs(dist)<12?.36:.95
+        ctx.fillStyle='#100e1c';ctx.fillRect(6,62,183,4)
+        const angle=other.position/vehicle.radius
+        drawCar(ctx,vehicle.sprite,angle,0,vehicle.paint,angle,trafficLook[other.id%4],0,
+          {brake:other.braking,headlights:state.tunnel||state.light==='night',now:clock*1000})
+        ctx.restore()
+      }
+    }
+    if(street.nextExit&&street.exitIn(d)<75){
+      const x=Math.round(315+(street.exitIn(d)-18)*5)
+      ctx.fillStyle='#171c28';ctx.fillRect(x+17,52,4,46)
+      ctx.fillStyle='#f1f8f5';ctx.fillRect(x,39,40,20)
+      ctx.fillStyle='#14615d';ctx.fillRect(x+1,40,38,18)
+      ctx.fillStyle='#ecfff6';ctx.font='bold 8px monospace';ctx.fillText('EXIT ↗',x+4,51)
     }
   }else if(routeSettings.traffic&&state.road!=='runway'&&state.road!=='drag'&&state.road!=='circuit'){
     // Adjacent lane traffic owns its own world coordinate; stopping the

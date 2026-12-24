@@ -102,9 +102,23 @@ export function testControls(key:string,s:Simulation){
   return {gas:1,brake:0}
 }
 export const goals={
-  sprint:'400 m',kilometre:'1,000 m',accel:'0–200 km/h',braking:'100–0 煞停',vmax:'極速 · 60 秒'
+  sprint:'400 m',kilometre:'1,000 m',accel:'0–200 km/h',braking:'100–0 煞停',vmax:'極速 · 最長 180 秒'
 }
 export type Goal=keyof typeof goals
-export function goalDone(goal:Goal,s:Simulation,elapsed:number){
-  return !!({sprint:s.t400,kilometre:s.t1000,accel:s.t200,braking:s.stop100,vmax:elapsed>=60}[goal])||elapsed>=65
+// Compare rolling peaks to tolerate limiter oscillation. A single slow
+// gear change cannot end the run, even near the end of the straight.
+export class TopSpeedRun {
+  private since=0
+  private peak=0
+  done(elapsed:number,top:number){
+    if(top-this.peak>=.25){
+      this.peak=top
+      this.since=elapsed
+    }
+    return elapsed>=180||elapsed>=60&&top>0&&elapsed-this.since>=5
+  }
+}
+export function goalDone(goal:Goal,s:Simulation,elapsed:number,run:TopSpeedRun){
+  if(goal==='vmax')return run.done(elapsed,s.topSpeed)
+  return !!({sprint:s.t400,kilometre:s.t1000,accel:s.t200,braking:s.stop100}[goal])||elapsed>=65
 }

@@ -1,6 +1,7 @@
 import './dynamics.css'
 import type {Car, Setup} from './data'
 import type {Simulation} from './sim'
+import {ratingPanel} from './ratingPanel'
 import {compounds, defaultDynamics, shiftSeconds, supportsDrs, type Compound, type Dynamics, type Systems} from './dynamics'
 
 type Modal=(title:string, html:string, actions:string)=>void
@@ -22,7 +23,8 @@ export function readSystems(s:Simulation,page:number){
 }
 
 const tireInfo:Record<Compound,string>={
-  street:'日常駕駛，冷胎抓地穩定',sport:'暖胎後抓地提高，濕地較滑',slick:'高溫乾地抓地強，雨天易打滑',
+  street:'日常駕駛，耐磨且滾阻低',performance:'冷胎起步抓地強，連續激駕容易過熱',
+  sport:'暖胎後抓地提高，濕地較滑',slick:'高溫乾地抓地強，雨天易打滑',
   drag:'乾地起步強，滾阻與磨耗高',wet:'雨天抓地較佳，乾地容易過熱',
   soft:'抓地較高，消耗最快',medium:'抓地與壽命均衡',hard:'耐高溫，暖胎較慢'
 }
@@ -34,10 +36,11 @@ export function showDynamics(modal:Modal,car:Car,setup:Setup,systems:Systems,don
   let tab=0,fill=false,warm=false,fresh=false
   const sections=['油料','輪胎','底盤']
   if(car.openWheel||car.ersKw)sections.push(car.openWheel?'賽車':'電能')
-  const tires:Compound[]=car.openWheel?['soft','medium','hard','wet']:['street','sport','slick','drag','wet']
+  const tires:Compound[]=car.openWheel?['soft','medium','hard','wet']:['street','performance','sport','slick','drag','wet']
   modal('整備與調校','<section class="dynamics"><div class="dy-menu">'+sections.map((name,i)=>
     '<button data-section="'+i+'">'+name+'</button>').join('')+'</div><div class="dy-page"></div></section>',
     '<button id="dy-reset">回復原廠</button><button id="dy-apply" class="primary">套用整備</button>')
+  const points=ratingPanel(car,setup)
   const root=document.querySelector<HTMLElement>('.dynamics')!
   const page=root.querySelector<HTMLElement>('.dy-page')!
   const keyButton=(key:string,label:string,on:boolean,value='')=>
@@ -72,24 +75,31 @@ export function showDynamics(modal:Modal,car:Car,setup:Setup,systems:Systems,don
       note('選擇不同胎種會換上新胎。建議冷胎胎壓 '+base.pressure+' psi，偏低會增加滾阻。暖胎毯將胎溫調至 75 °C。')
   }
   function chassis(){
-    return group('煞車與防鎖死',toggle('abs','ABS '+(draft.abs?'開':'關'))+toggle('racePads',draft.racePads?'競技來令片':'街道來令片'))+
+    return (car.chassis?.governor?group('電子限速 · '+car.chassis.governor+' km/h',
+      keyButton('governor','原廠限速',draft.governor!==false,'1')+keyButton('governor','解除限速',draft.governor===false,'0')):'')+
+      group('煞車與防鎖死',toggle('abs','ABS '+(draft.abs?'開':'關'))+toggle('racePads',draft.racePads?'競技來令片':'街道來令片'))+
       range('tcs','循跡控制',0,100,5,'%')+range('lsd','差速器鎖定',0,100,5,'%')+
       range('spring','懸吊硬度',0,100,5,'%')+range('wing','尾翼角度',0,25,1,'°')+
       (setup.drive==='AWD'?range('frontShare','四驅前軸扭力',15,85,5,'%'):'')+
       note('競技來令片更耐熱，冷車制動較弱。循跡控制可抑制打滑。硬懸吊減少俯仰，尾翼角度越大，高速下壓力與風阻越高。')
   }
   function race(){
-    return (car.ersKw?group('ERS 自動模式 · 動力分配',
+    return (car.electricStartKmh?group('起步方式',
+      keyButton('engineStart','電推至 '+car.electricStartKmh+' km/h',!draft.engineStart,'0')+
+      keyButton('engineStart','V8 直接起步',!!draft.engineStart,'1'),true):'')+
+      (car.ersKw?group('ERS 自動模式 · 動力分配',
       keyButton('strategy','均衡',draft.strategy==='balanced','balanced')+
       keyButton('strategy','排位',draft.strategy==='qualify','qualify')+
       keyButton('strategy','耐久',draft.strategy==='endurance','endurance'))+
       range('recover','電能回收',0,100,5,'%'):'')+
       (car.openWheel?group('撥片升檔 '+Math.round(shiftSeconds(car,true,true)*1000)+' ms',
         toggle('pit','PIT 80 km/h')+(supportsDrs(car)?toggle('drs','自動 DRS'):''),true):'')+
+      (car.electricStartKmh?note('預設由電動馬達靜音起步並消耗電量，達 '+car.electricStartKmh+' km/h 瞬間點燃 V8；切換 V8 直接起步可比較純引擎起跑加速。'):'')+
       (car.ersKw?note('均衡在重油門時放電，排位提前助力，耐久限制電能輸出。行駛時點電量條可切換全輸出或強制充電。'):'')+
       (car.openWheel?note('PIT 將車速限制在 80 km/h。'+(supportsDrs(car)?'自動 DRS 在乾地超過 110 km/h 且油門大於 70% 時降低風阻，煞車即關閉。':'此年代沒有可變尾翼。')):'')
   }
   function render(){
+    points({...setup,dynamics:draft})
     root.querySelectorAll<HTMLButtonElement>('[data-section]').forEach((item,i)=>item.setAttribute('aria-pressed',String(tab===i)))
     page.innerHTML=[fuel,tire,chassis,race][tab]()
     page.scrollTop=0
@@ -102,6 +112,8 @@ export function showDynamics(modal:Modal,car:Car,setup:Setup,systems:Systems,don
         else if(key==='octane')draft.octane=Number(value)
         else if(key==='compound')draft.compound=value as Compound
         else if(key==='strategy')draft.strategy=value as Dynamics['strategy']
+        else if(key==='governor')draft.governor=value==='1'
+        else if(key==='engineStart')draft.engineStart=value==='1'
         else if(key==='abs'||key==='racePads'||key==='drs'||key==='pit')draft[key]=!draft[key]
         const scroll=page.scrollTop
         render()
@@ -112,6 +124,7 @@ export function showDynamics(modal:Modal,car:Car,setup:Setup,systems:Systems,don
     page.querySelectorAll<HTMLInputElement>('[data-range]').forEach(input=>{
       input.oninput=()=>{
         Object.assign(draft,{[input.dataset.range!]:input.valueAsNumber})
+        points({...setup,dynamics:draft})
         input.closest('label')!.querySelector('output')!.value=input.value+input.dataset.unit
       }
     })

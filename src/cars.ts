@@ -1,7 +1,17 @@
+import {classics,classicBody} from './classicArt.ts'
+
 // Native 196 × 64 sprites. Keep the bodies static and the wheels on the rollers.
 type Context = CanvasRenderingContext2D
-export type Look = {color:string;wheel:number;ride:number;aero:number}
-export const defaultLook = ():Look => ({color:'',wheel:0,ride:0,aero:0})
+export type Look = {
+  color:string;wheel:number;ride:number;aero:number
+  rimSize?:number;tireWidth?:number;hood?:number;wing?:number
+  stripe?:number;decalColor?:string;number?:string;lightMode?:number
+}
+export type CarLights={headlights?:boolean;brake?:boolean;signal?:boolean;now?:number}
+export const defaultLook = ():Required<Look> => ({
+  color:'',wheel:0,ride:0,aero:0,rimSize:0,tireWidth:0,hood:0,wing:0,
+  stripe:0,decalColor:'#ffffff',number:'',lightMode:0
+})
 const stock = defaultLook()
 // Ride height is in millimetres. Leave the lowest splitter within the
 // sprite under acceleration. The wheel contact patch always stays on row 63.
@@ -35,7 +45,10 @@ const palettes = [
 ]
 
 export function bodyPalette(paintIndex:number,color:string) {
-  if(!/^#[a-f0-9]{6}$/i.test(color))return palettes[paintIndex]??palettes[0]
+  if(!/^#[a-f0-9]{6}$/i.test(color)){
+    if(!classics[paintIndex])return palettes[paintIndex]??palettes[0]
+    color=classics[paintIndex].paint
+  }
   // Blue ambient light on the shaded flanks, warm overhead reflections.
   const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16))
   function mix(to:number[],amount:number){
@@ -46,7 +59,10 @@ export function bodyPalette(paintIndex:number,color:string) {
 }
 
 function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
-  const [dark, shade, low, base, paint, shine, flash] = bodyPalette(paintIndex,look.color)
+  const tones=bodyPalette(paintIndex,look.color)
+  const [dark, shade, low, base, paint, shine, flash] = tones
+  const originalWing=!look.wing&&look.aero!==2
+  const formula=model>=6&&model<=9
   function rect(c: string, x: number, y: number, w: number, h = 1) {
     ctx.fillStyle = c
     ctx.fillRect(x,y,w,h)
@@ -171,7 +187,7 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
       poly(low,36,19, 43,16, 56,13, 54,21)
       line(flash,37,13, 51,7, 59,5, 77,5)
       line(shine,30,19,45,19,56,21)
-      if(look.aero!==2){
+      if(originalWing){
         poly(ink,4,16, 17,16, 22,20, 8,21)
         line(shine,6,17,16,17,20,19)
         rect(paint,8,18,9,2)
@@ -230,7 +246,7 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
     handle(68,26)
     mirror(111,20)
     // The SZ-R keeps a clean, wingless liftback.
-    if(paintIndex!==4&&look.aero!==2){
+    if(paintIndex!==4&&originalWing){
       poly(ink, 6,25, 10,17, 7,9, 1,7, 1,4, 22,4, 22,7, 14,9, 20,17, 29,20)
       poly(low, 9,23, 11,17, 8,8, 12,8, 18,18, 23,20)
       poly(paint, 9,22, 12,18, 9,8, 11,8, 16,18, 21,20)
@@ -285,6 +301,8 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
     drawRotaryCoupe()
   } else if(model===5){
     drawRallySedan()
+  } else if (classics[model]){
+    classicBody(model,tones,{rect,line,poly,mirror,handle},originalWing)
   } else {
     drawFormula(model-6)
   }
@@ -369,7 +387,7 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
     rect(steel,174,54,20)
     if(paintIndex===5){
       // Mach 1 satin graphics, chin splitter and a short black deck wing.
-      if(look.aero!==2){
+      if(originalWing){
         rect(ink,3,10,21,4);rect(graphite,4,10,17)
         rect(black,10,14,5,4);rect(steel,10,14,2,3)
       }
@@ -426,7 +444,7 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
     handle(69,24);mirror(112,17)
     line(low,27,20,26,25,34,25,34,21)
     rect(ink,132,33,6,4);rect(silver,133,33,4);rect('#ff304c',134,34,3,2)
-    if(look.aero!==2){
+    if(originalWing){
       poly(ink,3,4,22,4,23,8,18,9,17,16,22,17,7,19,10,15,10,9,3,9)
       rect(nur?graphite:base,4,5,17,3)
       rect(nur?silver:flash,5,5,15)
@@ -500,7 +518,7 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
     poly(low,126,35,132,33,128,45,124,46)
     line(flash,122,32,140,30)
     rect(amber,125,29,5,2)
-    if(look.aero!==2){
+    if(originalWing){
       const up=spirit?9:16
       poly(ink,5,24,10,up+4,2,up+3,2,up,22,up,23,up+4,16,up+5,22,22,9,26)
       poly(low,8,24,12,up+3,15,up+3,19,22)
@@ -574,7 +592,7 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
     poly(ink,139,21,147,wrx?18:15,160,wrx?18:15,161,22)
     poly(paint,142,21,149,wrx?19:16,157,wrx?19:16,157,22)
     rect(flash,148,wrx?19:16,10)
-    if(look.aero!==2){
+    if(originalWing){
       const up=wrx?12:3
       poly(ink,4,up,25,up,24,up+4,19,up+5,24,17,5,18,6,up+3,4,up+3)
       rect(base,5,up+1,18,2);rect(flash,6,up+1,15)
@@ -632,7 +650,7 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
       rect(ink,122,34,7,12);rect(dark,123,35,5,10)
       for(let x=64;x<106;x+=6)rect(ink,x,34,3,5)
       // Massive low-slung wide 80s rear wing.
-      if(look.aero!==2){
+      if(originalWing){
         poly(ink,2,13,25,13,25,37,16,38,14,45,6,45,4,37,2,36)
         rect(paint,3,14,21,18)
         rect('#f4f7fc',4,15,19,8)
@@ -661,7 +679,7 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
       poly(ink,119,31,129,32,126,46,118,46);rect(dark,121,33,6,11)
       line(shine,48,31,118,29)
       // Curved dual-plane 2004 rear wing.
-      if(look.aero!==2){
+      if(originalWing){
         poly(ink,3,7,23,7,24,30,16,33,14,44,7,44,5,31,3,29)
         rect('#f5f7fc',4,8,18,6);rect(flash,5,8,15)
         rect(paint,4,15,18,13);rect(low,5,21,16,6)
@@ -692,7 +710,7 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
       line('#ef343b',56,38,89,35,114,36)
       poly(ink,119,29,130,31,124,45,117,44);rect(dark,121,31,6,11)
       // Tall narrow 2012 rear wing.
-      if(look.aero!==2){
+      if(originalWing){
         poly(ink,4,4,19,4,20,29,15,34,13,44,7,44,5,30)
         rect(paint,5,5,13,22)
         rect('#ffcb3d',6,6,11,3)
@@ -721,7 +739,7 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
       rect(graphite,54,48,76,4);line(silver,56,49,126,49)
       for(let x=64;x<122;x+=14)line(ink,x,48,x-4,53)
       // Curved modern swept rear wing + lower beam wing.
-      if(look.aero!==2){
+      if(originalWing){
         poly(ink,2,6,21,8,22,29,16,35,14,44,6,44,3,30)
         poly(paint,4,8,19,10,19,26,4,25)
         line('#25f2d6',5,9,18,11)
@@ -781,14 +799,35 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
     poly(ink,8,55,22,50,22,59,8,57)
     rect(paint,10,55,11,2)
   }
-  if(look.aero===2){
-    const deck=[21,24,18,19,26,18,22,19,18,19][model]
+  if(!formula&&look.hood){
+    const hoodY=classics[model]?.roof[7]??[24,24,19,20,26,21][model]
+    const tip=classics[model]?.nose??[28,30,24,23,31,26][model]
+    if(look.hood===1){
+      poly(black,133,hoodY+1,161,hoodY+1,178,tip-1,172,tip+1,146,hoodY+5,132,hoodY+3)
+      line(steel,134,hoodY+2,160,hoodY+2,174,tip)
+      for(let x=144;x<163;x+=4)line(graphite,x,hoodY+2,x+2,hoodY+4)
+    }else{
+      poly(ink,135,hoodY+2,148,hoodY-6,165,hoodY-6,165,hoodY+3)
+      poly(base,139,hoodY+1,149,hoodY-5,158,hoodY-5,158,hoodY+2)
+      line(flash,140,hoodY,149,hoodY-5,162,hoodY-5)
+      rect(graphite,160,hoodY-3,4,4)
+    }
+  }
+  const deck=classics[model]?.deck??[21,24,18,19,26,18,22,19,18,19][model]??20
+  if(look.wing===2){
+    poly(ink,2,deck-4,15,deck-4,26,deck+2,7,deck+3)
+    poly(base,4,deck-3,15,deck-3,23,deck+1,8,deck+2)
+    line(flash,4,deck-3,14,deck-3,22,deck)
+  }
+  if(look.wing===3||(!look.wing&&look.aero===2)){
     // Tall lattice strut, twin end plates and carbon-fibre lower trim.
     poly(ink,5,deck,10,7,18,7,22,deck-2,15,deck-1,13,11,10,deck)
     line(steel,7,deck-2,12,6,16,7,19,deck-3)
     line(steel,10,deck-8,18,deck-4)
     rect(ink,0,2,28,5);rect(graphite,1,3,25,2);rect(silver,4,3,20)
     rect(ink,1,1,11,8);rect(steel,3,2,8);rect(paint,2,5,8,2)
+  }
+  if(look.aero===2){
     poly(ink,51,47,66,52,127,51,141,42,141,60,51,60)
     poly(graphite,53,51,71,54,125,53,139,48,139,57,54,57)
     line(paint,54,54,73,56,123,55,136,52)
@@ -800,7 +839,34 @@ function paintBody(ctx: Context, model: number, paintIndex: number, look:Look) {
     rect(ink,139,26,11,2);rect(shade,140,29,7)
     for(let x=0;x<3;x++)line(ink,54+x*4,32,58+x*4,37)
   }
-  if(model<6)for (const x of axles) {
+  const accent=look.decalColor&&/^#[a-f0-9]{6}$/i.test(look.decalColor)?look.decalColor:'#ffffff'
+  if(look.stripe===1){
+    rect(ink,53,41,87,7)
+    rect(accent,53,42,87,3);rect(accent,53,46,87)
+  }else if(look.stripe===2){
+    for(const x of [65,79,93]){
+      poly(ink,x-11,50,x+1,33,x+13,33,x+1,50)
+      poly(accent,x-9,49,x+2,34,x+10,34,x,49)
+    }
+  }else if(look.stripe===3){
+    rect(ink,55,39,84,10)
+    for(let i=0;i<21;i++)rect(accent,55+4*i,40+4*(i%2),4,4)
+  }else if(look.stripe===4){
+    poly(ink,53,29,76,29,107,42,138,35,138,39,104,50,65,39,53,39)
+    poly(accent,53,30,75,30,105,44,138,36,138,38,104,48,64,36,53,37)
+    line(white,54,39,65,39,105,50,137,41)
+  }
+  if(look.number&&/^\d{1,2}$/.test(look.number)){
+    // 3 × 5 race numerals use the same pixel grid at all device scales.
+    const digits=[0x7b6f,0x2c97,0x73e7,0x73cf,0x5bc9,0x79cf,0x79ef,0x7249,0x7bef,0x7bcf]
+    const x=94-4*look.number.length
+    rect(ink,x-4,32,8*look.number.length+6,16)
+    rect(white,x-3,33,8*look.number.length+4,14)
+    rect(accent,x-3,33,8*look.number.length+4,2)
+    for(const [i,digit] of [...look.number].entries())for(let j=0;j<15;j++)
+      if((digits[Number(digit)]>>(14-j))&1)rect(ink,x+i*8+j%3*2,36+Math.floor(j/3)*2,2,2)
+  }
+  if(!formula)for (const x of axles) {
     // Three stepped rings follow the arch, including the painted inner lip.
     for (let dy=-19;dy<=6;dy++) {
       const width = (r:number) => Math.floor(Math.sqrt(r*r-Math.min(dy,0)**2))
@@ -835,7 +901,7 @@ const wheels=[
 const originalWheels=[0,1,2,7,0,4,7,0,6,2,4,5,3,1,6,4]
 const wheelChoices=[0,5,3,4,2]
 
-function paintWheel(ctx: Context, x: number, angle: number, design: number) {
+function paintWheel(ctx: Context, x: number, angle: number, design: number,look:Look) {
   const y = 48
   function disc(c:string,r:number) {
     ctx.fillStyle = c
@@ -844,20 +910,23 @@ function paintWheel(ctx: Context, x: number, angle: number, design: number) {
       ctx.fillRect(x-w, y+dy, 2*w+1, 1)
     }
   }
-  const {spokes,rim,metal,shadow}=wheels[design]
+  const {spokes,metal,shadow}=wheels[design]
+  const rim=look.rimSize?Math.round(look.rimSize*.6):wheels[design].rim
+  const lip=(look.tireWidth??0)>280?2:(look.tireWidth??0)>220?1:0
   disc(ink,15)
-  disc(black,14)
-  disc(ink,13)
+  disc(look.tireWidth===195?'#363444':black,14)
+  disc(lip===2?graphite:ink,13)
   disc(shadow,rim)
   disc(metal,rim-1)
-  disc(ink,rim-2)
-  disc(design===4?'#868da1':design===2?'#252338':graphite,rim-4)
+  if(lip)disc(lip===2?steel:shadow,rim-2)
+  disc(ink,rim-2-lip)
+  disc(design===4?'#868da1':design===2?'#252338':graphite,rim-4-Math.floor(lip/2))
   ctx.fillStyle = '#e5342b'
   ctx.fillRect(x+rim-6,y-3,3,6)
   for(let i=0;i<spokes;i++) {
     const phase = i*Math.PI*2/spokes + angle - (design===2 && i%2 ? .24 : 0)
     const dx=Math.sin(phase), dy=-Math.cos(phase)
-    for(let r=2;r<rim-1;r++) {
+    for(let r=2;r<rim-1-lip;r++) {
       const u = x+Math.round(r*dx), v = y+Math.round(r*dy)
       if (spokes>=8) {
         ctx.fillStyle = shadow
@@ -877,30 +946,68 @@ function paintWheel(ctx: Context, x: number, angle: number, design: number) {
   disc(graphite,1)
 }
 
-export function drawCar(ctx: Context, model: number, wheelAngle: number, squat: number, paintIndex = model, frontAngle = wheelAngle,look:Look=stock,pitch=0): void {
-  const key=[model,paintIndex,look.color,look.aero].join('/')
+export function headlightsOn(look:Look,auto:boolean){
+  return look.lightMode===1||(!look.lightMode&&auto)
+}
+
+// Draw transient lighting separately so braking or blinking never dirties
+// the cached body. Lamps move with the body even under pitch and squat.
+function lamps(ctx:Context,model:number,look:Look,lights:CarLights,offset:number,dy:number){
+  const formula=model>=6&&model<=9,spec=classics[model]
+  const rear=dy+(spec?spec.deck+6:[26,28,25,24,30,23,46,46,46,46][model])
+  const front=dy+(spec?spec.nose+3:[33,35,29,29,35,30][model])
+  function glow(color:string,x:number,y:number,w:number,h:number){
+    const a=ctx.globalAlpha
+    ctx.fillStyle=color
+    ctx.globalAlpha=a*.2;ctx.fillRect(offset+x-3,y-3,w+6,h+6)
+    ctx.globalAlpha=a*.48;ctx.fillRect(offset+x-1,y-1,w+2,h+2)
+    ctx.globalAlpha=a;ctx.fillRect(offset+x,y,w,h)
+  }
+  const lit=headlightsOn(look,!!lights.headlights)
+  if(lit&&!formula){
+    glow(ice,184,front,7,3)
+    ctx.fillStyle='#ffffff';ctx.fillRect(offset+185,front,5,2)
+    if(model===46)glow(ice,187,front,2,7)
+  }
+  if(lit||lights.brake){
+    glow(lights.brake?'#ff3026':'#ec1b30',5,rear,formula?4:10,lights.brake?4:2)
+    if(lights.brake){ctx.fillStyle='#fff2c7';ctx.fillRect(offset+6,rear+1,formula?2:7,1)}
+  }
+  if(!formula&&lights.signal&&Math.floor((lights.now??0)/380)%2===0){
+    glow(amber,14,rear,5,3);glow(amber,177,front+1,5,3)
+    ctx.fillStyle=white;ctx.fillRect(offset+15,rear,3,1);ctx.fillRect(offset+178,front+1,3,1)
+  }
+}
+
+export function drawCar(ctx: Context, model: number, wheelAngle: number, squat: number, paintIndex = model, frontAngle = wheelAngle,look:Look=stock,pitch=0,lights?:CarLights): void {
+  const key=[model,paintIndex,look.color,look.aero,look.wing,look.hood,look.number,look.stripe,look.decalColor].join('/')
   let canvas=bodies.get(key)
   if (!canvas) {
     canvas = document.createElement('canvas')
     canvas.width = 196
     canvas.height = 64
     paintBody(canvas.getContext('2d')!, model, paintIndex,look)
-    if(bodies.size>=36)bodies.delete(bodies.keys().next().value!)
+    if(bodies.size>=64)bodies.delete(bodies.keys().next().value!)
     bodies.set(key,canvas)
   }
   ctx.save()
   ctx.imageSmoothingEnabled = false
   // Separate sprung motion from the wheel contact patches. Use the centre
   // between the axles as the pivot and clamp to the available arch clearance.
+  const drop=bodyDrop(squat,look)
   if(pitch){
     ctx.save()
     ctx.translate(97,48)
     ctx.rotate(Math.max(-.036,Math.min(.036,pitch)))
-    ctx.drawImage(canvas,-97,bodyDrop(squat,look)-48)
+    ctx.drawImage(canvas,-97,drop-48)
+    if(lights)lamps(ctx,model,look,lights,-97,drop-48)
     ctx.restore()
-  }else ctx.drawImage(canvas,0,bodyDrop(squat,look))
-  const design=(look.wheel?wheelChoices[look.wheel]:originalWheels[paintIndex])??0
-  paintWheel(ctx,axles[0],wheelAngle,design)
-  paintWheel(ctx,axles[1],frontAngle,design)
+  }else{
+    ctx.drawImage(canvas,0,drop)
+    if(lights)lamps(ctx,model,look,lights,0,drop)
+  }
+  const design=(look.wheel?wheelChoices[look.wheel]:originalWheels[paintIndex]??classics[paintIndex]?.wheel)??0
+  paintWheel(ctx,axles[0],wheelAngle,design,look)
+  paintWheel(ctx,axles[1],frontAngle,design,look)
   ctx.restore()
 }

@@ -1,4 +1,6 @@
 import type {Hardware} from './components.ts'
+import {roadSpecs,type ChassisSpec} from './roadSpecs.ts'
+import {addClassics} from './classics.ts'
 export type Induction = 'na' | 'turbo' | 'twin' | 'sequential' | 'roots' | 'screw'
   | 'centrifugal' | 'compound' | 'twincharge'
 export type Drive = 'FWD'|'RWD'|'AWD'
@@ -36,6 +38,8 @@ function upgrades(){
   return {induction:Object.keys(parts) as Induction[],pipe:[0,1,2],ecu:[0,1,2],clutch:[0,1],flywheel:[0,1]}
 }
 export type Car = {
+  chassis?:ChassisSpec
+  electricStartKmh?:number
   rotor?:boolean; project?:boolean; voice?:number; donor?:string
   openWheel?:boolean; formulaYear?:number; cl?:number; tireGrip?:number; ersKw?:number; ersKj?:number
   id:number; series:string; family:string; price:number; sprite:number; paint:number
@@ -185,8 +189,10 @@ brands.push({name:'Nissan',color:'#96a5ff',models:[rb,{
     ve:[[0,.66],[3500,.88],[6000,1.08],[9000,1.23],[11500,1.26],[13200,1.20],[15000,1.03]]
   }
 ]})
+addClassics(brands,standard,upgrades)
 export const cars=brands.flatMap(brand=>brand.models).sort((a,b)=>a.id-b.id)
 
+for(const car of cars)car.chassis=roadSpecs[car.id]
 export const factoryCount=cars.length
 export const mods = {
   pipe: [
@@ -204,8 +210,8 @@ export const mods = {
     {name:'輕量飛輪',price:800,inertia:.65}
   ],
   clutch: [
-    {name:'原廠',price:0,capacity:1},
-    {name:'強化離合器',price:1200,capacity:1.8}
+    {name:'原廠',price:0,capacity:1.05},
+    {name:'強化離合器',price:1200,capacity:2}
   ]
 } as const
 
@@ -228,5 +234,5 @@ export const controls:[Metric,string,number,number,number,string][][]=[
   [['exhaust','排氣通暢度',0,1,.05,'%']],
   [['launchRpm','彈射轉速',...launchRange,' rpm'],['fuel','供油量',.8,1.2,.01,'%'],['timing','點火提前修正',-8,8,1,'°']],
   [],
-  [['bore','缸徑',75,105,.5,' mm'],['stroke','行程',38,110,.1,' mm'],['compression','壓縮比',7,14,.1,' : 1'],['cam','高轉凸輪',0,1,.05,'%']]
+  [['bore','缸徑',70,115,.1,' mm'],['stroke','行程',38,110,.1,' mm'],['compression','壓縮比',7,14,.1,' : 1'],['cam','高轉凸輪',0,1,.05,'%']]
 ]

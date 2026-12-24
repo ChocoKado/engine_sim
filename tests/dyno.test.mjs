@@ -10,7 +10,8 @@ for (const car of cars) {
     const pull=previewPull(car.id,setup)
     assert.ok(Math.abs(pull.hp/car.referenceHp-1)<.02,'hp '+pull.hp)
     assert.ok(Math.abs(pull.nm/car.referenceNm-1)<.02,'Nm '+pull.nm)
-    assert.ok(pull.points.length>85)
+    // Low-revving classics have fewer 45–70 rpm intervals in a sweep.
+    assert.ok(pull.points.length>Math.min(85,Math.floor((car.redline-car.idle-150)/60)))
     assert.ok(pull.points.at(-1)[0]>car.redline-130)
     assert.ok(pull.points.every(([rpm,hp,nm],i,pts)=>
       Number.isFinite(rpm+hp+nm) && hp>=0 && nm>=0 &&

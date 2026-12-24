@@ -1,0 +1,59 @@
+# REV ROOM v0.9.5 全車性能測試
+
+以遊戲實際道路物理逐車跑原廠配備。平路、乾地、無風、車況全新、水溫和油溫 85°C、初始胎溫 25°C、D 檔全油門、每秒 60 次更新。400 m 為靜止起跑。測速至少 60 秒，最高速連續 5 秒增幅不足 0.25 km/h 即結束，上限 180 秒。表中的極速是測試期間最高車速，非紅線齒比理論值。
+
+基準來自原廠、媒體與第三方估算，包含不同市場、年式及起步條件。限速欄為遊戲預設電子限速，空白以破折號表示，部分日系車採解除限速資料。差值為遊戲減參考，負數代表時間較短或車速較低。每台車的重量、配重、抓地、傳動、渦輪反應與阻力參數參與實際模擬，測試參考值不參與運算。
+
+42 台有對照數值，最大加速時間差 0.43 秒，最大極速相對差 2.62%。容許差距採 0.50 秒和 5%。這是遊戲調校目標，無法代表所有實車狀態。
+
+| 車型 | 0–100 秒 | 參考秒 | 差秒 | 400 m 秒 | 60 秒內最高 km/h | 極速 km/h | 參考 km/h | 差 km/h | 限速 km/h | 測試秒數 | 資料與條件 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Honda S2000 AP1 | 6.22 | 6.3 | -0.08 | 14.43 | 238.46 | 245.84 | 243 | +2.84 | — | 108 | [來源](https://www.automobile-catalog.com/car/2000/1129655/honda_s2000.html) 美規 2.0 L 六速，240 hp。加速及無限速極速均為模型估算。 |
+| Toyota Supra A80 | 5.31 | 5 | +0.31 | 13.55 | 257.01 | 257.01 | 257 | +0.01 | 257 | 60 | [來源](https://www.automobile-catalog.com/car/1994/3560105/toyota_supra_turbo.html) 美規 320 hp 六速加速估算。[Car and Driver 實測](https://www.caranddriver.com/reviews/a15142755/toyota-supra-turbo-instrumented-test/)限速 160 mph。 |
+| Ford Mustang GT S550 | 4.80 | 5.2 | -0.40 | 12.75 | 249.02 | 249.02 | 249 | +0.02 | 249 | 60 | [來源](https://www.whichcar.com.au/reviews/2018-ford-mustang-gt-feature-review) 澳規 339 kW 六速手排實測，起步受車軸跳動影響，同場十速自排 4.53 秒。[美規 460 hp 六速](https://www.automobile-catalog.com/car/2019/2593160/ford_mustang_fastback_gt_6-speed.html)電子限速 249，資料庫推算 4.1 秒。 |
+| Honda S2000 AP2 | 6.63 | 6.2 | +0.43 | 14.53 | 239.56 | 245.43 | 240 | +5.43 | — | 91 | [來源](https://fastestlaps.com/models/honda-s2000-ap2) 2.2 L、237 hp 六速，採 FastestLaps 彙整值。 |
+| Toyota Supra SZ-R A80 | 7.03 | 6.8 | +0.23 | 14.87 | 242.34 | 248.62 | 245 | +3.62 | — | 99 | [來源](https://www.automobile-catalog.com/car/1994/3559835/toyota_supra_sz-r.html) 1994 年日規 SZ-R 五速，225 PS。加速及解除限速後的極速為估算。 |
+| Ford Mustang Mach 1 S550 | 4.62 | 4.99 | -0.37 | 12.67 | 270.00 | 270.00 | 270 | 0.00 | 270 | 60 | [來源](https://www.guideautoweb.com/en/articles/61466/2021-ford-mustang-mach-1-hardcore-to-the-mach/) 北美 Mach 1 480 hp 六速試車，無 Gurney flap 極速見[原廠手冊](https://www.fordservicecontent.com/Ford_Content/Catalog/owner_information/2021-Ford-Mustang-Mach-1-Supplement-version-1_su_EN-US_11_2020.pdf#page=59)。 |
+| Nissan Skyline GT-R R34 | 5.29 | 4.9 | +0.39 | 13.63 | 248.97 | 250.76 | 252 | -1.24 | — | 82 | [來源](https://fastestlaps.com/models/nissan-skyline-gt-r) 加速採 FastestLaps 彙整。日規限速 180 km/h，表列為[解除限速估算](https://www.automobile-catalog.com/performance/1999/2138135/nissan_skyline_gt-r.html)。 |
+| Mazda RX-7 FD3S | 5.63 | 5.2 | +0.43 | 13.87 | 246.89 | 252.97 | 252 | +0.97 | — | 100 | [來源](https://www.automobile-catalog.com/car/1993/1656335/mazda_rx-7_turbo.html) 1993 年北美 255 hp 五速 FD，資料庫列值。 |
+| Subaru Impreza WRX STI GD | 5.21 | 5.04 | +0.17 | 13.41 | 233.01 | 233.01 | 233 | +0.01 | 233 | 60 | [來源](https://www.autoweek.com/news/a2101961/2004-subaru-impreza-wrx-sti-imprezive-subaru-one-ups-its-wrx/) 北美 2.5 L 300 hp，AutoWeek 測加速。[Car and Driver](https://www.caranddriver.com/features/a15106637/2015-subaru-wrx-sti-vs-2004-subaru-impreza-wrx-sti-feature/)列限速 145 mph。 |
+| Nissan Skyline GT-R V-Spec II R34 | 5.53 | 5.5 | +0.03 | 13.86 | 248.13 | 250.18 | 252 | -1.82 | — | 81 | [來源](https://www.automobile-catalog.com/car/2001/2138285/nissan_skyline_gt-r_v-spec_ii.html) 日規 V-Spec II 六速，按標稱 280 PS 推估，未套電子限速。與一般版起跑條件不同，不宜比較兩車排名。 |
+| Mazda RX-7 Spirit R Type A | 5.27 | 5.2 | +0.07 | 13.58 | 252.24 | 257.58 | 256 | +1.58 | — | 97 | [來源](https://www.automobile-catalog.com/car/2002/1656230/mazda_rx-7_spirit_r_type_a.html) 2002 年 Spirit R Type A 五速，採資料庫模擬，極速以無限速計。 |
+| Subaru Impreza WRX GD | 6.63 | 6.4 | +0.23 | 14.84 | 221.81 | 227.50 | 225 | +2.50 | — | 100 | [來源](https://www.automobile-catalog.com/car/2002/3256385/subaru_impreza_wrx_sedan.html) 美規 227 hp 五速四門加速估算。[Car and Driver 實測](https://www.caranddriver.com/reviews/a70079573/2002-subaru-impreza-wrx-archive-test/)極速 140 mph。 |
+| Formula MP-88T 1988 | 2.65 | — | — | 9.28 | 317.76 | 317.76 | — | — | — | 60 | 虛構世代車，僅列模擬。 |
+| Formula SF-04 2004 | 2.33 | — | — | 8.57 | 340.68 | 340.68 | — | — | — | 60 | 虛構世代車，僅列模擬。 |
+| Formula RB-12K 2012 | 2.20 | — | — | 8.60 | 318.44 | 318.44 | — | — | — | 60 | 虛構世代車，僅列模擬。 |
+| Formula W-24E 2024 | 2.35 | — | — | 8.58 | 341.78 | 341.78 | — | — | — | 60 | 虛構世代車，僅列模擬。 |
+| Toyota Sprinter Trueno AE86 | 8.21 | 8.5 | -0.29 | 15.85 | 198.20 | 200.13 | 199 | +1.13 | — | 80 | [來源](https://www.automobile-catalog.com/car/1984/3531485/toyota_sprinter_trueno_3door_gt_apex.html) 日規三門 GT Apex 130 PS，依標稱功率估算，未套電子限速。 |
+| Toyota MR2 Turbo SW20 | 5.80 | 5.7 | +0.10 | 13.91 | 239.53 | 241.41 | 237 | +4.41 | — | 80 | [來源](https://www.automobile-catalog.com/car/1995/3626090/toyota_mr2_gt-s.html) 日規 GT-S 後期 245 PS 五速，估算值，未套電子限速。 |
+| Honda NSX NA1 | 5.65 | 5.7 | -0.05 | 13.81 | 245.80 | 251.74 | 250 | +1.74 | — | 104 | [來源](https://www.automobile-catalog.com/car/1991/63110/honda_nsx.html) 日規 3.0 L C30A 五速 280 PS，資料庫模擬值，未套電子限速。 |
+| Honda Civic Type R EK9 | 7.25 | 7.1 | +0.15 | 15.20 | 216.60 | 226.56 | 228 | -1.44 | — | 114 | [來源](https://www.automobile-catalog.com/car/1997/1116260/honda_civic_type-r.html) 日規 B16B 五速 185 PS，估算值，未套電子限速。 |
+| Nissan Silvia Spec-R S15 | 5.86 | 5.6 | +0.26 | 14.08 | 256.14 | 267.57 | 266 | +1.57 | — | 122 | [來源](https://www.automobile-catalog.com/car/1999/2180750/nissan_silvia_spec-r_6-speed.html) 日規 Spec-R 六速，無限速理論估算。[Spec-R Aero 彙整](https://fastestlaps.com/models/nissan-silvia-s15-spec-r-aero)僅 244 km/h，空力與版本差異大。 |
+| Nissan Fairlady 240Z S30 | 8.16 | 8 | +0.16 | 15.84 | 198.47 | 199.71 | 199 | +0.71 | — | 76 | [來源](https://www.automobile-catalog.com/car/1971/2104190/nissan_fairlady_240z.html) 日規 1971 年 L24 五速，採資料庫列值，早期馬力標示方式有別。 |
+| Mazda MX-5 NA | 9.13 | 9.1 | +0.03 | 16.50 | 188.57 | 191.90 | 187 | +4.90 | — | 91 | [來源](https://www.automobile-catalog.com/car/1990/63530/mazda_mx-5_miata_export_usa.html) 美規初代 1.6 L 五速，116 hp。[Car and Driver 實測](https://www.caranddriver.com/reviews/a15141519/1990-mazda-mx-5-miata-archived-test-review/)裝硬頂極速 116 mph。 |
+| Subaru Impreza 22B STI GC8 | 4.86 | 4.6 | +0.26 | 13.26 | 235.01 | 235.44 | 232 | +3.44 | — | 68 | [來源](https://fastestlaps.com/models/subaru-impreza-22b-sti-version) 22B 加速採 FastestLaps 彙整。[Car and Driver 實測](https://www.caranddriver.com/reviews/a15140145/subaru-impreza-22b-sti-archived-test-review/)極速 144 mph。 |
+| Mitsubishi Lancer Evolution VI CP9A | 4.94 | 4.7 | +0.24 | 13.31 | 244.61 | 245.82 | 241 | +4.82 | — | 78 | [來源](https://www.automobile-catalog.com/car/2000/1991210/mitsubishi_lancer_gsr_evolution_vi.html) 英規 GSR Evolution VI 五速 280 PS，資料庫列值，無日規限速。 |
+| Mitsubishi 3000GT VR-4 Z16A | 5.73 | 5.6 | +0.13 | 13.97 | 266.57 | 274.82 | 274 | +0.82 | — | 103 | [來源](https://www.automobile-catalog.com/car/1995/1967540/mitsubishi_3000_gt_vr-4.html) 1995 年美規 320 hp 六速，採加速及無限速極速估算。 |
+| BMW M3 E30 | 6.79 | 6.7 | +0.09 | 14.96 | 231.12 | 237.29 | 235 | +2.29 | — | 98 | [來源](https://www.bmw-m.com/en/topics/magazine-article-pool/bmw-m3-e30-portraet.html) BMW 原廠 E30 2.3 200 PS。 |
+| BMW M3 E46 | 5.36 | 5.2 | +0.16 | 13.58 | 250.01 | 250.01 | 250 | +0.01 | 250 | 60 | [來源](https://australiancar.reviews/review-bmw-e46-m3-coupe-2001-06/) E46 雙門 3.2，電子限速。 |
+| Porsche 911 Turbo 930 | 5.11 | 5.4 | -0.29 | 13.24 | 260.71 | 262.58 | 260 | +2.58 | — | 80 | [來源](https://www.porsche.com/stories/innovation/brief-history-of-porsche-911-turbo/) Porsche 原廠 3.3 Turbo 300 PS，極速標示超過 260，按下限比較。 |
+| Porsche Carrera GT 980 | 3.74 | 3.9 | -0.16 | 11.24 | 332.30 | 332.59 | 330 | +2.59 | — | 68 | [來源](https://newsroom.porsche.com/en/2020/history/porsche-klassik-20-years-carrera-gt-22823.html) Porsche 原廠 612 PS V10。 |
+| Ferrari F40 Tipo F120 | 3.94 | 4.1 | -0.16 | 11.61 | 320.40 | 321.12 | 324 | -2.88 | — | 71 | [來源](https://www.auto-data.net/en/ferrari-f40-2.9-i-v8-32v-478hp-6524) Auto-Data 歐規 F40 478 PS。 |
+| Ferrari Testarossa Tipo F110 | 5.46 | 5.7 | -0.24 | 13.48 | 283.63 | 286.99 | 290 | -3.01 | — | 86 | [來源](https://www.auto-data.net/en/ferrari-testarossa-4.9-i-v12-48v-390hp-6564) Auto-Data 1984 年 Testarossa 390 PS。 |
+| Lamborghini Countach LP5000 QV | 4.75 | 5 | -0.25 | 12.65 | 289.01 | 294.45 | 295 | -0.55 | — | 98 | [來源](https://www.quattroruote.it/auto/lamborghini/countach/countach-5000-quattrovalvole-lp-001985198501) Quattroruote 歐規 5000 Quattrovalvole 455 PS。 |
+| Lamborghini Diablo VT 5.7 | 4.32 | 4.09 | +0.23 | 12.16 | 322.55 | 328.30 | 325.2 | +3.10 | — | 92 | [來源](https://porschecarshistory.com/wp-content/old/biblio3/12/Lamborghini.Diablo.VT.1994.pdf#page=13) 1994 Diablo VT 5.7 原廠手冊。 |
+| Mercedes-Benz 190 E Evo II W201 | 6.94 | 7.1 | -0.16 | 15.08 | 245.89 | 253.49 | 250 | +3.49 | — | 97 | [來源](https://www.classicdriver.com/en/article/cars/mercedes-benz-190-e-25-16-evolution-ii-compact-dynamism) Classic Driver 的 Evo II 量產版。 |
+| Mercedes-Benz 300 SL Gullwing W198 | 8.70 | 8.8 | -0.10 | 16.38 | 227.01 | 230.23 | 235 | -4.77 | — | 78 | [來源](https://epub.sub.uni-hamburg.de/epub/volltexte/2016/59644/pdf/ASV_ABKL_2016_12_ePaper.pdf#page=12) W198 215 PS，極速採[標準 3.64 終傳](https://www.auto-medienportal.net/artikel/detail/33057)。 |
+| Ford Mustang Boss 302 1969 | 7.09 | 6.8 | +0.29 | 15.04 | 217.55 | 218.14 | 214 | +4.14 | — | 70 | [來源](https://www.automobile-catalog.com/car/1969/835460/ford_mustang_boss_302.html) 1969 Boss 302 四速，資料庫推算。 |
+| Ford GT 2005 | 3.83 | 3.92 | -0.09 | 11.67 | 321.67 | 328.64 | 330 | -1.36 | — | 102 | [來源](https://www.autoweek.com/news/a2080836/2005-ford-gt-first-race-day-now-your-driveway/) AutoWeek 550 hp 六速實測加速，另見[極速資料](https://www.automobile-catalog.com/car/2005/894440/ford_gt.html)。 |
+| Chevrolet Corvette Stingray C3 LT-1 | 5.72 | 5.7 | +0.02 | 13.72 | 223.87 | 223.87 | 221 | +2.87 | — | 60 | [來源](https://www.automobile-catalog.com/performance/1970/119105/chevrolet_corvette_stingray_350_v-8_turbo-fire_370-hp_4-speed_close.html) 1970 LT-1 370 hp 密齒四速，資料庫推算。 |
+| Chevrolet Camaro Z/28 1969 | 7.23 | 7.6 | -0.37 | 15.22 | 212.46 | 213.63 | 210 | +3.63 | — | 78 | [來源](https://www.automobile-catalog.com/performance/1969/446330/chevrolet_camaro_z28_sport_coupe.html) 1969 Z/28 302 四速，資料庫推算。 |
+| Dodge Charger R/T 1969 | 5.59 | 5.6 | -0.01 | 13.92 | 195.87 | 195.87 | 198 | -2.13 | — | 60 | [來源](https://www.automobile-catalog.com/performance/1969/634280/dodge_charger_rt_440_v-8_magnum_4-speed.html) 1969 R/T 440 Magnum 四速，資料庫推算。 |
+| Dodge Viper GTS 1996 | 4.41 | 4.4 | +0.01 | 12.33 | 289.92 | 293.97 | 290 | +3.97 | — | 88 | [來源](https://www.automobile-catalog.com/performance/1996/685310/dodge_viper_gts.html) 1996 Viper GTS 8.0 六速，資料庫推算。 |
+| Pontiac Firebird Trans Am SD-455 | 6.69 | 6.4 | +0.29 | 14.88 | 186.24 | 186.24 | 182 | +4.24 | — | 60 | [來源](https://www.automobile-catalog.com/performance/1974/2821745/pontiac_firebird_trans_am_sd-455_4-speed.html) 1974 SD-455 290 hp 四速，資料庫推算。 |
+| Pontiac GTO 1966 | 5.85 | 5.9 | -0.05 | 14.14 | 203.39 | 203.39 | 199 | +4.39 | — | 60 | [來源](https://www.automobile-catalog.com/car/1966/2776025/pontiac_gto_hardtop_coupe_360_bhp_4-speed.html) 1966 GTO 389 Tri-Power 360 hp 四速，資料庫推算。 |
+| Chevrolet Corvette ZR-1 C4 | 5.16 | 5.1 | +0.06 | 13.13 | 286.70 | 292.85 | 290 | +2.85 | — | 99 | [來源](https://www.automobile-catalog.com/car/1990/463655/chevrolet_corvette_zr-1.html) 1990 ZR-1 375 hp 六速，資料庫推算。 |
+| Cadillac CTS-V Gen II | 4.58 | 4.4 | +0.18 | 12.60 | 300.99 | 309.06 | 308 | +1.06 | — | 107 | [來源](https://www.xr793.com/wp-content/uploads/2022/10/2011-Cadillac-CTS-UK.pdf#page=29) 第二代 CTS-V 六速手排，英國 Cadillac 型錄。 |
+| Cadillac V-Series.R LMDh | 6.02 | — | — | 12.69 | 317.97 | 317.97 | — | — | — | 60 | [Cadillac](https://www.cadillac.com/racing/wec) [電動起步參考](https://www.motor1.com/news/723261/cadillac-le-mans-ferrari-drag-race/) 預設模擬維修區電動起步，60 km/h 接合 V8（整備切換 V8 直接起步為 0–100 2.46 秒、400 m 9.69 秒），無同條件實測基準。 |
+
+執行 `npm run benchmark` 重新產生本表。單一車型可用 `node --experimental-strip-types scripts/benchmark.mjs 29`。

@@ -55,7 +55,11 @@ export class DriveSounds{
     this.turbo=t==='turbo'||t==='twin'||t==='sequential'||t==='compound'||t==='twincharge'
     this.secondary=t==='twin'?.64:t==='compound'?.9:t==='sequential'?unit((state.rpm-2500)/1200):0
     this.bypass=t==='twincharge'?unit(((e.crossover??4200)+600-state.rpm)/1200):1
-    this.pulseGain=1+((state.cam??.5)-.5)*unit(1-state.rpm/2200)
+    const duration=(e.duration??256)-256
+    this.pulseGain=1+((state.cam??.5)-.5+Math.max(0,duration)/140)*unit(1-state.rpm/2200)
+    this.unequal=!!e.unequalHeader
+    this.cold=unit((72-(state.temp??85))/47)
+    this.wheelSize=60/(e.impeller??60)
     const damage=Math.max(state.wear??0,state.faultLevel??0)
     this.fault=unit((damage-.30)/.5)
     this.rattle=unit((damage-.55)/.45)
@@ -86,7 +90,7 @@ export class DriveSounds{
     const speedA=this.delta*Math.min(this.rate*.38,turboHz)
     const speedB=this.delta*Math.min(this.rate*.38,turboHz*(s.induction==='compound'?.64:1.046))
     const mesh=13+this.gear*2
-    const exhaustLevel=.155*pipe*(1+.2*(s.pipe??0))
+    const exhaustLevel=.155*pipe*(1+.2*(s.pipe??0)+.26*this.cold)
     const n=this.echo.length
     for(let i=0;i<detail[0].length;i++){
       this.seed=(Math.imul(1664525,this.seed)+1013904223)>>>0
@@ -118,7 +122,7 @@ export class DriveSounds{
       const roar=(input-this.air)*(.06+.12*this.load)*induction
       const next=(input-this.prev)*this.send+this.coef*this.exhaust-this.decay*this.low
       this.prev=input;this.low=this.exhaust;this.exhaust=next
-      const boom=next*exhaustLevel*this.pulseGain
+      const boom=next*exhaustLevel*this.pulseGain*(this.unequal?(this.pulse<Math.PI?1.4:.6):1)
       this.belt+=crank*this.ratio
       if(this.belt>tau)this.belt-=tau
       this.spool+=speedA
@@ -126,7 +130,7 @@ export class DriveSounds{
       this.twin+=speedB
       if(this.twin>tau)this.twin-=tau
       const blower=this.ratio?this.bypass*(.004+.013*this.load)*(Math.sin(this.belt)+.18*this.hiss):0
-      const whistle=this.whistle**2*(.008*Math.sin(this.spool)+this.secondary*.005*Math.sin(this.twin)+.011*(this.hiss-this.road))
+      const whistle=this.whistle**2*(.55+.45*this.wheelSize)*(.008*Math.sin(this.spool)+this.secondary*.005*Math.sin(this.twin)+.011*(this.hiss-this.road))
       const rattle=wear*(.031*this.road+.020*Math.sin(this.pulse*4))*Math.max(0,1-this.pulse*1.25)
       this.leak+=((this.pulse>.55&&this.pulse<1?.042:0)-this.leak)*.07
       const leak=this.leak*this.hiss*this.rattle

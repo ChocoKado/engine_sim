@@ -9,6 +9,7 @@ dialog:has(.dynamics){width:min(780px,96vw)}
 .dy-page input[type=range]{height:40px;touch-action:pan-y}
 .dy-pick{display:flex;gap:5px}
 .dy-pick button{flex:1;min-width:0;min-height:42px;padding:3px}
+.dy-pick button[data-value=performance]{flex:1.4;white-space:nowrap}
 .dy-pick button[aria-pressed=true]{border-color:var(--cold);background:#1f4245;color:#a6ffeb}
 .dy-wide{grid-column:1/-1}
 .dy-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
@@ -31,4 +32,5 @@ dialog:has(.dynamics){width:min(780px,96vw)}
   .dy-page{grid-template-columns:1fr;height:calc(90dvh - 240px)}
   .dy-stats{grid-template-columns:1fr 1fr}
   .dy-pick button{font-size:13px}
+  .dy-pick:has([data-value=performance]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 }

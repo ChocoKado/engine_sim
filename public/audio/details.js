@@ -94,7 +94,8 @@ export class MotorDetails {
       }
       return
     }
-    const voice = voices[state.model]
+    const layout=['I3','I4','I6','V6','V8','V10','V12','H4','H6','2R','3R'].indexOf(state.layout)
+    const voice = voices[state.model] ?? (layout>=0 ? voices[16+layout] : undefined)
     if (state.detail === false || !voice) {
       this.enabled = this.stalled = false
       this.halt = 0
@@ -158,7 +159,7 @@ export class MotorDetails {
     const ratio = type==='centrifugal' ? 19.6 : type==='screw' ? 13.8 :
       type==='roots' || type==='twincharge' ? 10.7 : 0
     const gearStep = this.angle*Math.min(this.rate*.19,
-      rpm/60*ratio*(1.12-.24*unit(s.size ?? .5)))
+      rpm/60*ratio*(s.engineering?.pulley??1)*(1.12-.24*unit(s.size ?? .5)))
     const crossover = type==='twincharge' ? unit((4900-rpm)/2200) : 1
     const whine = crossover*motor.bypass*(.01+.034*unit(rpm/6500))
     const ers = Math.min(1,Math.abs(s.ers ?? 0)/120)

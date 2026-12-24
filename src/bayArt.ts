@@ -1,4 +1,5 @@
-import type {Car} from './data'
+import {cars,type Car} from './data.ts'
+import {displayBays,profile} from './game.ts'
 import {drawCar,type Look} from './cars'
 
 type Brush=CanvasRenderingContext2D
@@ -562,15 +563,49 @@ export function makeGarageArt(canvas:HTMLCanvasElement){
   const fan=Array.from({length:12},(_,i)=>vent(i))
   const {box}=pixels(ctx)
   let prev:Car|undefined,prevLook:Look|undefined,last=-1
+  let lastExpanded=false,left=-1,right=-1,prevLeft:Look|undefined,prevRight:Look|undefined
+  function sideBay(x:number,id:number){
+    const {box,line}=pixels(parked)
+    // Raised platforms place the collection behind the active car. Reuse
+    // the full-resolution scratch sprite so noninteger scaling stays crisp.
+    box('#101729de',x,72,128,49)
+    for(let y=77;y<114;y+=4)box('#273148',x+2,y,124)
+    box('#90dcca',x+34,73,60)
+    box('#28364d',x+1,115,126,7)
+    box('#070f22',x+3,121,122,2)
+    for(let j=0;j<7;j++)line('#ed9b4f',x+5+4*j,119,x+7+4*j,117)
+    if(id<0){
+      parked.fillStyle='#7e92aa'
+      parked.font='bold 8px monospace'
+      parked.fillText('VACANT',x+49,98)
+      return
+    }
+    const other=cars[id]
+    carArt.clearRect(0,0,196,64)
+    drawCar(carArt,other.sprite,0,0,other.paint,0,profile.garage[id].look)
+    box(ink,x+9,115,110,2)
+    parked.globalAlpha=.88
+    parked.drawImage(carArt.canvas,x+3,76,122,40)
+    parked.globalAlpha=1
+  }
   return (car:Car,now:number,look:Look)=>{
     const frame=Math.floor(now/66)
-    if(prev===car&&prevLook===look&&frame===last)return
+    const expanded=profile.bays.expanded
+    const ids=expanded?displayBays():undefined
+    const l=ids?.[0]??-1,r=ids?.[1]??-1
+    const liveryL=profile.garage[l]?.look,liveryR=profile.garage[r]?.look
+    const redraw=prev!==car||prevLook!==look||lastExpanded!==expanded||l!==left||r!==right||
+      liveryL!==prevLeft||liveryR!==prevRight
+    if(!redraw&&frame===last)return
     last=frame
-    if(prev!==car||prevLook!==look){
+    if(redraw){
       prev=car;prevLook=look
+      lastExpanded=expanded;left=l;right=r;prevLeft=liveryL;prevRight=liveryR
+      canvas.classList?.toggle('three-bays',expanded)
+      parked.drawImage(interior,0,0)
+      if(expanded){sideBay(36,l);sideBay(316,r)}
       carArt.clearRect(0,0,196,64)
       drawCar(carArt,car.sprite,0,0,car.paint,0,look)
-      parked.drawImage(interior,0,0)
       // Short distorted reflection on the epoxy, strongest next to the tyres.
       for(let y=0;y<41;y++){
         parked.globalAlpha=(.34-.007*y)*(y%4===3?.62:1)

@@ -1,7 +1,9 @@
 import './garage.css'
+import {rating} from './rating'
+import {regions,regionFor,type Region} from './regions'
 import {brands, cars} from './data'
 import {condition} from './components'
-import {profile, current, money, catalogue, displacementCc} from './game'
+import {profile, current, money, catalogue, displacementCc, displayBays} from './game'
 import {drawCar} from './cars'
 
 type Car = (typeof cars)[number]
@@ -28,11 +30,11 @@ function account() {
 
 function brandTile(brand: Brand, index: number) {
   const owned = brand.models.filter(car => profile.garage[car.id].owned).length
-  const featured = brand.models.find(car => car.id !== profile.model) ?? brand.models[0]
+  const featured = brand.models.find(car=>car.electricStartKmh) ?? brand.models.find(car=>car.id>=16&&car.id!==profile.model) ?? brand.models[0]
   return `<button class="gr-brand" data-brand="${index}" style="--marque:${brand.color}">
     <strong>${brand.name}</strong>
     ${preview(featured)}
-    <span class="gr-caption">${profile.career ? '已有 '+owned+'/'+brand.models.length : brand.models.length+' 款車型'}
+    <span class="gr-caption">${featured.electricStartKmh?'EV → V8':profile.career ? '已有 '+owned+'/'+brand.models.length : brand.models.length+' 款車型'}
       <i data-lucide="chevron-right" aria-hidden="true"></i>
     </span>
   </button>`
@@ -63,7 +65,7 @@ function modelCard(car: Car, brand: Brand) {
   return `<article class="gr-card${selected ? ' gr-selected' : ''}">
     <div class="gr-model"><strong>${shortName}</strong><span>${car.series}</span></div>
     <div class="gr-engine">${car.code} · ${car.family} · ${displacementCc(car.stock,car.id).toLocaleString('en-US')} cc${car.ersKw?' · ERS '+car.ersKw+'kW':''}${car.donor?' · 源自 '+car.donor:''}</div>
-    ${preview(car)}
+    ${car.electricStartKmh?'<div>'+preview(car)+'<div class="gr-ev">純電起步 → '+car.electricStartKmh+' km/h 點燃 V8</div></div>':preview(car)}
     <div class="gr-metrics">${metrics}</div>
     <div class="gr-price">${owned ? '已擁有' : '售價 <b>'+money(car.price)+'</b>'}</div>
     <button class="car ${locked || selected ? '' : 'primary'}" data-car="${car.id}"
@@ -78,6 +80,40 @@ export function showGarage(
 ) {
   const personal=catalogue().filter(c=>c.project)
   const makes=personal.length?[{name:'自製車',color:'#f08e7d',models:personal},...brands]:brands
+  let region:Region=regionFor(makes.find(b=>b.models.includes(cars[profile.model]))?.name??'')??'日系'
+  function showroom(side=-1){
+    const fleet=catalogue().filter(c=>profile.garage[c.id].owned)
+    const {bays}=profile,slots=displayBays()
+    modal('收藏展廳 · '+fleet.length+' 台',`<div class="garage">
+      ${bays.expanded?`<div class="gr-bays">
+        ${slots.map((id,i)=>`<button data-slot="${i}" aria-pressed="${side===i}" ${fleet.length<2?'disabled':''}>
+          <span>${i?'右':'左'}側</span><b>${side===i?'點選下方車輛':id<0?'空車位':cars[id].name+' '+cars[id].series}</b>
+        </button>`).join('')}
+        <button id="grAuto">自動排列</button>
+      </div>`:''}
+      <div class="gr-fleet">${fleet.map(c=>`
+      <button class="gr-show" data-show="${c.id}" aria-pressed="${(side<0?profile.model:slots[side])===c.id}" ${side>=0&&profile.model===c.id?'disabled':''}>
+        <small>${c.series} · ${c.family}</small>${preview(c)}<b>${c.name}</b>
+      </button>`).join('')}</div></div>`,'<button id="toBrands">返回品牌</button><button class="primary" id="grExpand">'+
+        (bays.expanded?'單車展示':'擴建為三車位')+'</button>')
+    renderPreviews()
+    document.getElementById('toBrands')!.onclick=()=>listBrands()
+    document.getElementById('grExpand')!.onclick=()=>{bays.expanded=!bays.expanded;showroom()}
+    if(bays.expanded){
+      document.getElementById('grAuto')!.onclick=()=>{bays.slots=[-1,-1];showroom()}
+      for(const b of document.querySelectorAll<HTMLButtonElement>('[data-slot]'))b.onclick=()=>{
+        const next=Number(b.dataset.slot)
+        showroom(side===next?-1:next)
+      }
+    }
+    for(const b of document.querySelectorAll<HTMLButtonElement>('[data-show]'))b.onclick=()=>{
+      const id=Number(b.dataset.show)
+      if(side<0){choose(id);return}
+      if(slots[1-side]===id)bays.slots[1-side]=slots[side]
+      bays.slots[side]=id
+      showroom()
+    }
+  }
   function listModels(index: number) {
     const brand = makes[index]
     modal(brand.name+' 車系', `<div class="garage" style="--marque:${brand.color}">
@@ -102,6 +138,7 @@ export function showGarage(
   function listBrands(focus?:number) {
     const car = cars[profile.model]
     const {wear, temp, setup, tireTemp, tireWear, clutchTemp, clutchWear} = current()
+    const points=rating(car,setup)
     const health = Math.max(0,Math.round(100*Math.min(1-wear,condition(current().health))))
     modal('車庫與車商', `<div class="garage">
       ${account()}
@@ -111,6 +148,7 @@ export function showGarage(
           <span class="gr-driver">使用中 · ${setup.drive}${car.ersKw?' · 電量 '+Math.round(current().battery*100)+'%':''}</span>
           <strong>${car.name} <span>${car.series}</span></strong>
           <div class="gr-condition">
+            <span>性能 <b>${points.rank} ${points.total}</b></span>
             <span>耐久 <b class="${health<=70 ? 'gr-alert' : ''}">${health}%</b></span>
             <span>水溫 <b class="${temp>112 ? 'gr-alert' : ''}">${Math.round(temp)} °C</b></span>
           </div>
@@ -124,11 +162,17 @@ export function showGarage(
         <button id="repair" class="secondary" ${cost>profile.cash?'disabled':''}>${car.ersKw?'保養與充電':'維修與冷卻'}${cost?' '+money(cost):''}</button>
         <button id="goTune" class="primary"><i data-lucide="wrench" aria-hidden="true"></i>改裝零件</button>
       </div>
-      <h3>選擇品牌</h3>
-      <div class="gr-brands">${makes.map(brandTile).join('')}</div>
+      <div class="gr-tabs">${(Object.keys(regions) as Region[]).filter(r=>r!=='自製'||personal.length).map(r=>`
+        <button data-region="${r}" aria-pressed="${r===region}">${r}<small>${makes.filter(b=>regionFor(b.name)===r).reduce((n,b)=>n+b.models.length,0)}</small></button>`).join('')}
+        <button id="grShow">展廳</button></div>
+      <div class="gr-brands">${regions[region].map(m=>makes.findIndex(b=>b.name===m)).filter(i=>i>=0).map(i=>brandTile(makes[i],i)).join('')}</div>
       <p>${profile.career ? '完成馬力測試可賺 $1,200，跑完道路加速測試可賺 $3,200。' : '沙盒已解鎖所有車輛與零件。'}</p>
     </div>`, '')
     renderPreviews()
+    for(const b of document.querySelectorAll<HTMLButtonElement>('[data-region]'))b.onclick=()=>{
+      region=b.dataset.region as Region;listBrands()
+    }
+    document.getElementById('grShow')!.onclick=()=>showroom()
     document.querySelector<HTMLButtonElement>('#repair')!.onclick = repair
     document.querySelector<HTMLButtonElement>('#goTune')!.onclick = tune
     for (const button of document.querySelectorAll<HTMLButtonElement>('.garage [data-brand]')) {

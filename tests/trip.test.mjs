@@ -27,7 +27,8 @@ test('Every stock car can repeatedly stop and continue on M and D without moving
       s.step(1.47,0,'road',0,paddle)
       assert.equal(s.distance,distance)
       assert.equal(s.elapsed,elapsed)
-      assert.notEqual(s.crank,crank)
+      if(s.electricOnly)assert.equal(s.crank,crank)
+      else assert.notEqual(s.crank,crank)
       assert.equal(s.sprint,run)
     }
   }

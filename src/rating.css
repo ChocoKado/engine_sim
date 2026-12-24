@@ -1,0 +1,17 @@
+#actions #points{
+  flex:1.5;min-width:0;padding:4px 2px;gap:5px;display:flex;flex-wrap:wrap;align-content:center;
+  color:#e8f0fd;background:#131b2b;border-color:#3f5a71;font:700 clamp(12px,1.8vw,16px)/1.13 var(--num)
+}
+#points span:last-child{color:#8bdfff}
+#points .more,#breakdown .more{color:#6febbd}
+#points .less,#breakdown .less{color:#ff926c}
+#breakdown{position:absolute;left:50%;bottom:clamp(48px,13dvh,78px);transform:translateX(-50%);background:#111827;
+ padding:10px 14px;border:1px solid #5c738b;border-radius:7px;box-shadow:0 8px 22px #0008;z-index:12;
+ width:min(450px,94%);max-height:calc(94dvh - 60px);overflow:auto;font:700 13px/1.65 var(--num)}
+#breakdown .point-row{display:grid;grid-template-columns:2.6fr 1fr 1fr 1fr;text-align:right;gap:6px;border-bottom:1px solid #344258;padding:3px 0}
+#breakdown .point-row span:first-child{text-align:left}
+#breakdown .points-head{display:flex;align-items:center;justify-content:space-between;color:var(--cold);font-size:16px}
+#actions #breakdown button{flex:0 0 60px;padding:2px;font-size:13px;min-height:36px}
+#breakdown p{margin:4px 0;color:#bacadd;font:13px/1.45 system-ui}
+@media(max-height:420px){#breakdown{padding:8px 12px;line-height:1.45}#breakdown .point-row{padding:2px 0}#breakdown p{font-size:12px;margin:2px 0}}
+@media(max-height:350px){#breakdown{font-size:12px;line-height:1.25}#breakdown .point-row{padding:1px 0}}

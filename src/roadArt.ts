@@ -922,6 +922,8 @@ function stationArt(){
   lettering(art,179,13,'FUEL','#fffadc',11)
   lettering(art,179,27,'95 98','#ffe069',9)
   lettering(art,178,39,'REST','#83f7d6',11)
+  box('#222337',16,43,61,12);box('#7ce6ce',16,43,61,1)
+  lettering(art,20,53,'PIT + FIX','#fdf1bc',9)
   return canvas
 }
 
@@ -959,7 +961,7 @@ function buildScene(settings:Road){
     course==='coast'?palms():course==='city'?promenade():course==='tunnel'?bore():
     course==='runway'?airfield():course==='drag'?strip():metropolis()
   const rail=guardrail(settings),road=tarmac(settings)
-  const drops=weatherLayer(settings),beam=headlights(course==='tunnel'?{...settings,light:'night'}:settings)
+  const drops=weatherLayer(settings),beam=headlights({...settings,light:'night'})
   const station=stops(course)?stationArt():null
   const snow=weather==='snow'
   for(const canvas of [far,city.canvas,rail,road]){
@@ -973,7 +975,7 @@ function buildScene(settings:Road){
     if(weather!=='clear'&&canvas!==road)tint(canvas,snow?'#c3e6ff40':'#44577649')
   }
   const parallax=course==='bay' ? .48 : course==='pass' ? 1.8 : course==='tunnel'?5.3:2.8
-  return (ctx:Pen,distance:number,now:number,state:ReturnType<typeof routeState>)=>{
+  return (ctx:Pen,distance:number,now:number,state:ReturnType<typeof routeState>,lit?:boolean,lane=0)=>{
     ctx.drawImage(sky,0,0)
     repeat(ctx,far,distance*.125,0)
     repeat(ctx,city.canvas,distance*parallax,0)
@@ -999,7 +1001,7 @@ function buildScene(settings:Road){
         ctx.fillStyle='#ffe8b014';ctx.fillRect(j-5,119,102,5)
       }
     }
-    if(beam)ctx.drawImage(beam,0,0)
+    if(beam&&(lit??(course==='tunnel'||light==='night'||weather!=='clear')))ctx.drawImage(beam,Math.round(-24*lane),Math.round(-19*lane))
     if(drops){
       const y=Math.floor(now*(snow ? .035 : .29))%height
       const x=distance*(snow ? 1.35 : 2.15)+now*(snow ? .011 : .086)
@@ -1013,9 +1015,9 @@ function buildScene(settings:Road){
 export function makeRoadArt(options:Road=routeSettings){
   let last:Road|undefined,draw:ReturnType<typeof buildScene>,previous:typeof draw|undefined
   let blend:HTMLCanvasElement|undefined,transition=0
-  return (ctx:Pen,distance:number,now:number,state=routeState(distance,now*.001,options))=>{
+  return (ctx:Pen,distance:number,now:number,state=routeState(distance,now*.001,options),lit?:boolean,lane=0)=>{
     if(!last||state.sky!==last.sky||state.light!==last.light||state.road!==last.road){
-      previous=last&&(options.tour||options.dynamic)&&distance>0?draw:undefined
+      previous=last&&distance>0?draw:undefined
       transition=now
       last={road:state.road,sky:state.sky,light:state.light}
       draw=buildScene(last)
@@ -1023,15 +1025,15 @@ export function makeRoadArt(options:Road=routeSettings){
     const amount=(now-transition)/700
     if(previous&&amount>=0&&amount<1){
       blend??=layer(view,height,0).canvas
-      previous(ctx,distance,now,state)
-      draw(blend.getContext('2d')!,distance,now,state)
+      previous(ctx,distance,now,state,lit,lane)
+      draw(blend.getContext('2d')!,distance,now,state,lit,lane)
       ctx.save()
       ctx.globalAlpha=amount
       ctx.drawImage(blend,0,0)
       ctx.restore()
     }else{
       previous=undefined
-      draw(ctx,distance,now,state)
+      draw(ctx,distance,now,state,lit,lane)
     }
   }
 }

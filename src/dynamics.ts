@@ -2,10 +2,11 @@ import type {Car} from './data.ts'
 
 // Game calibrations. Pressures are cold gauge psi, angles degrees, temperatures °C.
 export const compounds = {
-  street: {name:'街胎',grip:1,cold:.065,hot:92,wear:1,drag:1,rain:1},
-  sport: {name:'半熱熔',grip:1.09,cold:.15,hot:100,wear:1.6,drag:1.08,rain:.87},
-  slick: {name:'全熱熔',grip:1.17,cold:.24,hot:112,wear:2.1,drag:1.1,rain:.53},
-  drag: {name:'直線胎',grip:1.24,cold:.18,hot:87,wear:3.8,drag:1.45,rain:.57},
+  street: {name:'街胎',grip:1.05,cold:.04,hot:92,wear:1,drag:1,rain:1},
+  performance: {name:'高性能街胎',grip:1.16,cold:.035,hot:86,wear:1.45,drag:1.05,rain:.91},
+  sport: {name:'半熱熔',grip:1.19,cold:.12,hot:100,wear:1.6,drag:1.08,rain:.82},
+  slick: {name:'全熱熔',grip:1.25,cold:.23,hot:112,wear:2.1,drag:1.1,rain:.5},
+  drag: {name:'直線胎',grip:1.31,cold:.13,hot:87,wear:3.8,drag:1.45,rain:.52},
   wet: {name:'雨胎',grip:.96,cold:.035,hot:72,wear:1.8,drag:1.17,rain:1.22},
   soft: {name:'軟胎',grip:1.07,cold:.09,hot:92,wear:2.4,drag:1.09,rain:.72},
   medium: {name:'中胎',grip:1,cold:.065,hot:100,wear:1,drag:1,rain:.76},
@@ -13,6 +14,8 @@ export const compounds = {
 }
 export type Compound=keyof typeof compounds
 export type Dynamics={
+  governor?:boolean
+  engineStart?:boolean
   compound:Compound
   pressure:number
   octane:number
@@ -32,7 +35,7 @@ export type Dynamics={
 // belong to the chassis and follow it even after multiple engine swaps.
 export const supportsDrs=(car:Car)=>Boolean(car.openWheel&&(car.formulaYear??0)>=2012)
 export const defaultDynamics=(car:Car):Dynamics=>({
-  compound:car.openWheel?'medium':'street',pressure:car.openWheel?21:32,
+  governor:!!car.chassis?.governor,engineStart:false,compound:car.openWheel?'medium':'street',pressure:car.openWheel?21:32,
   octane:98,abs:true,tcs:0,lsd:35,frontShare:40,spring:50,wing:10,
   racePads:!!car.openWheel,recover:100,strategy:'balanced',drs:false,pit:false
 })

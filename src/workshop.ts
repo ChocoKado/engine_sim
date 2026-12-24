@@ -1,3 +1,4 @@
+import {ratingPanel} from './ratingPanel'
 import {partKeys,partSpec,condition,diagnosis,maps,mapKeys,type Part,type MapKey} from './components'
 import {cars, controls, mods, parts, inductionPrice, hasTurbo, driveCost, ratioBounds, launchControl,
   type Setup, type ModKey, type Induction, type Drive, type BlowOff} from './data'
@@ -73,6 +74,7 @@ export function showWorkshop(
     `<button id="restore">恢復原廠</button>
     <button id="apply" class="primary"><span id="installTotal"></span>${profile.career?'<small id="balance"></small>':''}</button>`)
   const editor=el('editor'),canvas=el<HTMLCanvasElement>('previewChart'),apply=el<HTMLButtonElement>('apply')
+  const points=ratingPanel(car,vehicle.setup)
   const stock=previewPull(model,car.stock)
   let timer:number|undefined
   if(chassis)el('toChassis').onclick=()=>{
@@ -97,6 +99,7 @@ export function showWorkshop(
   function plot(){
     if(!canvas.isConnected)return
     const run=previewPull(model,draft)
+    points(draft,run)
     chart(canvas,run,stock)
     el('previewHP').textContent=Math.round(run.hp)+' hp ('+delta(run.hp,stock.hp)+')'
     el('previewNm').textContent=Math.round(run.nm)+' Nm ('+delta(run.nm,stock.nm)+')'
@@ -218,6 +221,7 @@ export function showWorkshop(
         el('shift-'+i).textContent=i+1<ratios.length
           ?'↑ '+Math.round(limit*ratios[i+1]/ratios[i])+' rpm':'最高檔'
       })
+      points(draft)
       showCost()
     }
     sliders.forEach((slider,i)=>slider.oninput=()=>{

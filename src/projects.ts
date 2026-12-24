@@ -2,7 +2,7 @@ import {cars, factoryCount, inductionPrice, modKeys, type Car, type Drive, type 
 import {catalogue, profile, profiles, makeEntry} from './game.ts'
 import {rememberParts} from './components.ts'
 import {Simulation} from './sim.ts'
-import {engineeringCost,type Engineering} from './engineering.ts'
+import {engineMass,engineeringCost,strength,valvePenalty,value,type Engineering} from './engineering.ts'
 
 // Order is specified once per four-stroke cycle, or once per shaft revolution
 // for a rotary. Chamber volume on a rotary is counted once per rotor.
@@ -23,12 +23,12 @@ export interface Blueprint {
   brand:string; name:string; chassis:number; mass:number; cd:number; area:number; drive:Drive
   layout:Layout; order:number[]; cc:number; compression:number; redline:number
   induction:Induction; ers?:ErsOption; donor:number|null
-  code?:string; engineering?:Engineering; bore?:number; stroke?:number; cam?:number
+  code?:string; engineering?:Engineering; bore?:number; stroke?:number; cam?:number; boost?:number
 }
 export function blueprint():Blueprint{
   const c=cars[profile.model]
   const index=catalogue().filter(car=>car.project).length+1
-  return {brand:'KADO',name:'RX-'+String(index).padStart(2,'0'),chassis:c.id,mass:c.mass,cd:c.cd,area:c.area,
+  return {brand:'KADO',name:'RX-'+String(index).padStart(2,'0'),chassis:c.id,mass:Math.max(500,Math.min(2600,c.mass)),cd:c.cd,area:c.area,
     drive:profile.garage[c.id].setup.drive,layout:'I4',order:[...layouts.I4],cc:2000,compression:9.5,
     redline:7800,induction:'turbo',ers:0,donor:null}
 }
@@ -47,23 +47,26 @@ export function problem(b:Blueprint){
     !(b.mass>=500&&b.mass<=2600&&b.cd>=.2&&b.cd<=1.1&&b.area>=1.2&&b.area<=3))return '底盤數值超出範圍'
   if(b.donor!==null)return profile.garage[b.donor]?.owned?'':'請先取得引擎來源車'
   if(b.code?.trim()&&!label.test(b.code.trim()))return '引擎型號限 1–14 字，可用中英文、數字、空格及 . _ -'
-  if(b.bore!==undefined&&!(b.bore>=75&&b.bore<=105)||b.stroke!==undefined&&!(b.stroke>=38&&b.stroke<=110)||
-    b.cam!==undefined&&!(b.cam>=0&&b.cam<=1))return '缸徑、行程或凸輪數值超出範圍'
+  if(b.bore!==undefined&&!(b.bore>=70&&b.bore<=115)||b.stroke!==undefined&&!(b.stroke>=38&&b.stroke<=110)||
+    b.cam!==undefined&&!(b.cam>=0&&b.cam<=1)||b.boost!==undefined&&!(b.boost>=.2&&b.boost<=2))return '引擎尺寸或調校數值超出範圍'
   const base=cars[0].stock
   if(!Number.isFinite(engineeringCost(base,{...base,engineering:b.engineering},base)))return '請檢查引擎技術設定'
   const ers=b.ers??0
   if(!Object.hasOwn(layouts,b.layout)||!Object.hasOwn(inductionPrice,b.induction)||!Object.hasOwn(ersPacks,ers))return '請選擇引擎與進氣'
   const [min,max]=displacementBounds(b.layout)
   if(!validOrder(b.order,layouts[b.layout].length))return '點火順序不可重複或缺號'
-  if(!(b.cc>=min&&b.cc<=max&&b.compression>=7&&b.compression<=14&&b.redline>=5000&&b.redline<=19000))return '引擎數值超出範圍'
+  const manual=b.bore!==undefined&&b.stroke!==undefined
+  const validCc=manual?b.cc>=146*b.order.length-1&&b.cc<=1143*b.order.length+1:b.cc>=min&&b.cc<=max
+  if(!validCc||!(b.compression>=7&&b.compression<=14&&b.redline>=5000&&b.redline<=19000))return '引擎數值超出範圍'
   return ''
 }
-export function buildPrice(b:Blueprint){
+export function buildEstimate(b:Blueprint){
   const ersCost=ersPacks[b.ers??0]?.price??0
   const base=cars[0].stock
-  return !profile.career?0:b.donor!==null?2400:1800+layouts[b.layout].length*200+inductionPrice[b.induction]+ersCost+
+  return b.donor!==null?2400:1800+layouts[b.layout].length*200+inductionPrice[b.induction]+ersCost+
     engineeringCost(base,{...base,engineering:b.engineering},base)
 }
+export const buildPrice=(b:Blueprint)=>profile.career?buildEstimate(b):0
 export function dimensions(b:Blueprint){
   const perCylinder=b.cc*4000/(Math.PI*layouts[b.layout].length)
   const bore=b.bore??Math.max(75,Math.min(105,Math.round(Math.cbrt(perCylinder*1.04)*2)/2))
@@ -89,7 +92,7 @@ export function design(b:Blueprint):Car{
   const stock=source?structuredClone(profile.garage[source.id].setup):{
     ...cars[0].stock,bore,stroke,compression:b.compression,induction:b.induction,
     engineering:structuredClone(b.engineering),cam:b.cam??.5,
-    boost:.7,launchRpm:Math.round(Math.min(6800,redline*.48)/100)*100
+    boost:b.boost??.7,launchRpm:Math.round(Math.min(6800,redline*.48)/100)*100
   }
   // Keep the host transmission, differential and final drive on a swap.
   stock.drive=b.drive
@@ -100,16 +103,45 @@ export function design(b:Blueprint):Car{
   const pack=ersPacks[b.ers??0]
   const ersKw=source?source.ersKw:(pack.kw||undefined)
   const ersKj=source?source.ersKj:(pack.kj||undefined)
-  const size=b.cc*(rotor?2:1)/1000
-  return {...shell,id:cars.length,project:true,price:0,name:b.brand.trim()+' '+b.name.trim(),
-    series:'P'+String(cars.length-factoryCount+1).padStart(2,'0'),code:source?.code??(b.code?.trim()||family+'-'+b.cc),
-    family,cylinders,redline,rotor,stock,order,ve,ersKw,ersKj,
+  const cc=Math.round(Math.PI*bore**2*stroke*units/4000)
+  const size=cc*(rotor?2:1)/1000
+  const car:Car={...shell,id:cars.length,project:true,price:0,name:b.brand.trim()+' '+b.name.trim(),
+    series:'P'+String(cars.length-factoryCount+1).padStart(2,'0'),code:source?.code??(b.code?.trim()||family+'-'+cc),
+    family,cylinders,redline,rotor,stock,order,ve,ersKw,ersKj,electricStartKmh:source?.electricStartKmh,
     donor:source?.name,voice:source?(source.voice??source.id):factoryCount+Object.keys(layouts).indexOf(family),
     idle:source?.idle??Math.round(720+Math.min(2600,(redline-5000)*.16)+(rotor?110:0)),
     inertia:source?.inertia??Math.max(.06,(.09+size*.07)*(redline>11500?.55:1)),
     clutchNm:source?.clutchNm??Math.round(size*150+65+(ersKw??0)*2.2),
     mass:b.mass,area:b.area,cd:b.cd,gears:[...chassis.ratios??shell.gears],final:chassis.finalDrive??shell.final,
     referenceHp:0,referenceNm:0}
+  car.mass=b.mass+engineMass(car)-engineMass(shell)
+  return car
+}
+
+// Design-time estimates for comparing alternatives. Ratings never modify
+// performance; real failures still come from the thermal and stress model.
+export function designReport(car:Car){
+  const s=car.stock,e=s.engineering
+  const mass=engineMass(car)
+  const boost=s.induction==='na'?0:s.boost
+  const meanSpeed=car.rotor?0:2*s.stroke*car.redline/60000
+  const chamber=car.rotor?0:value(e,'chamber')
+  const knock=Math.max(0,s.compression+3.25*boost+(chamber===1?.26:chamber===2?-.2:0)-12.7)
+  const parts=strength(e,car.rotor)
+  const margin=Math.min(parts.crank,parts.piston,parts.rod)
+  const stress=1.7*Math.max(0,meanSpeed-20)/margin+
+    Math.max(0,1-margin)*30+knock*10/parts.piston+Math.max(0,boost-1.45)*18+
+    (car.rotor?0:Math.max(0,valvePenalty(e)-250)*.06)
+  const reliability=Math.round(Math.max(0,100-stress))
+  const output=Math.min(1,car.referenceHp/(mass*2.85))
+  const response=Math.min(1,car.referenceNm/(mass*3))
+  const score=Math.round(output*35+response*20+reliability*.45)
+  const chamberCc=car.rotor?0:Math.PI*s.bore**2*s.stroke/(4000*(s.compression-1))
+  const advice=knock>1?'爆震風險高，降低增壓或壓縮比。':
+    meanSpeed>26?'平均活塞速度偏高，縮短行程或降低紅線。':
+    !car.rotor&&valvePenalty(e)>380?'高轉可能發生汽門浮動，降低揚程或縮短持續角。':
+    margin<.85?'輕量零件強度較低，注意超轉和增壓。':'動力與耐久配置穩定。'
+  return {mass,reliability,score,meanSpeed,chamberCc,advice}
 }
 // Measure a draft without appending a temporary ID or touching the dyno cache.
 export function rateDesign(car:Car){

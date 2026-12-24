@@ -8,7 +8,7 @@ import {bodyDrop,bodyPalette,defaultLook,drawCar} from '../src/cars.ts'
 function surface(){
   const pixels=new Uint32Array(196*64)
   return {
-    pixels,save(){},restore(){},getContext(){return this},
+    pixels,globalAlpha:1,save(){},restore(){},getContext(){return this},
     fillRect(x,y,w,h){
       assert.ok([x,y,w,h].every(Number.isInteger))
       assert.ok(x>=0&&y>=0&&x+w<=196&&y+h<=64)
@@ -27,9 +27,9 @@ function surface(){
   }
 }
 
-function render(car,look,squat=0,front=0){
+function render(car,look,squat=0,front=0,lights){
   const target=surface()
-  drawCar(target,car.sprite,0,squat,car.paint,front,look)
+  drawCar(target,car.sprite,0,squat,car.paint,front,look,0,lights)
   return target.pixels
 }
 
@@ -72,4 +72,41 @@ test('Shared geometry and custom colors are safe across project cars',()=>{
   assert.equal(bodyDrop(0,defaultLook()),0)
   assert.equal(bodyPalette(0,'#020406')[3],'#020406')
   assert.deepEqual(bodyPalette(3,'invalid'),bodyPalette(3,''))
+})
+
+test('Body parts, rim diameter, tyre depth and custom numbers compose on every closed-wheel car',t=>{
+  globalThis.document={createElement:surface}
+  t.after(()=>{delete globalThis.document})
+  const fleet=cars.filter(c=>!c.openWheel)
+  assert.equal(fleet.filter(c=>c.id>=16).length,31)
+  for(const c of fleet){
+    const look=defaultLook(),original=render(c,look)
+    for(const patch of [{hood:1},{hood:2},{wing:2},{wing:3},{stripe:1},{stripe:2},{stripe:3},{stripe:4},
+      {number:'09'},{rimSize:15},{rimSize:21},{tireWidth:195},{tireWidth:245},{tireWidth:305}]){
+      const pixels=render(c,{...look,...patch})
+      assert.ok(pixels.some((v,i)=>v!==original[i]),c.name+' '+JSON.stringify(patch))
+      for(const x of [37,156])assert.equal(pixels[63*196+x],0xff0b0c18)
+    }
+    assert.deepEqual(render(c,look),original)
+    assert.notDeepEqual(render(c,{...look,number:'08'}),render(c,{...look,number:'09'}))
+  }
+})
+
+test('Dynamic lighting is isolated from the cached body, including at ride height extremes',t=>{
+  globalThis.document={createElement:surface}
+  t.after(()=>{delete globalThis.document})
+  for(const c of cars)for(const ride of [-60,20]){
+    const look={...defaultLook(),ride}
+    const draw=(lights,lightMode=0)=>render(c,{...look,lightMode},ride<0?2:-1,0,lights)
+    const dark=draw({}),night=draw({headlights:true})
+    assert.notDeepEqual(dark,night)
+    assert.notDeepEqual(night,draw({headlights:true,brake:true}))
+    assert.deepEqual(night,draw({},1))
+    assert.deepEqual(dark,draw({headlights:true},2))
+    if(!c.openWheel){
+      assert.notDeepEqual(dark,draw({signal:true,now:0}))
+      assert.deepEqual(dark,draw({signal:true,now:400}))
+    }
+    assert.deepEqual(dark,draw({}))
+  }
 })
